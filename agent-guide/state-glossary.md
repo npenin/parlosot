@@ -42,8 +42,7 @@ Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and comman
 - Still open, not in 13b: the **same name in two modules** for functions and classes (the user wants it fixed properly, not worked around);
   `a?.b` on a number is boxed even when the source can never be absent; errors of a module imported only for types are not reported
   any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level; `A.prototype` is unsupported;
-  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; some compiler files
-  fail to compile alone (module order); no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
+  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
   `node --test --test-timeout=300000` to be safe.
 
 ---
@@ -58,8 +57,6 @@ Remove an entry when it is fixed, with a test.
 3. `sum += map.get('n' + i)!` in a loop does not compile ("Global indexers are not implemented"). Workaround: the key in a local.
 4. A boolean in a tuple or pair literal is stored as a number: `const p: [number, boolean][] = [[2, true]]` prints `[ [ 2, 1 ] ]`, and
    `new Map<number, boolean>(p).get(2)` reads `false`. Workaround: `set` each entry.
-5. Self-compile: a member of a generic class can keep the bare type parameter (`expression.left` stays `T` on a
-   `BinaryExpression<ExpressionLite>` after the `if` chain in `emitAssignment`), depending on module order. Workaround: an explicit type.
 6. Two modules cannot declare exported functions with the same name: "duplicate symbol" at link time. (Classes can: the first module
    to declare `Node` keeps the name, the next gets `Node__<file>`; see `resolve-import/_qualify-classes.ts`. Not handled: a class reached
    through a re-export, `export { Node } from './b.js'`, nor `import * as ns` then `new ns.Node()`.)
