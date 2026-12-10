@@ -375,4 +375,26 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
         precedence: 0,
         parsingModes: ['expressions']
     },
+    // `a + b` with an operand only known at run time: text or a sum, decided when it runs (`Value.add`).
+    // Only a candidate when an operand is `any` / `unknown`; last, so a tie with a string `+` (`"x" + text`) goes to that one.
+    ...([['any', 'any'], ['any', 'number'], ['number', 'any']] as const).map(([leftName, rightName]): Operator<any, ExpressionLite> => ({
+        kind: 'function',
+        parameters: [
+            { name: 'left', rest: false, optional: false, type: { kind: 'primitive', name: leftName } },
+            { name: 'right', rest: false, optional: false, type: { kind: 'primitive', name: rightName } },
+        ],
+        returnType: { kind: 'primitive', name: 'any' },
+        tokenType: 'operator',
+        operator: '+',
+        follow: /(?!\+)/,
+        type: 'infix',
+        associative: true,
+        commutative: false,
+        distributive: false,
+        precedence: 60,
+        associativity: 'left',
+        parsingModes: ['expressions'],
+        assignable: true,
+        acceptsArguments: (argumentTypes: Type<any>[]) => argumentTypes.some(type => isDynamicOperand(type)),
+    })),
 ];

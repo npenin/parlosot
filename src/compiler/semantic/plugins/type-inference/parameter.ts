@@ -38,7 +38,7 @@ export class TypeInferenceParameterExpressionWalkerPlugin
                     inferredType = exported;
             }
             if (!inferredType)
-                context.reportRecoverableError('Could not infer type', expression.loc)
+                context.reportRecoverableError(`Could not infer type for '${expression.name}'`, expression.loc)
             else
                 context.setType(expression, inferredType);
             return context;

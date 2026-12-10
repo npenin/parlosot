@@ -29,6 +29,8 @@ import type { ExpressionLite } from '../parser/expressions/expression.js';
 import { operatorPlugin } from '../shared/operator-registry.js';
 import type { AssignmentExpression } from '../parser/expressions/assignment-expression.js';
 import { ExpressionType } from '../parser/expressions/expression-type.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
+import { hoistVarDeclarations } from '../compiler/plugins/statements/var-hoisting.js';
 
 /**
  * Core statements extension - fundamental statement types.
@@ -60,3 +62,6 @@ export const CoreStatementsExtension: Extension<any> = {
 
     ]
 };
+
+// `var` is function-scoped and hoisted: see var-hoisting.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => hoistVarDeclarations(program));

@@ -31,6 +31,7 @@ const inToken = new Token('in');
 const ofToken = new Token('of');
 const constToken = new Token('const');
 const letToken = new Token('let');
+const varToken = new Token('var');
 
 export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located & ForStatement, TNative>
 {
@@ -120,7 +121,7 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
     private isForInOrOfPattern(source: StringCursor, context: ParseContext, parser: Parser<TNative>): false | VariableDeclaration<TNative>
     {
         // Check if starts with 'const' or 'let'
-        if (!constToken.can_parse(source) && !letToken.can_parse(source))
+        if (!constToken.can_parse(source) && !letToken.can_parse(source) && !varToken.can_parse(source))
         {
             return false;
         }
@@ -203,9 +204,10 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
         {
             let loopVariable: typeof varName | string = varName;
             let loopBody: Located & Statement = body.output as Located & Statement;
-            if (typeof varName !== 'string')
+            if (typeof varName !== 'string' || varDecl.isVar)
             {
-                // `for (const [k, v] of xs) body` -> `for (const $f of xs) { const [k, v] = $f; body }`
+                // `for (const [k, v] of xs) body` -> `for (const $f of xs) { const [k, v] = $f; body }`;
+                // `for (var x of xs) body` -> `for (const $f of xs) { var x = $f; body }`: the `var` is then hoisted
                 const temporary = `$f${nextInModule("for-of")}`;
                 const declarations = expandDestructuring({
                     statementKind: 'variable-declaration',
@@ -213,6 +215,7 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
                     mutable: varDecl.mutable,
                     optional: false,
                     exported: false,
+                    ...(varDecl.isVar ? { isVar: true } : {}),
                     declaredType: undefined,
                     initializer: Object.assign(new ParameterExpression(temporary), { loc: varDecl.loc }),
                     loc: varDecl.loc,

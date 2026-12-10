@@ -326,9 +326,14 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                         return asFailure(result);
                     if (result.output?.type !== ExpressionType.ConstantExpression)
                         return context.reportUnrecoverableError(`Expected identifier or string literal as object key`, source.getPosition());
-                    if (typeof (result.output as ConstantExpression<any>).value !== 'string')
-                        return context.reportUnrecoverableError(`Expected identifier or string literal as object key`, source.getPosition());
-                    identifier = (result.output as ConstantExpression<string>).value;
+                    const keyValue: unknown = (result.output as ConstantExpression<unknown>).value;
+                    // `{ 0: a, 1.5: b, 0x10: c }`: a number key is the text of the number (`"0"`, `"1.5"`, `"16"`)
+                    if (typeof keyValue === 'number')
+                        identifier = String(keyValue);
+                    else if (typeof keyValue !== 'string')
+                        return context.reportUnrecoverableError(`Expected identifier, string or number literal as object key`, source.getPosition());
+                    else
+                        identifier = keyValue;
                 }
                 let keyEnd = source.getPosition();
 

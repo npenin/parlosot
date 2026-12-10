@@ -20,6 +20,9 @@ import { parseInModifierScope } from '../../../shared/modifier-scope.js';
 
 
 const ClassToken = new Token('class');
+
+/** names given to anonymous class expressions (`$class0`, …) */
+let nextAnonymousClass = 0;
 const AbstractToken = new Token('abstract');
 const implementsToken = new Token('implements');
 const extendsToken = new Token('extends');
@@ -122,7 +125,10 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         source.skipWhitespaceAndComments(context.tokens);
 
         // Parse class name
-        const name = parser.readIdentifier(source);
+        // a class expression may have no name (`const C = class { .. }`): it gets one of its own
+        // (`class extends Base { .. }`: no name, `extends` is not one)
+        const name = (/^extends(?![\w$])/.test(source.string.slice(source.offset, source.offset + 8)) ? undefined : parser.readIdentifier(source))
+            ?? (context.currentMode === 'expressions' ? `$class${nextAnonymousClass++}` : undefined);
         if (!name)
         {
             return context.reportRecoverableError(`Expected class name`, source.getPosition());

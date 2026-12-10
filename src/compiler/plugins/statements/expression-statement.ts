@@ -37,6 +37,10 @@ export class ExpressionStatementPlugin implements ParserWalkerPlugin<Located & E
         if (/^\s*type\s+[A-Za-z_$][A-Za-z0-9_$]*\s*[<=]/.test(source.string.slice(source.offset, source.offset + 256)))
             return false;
 
+        // a statement that starts with `class` is a class declaration, never a class expression (ECMAScript 14.5)
+        if (/^\s*class(?![\w$])/.test(source.string.slice(source.offset, source.offset + 64)))
+            return false;
+
         // Check if this could be an expression statement
         // Don't match on reserved keywords
         return parser.canHandle(source, context, 'expressions', previous, minPrecedence);

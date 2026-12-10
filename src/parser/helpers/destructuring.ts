@@ -59,7 +59,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
             value = Object.assign(new TernaryExpression(absent as never, TernaryOperator.Question, fallback as never, present as never), { loc });
         }
         if (target.type === 'param' && typeof target.name === 'string')
-            result.push({ statementKind: 'variable-declaration', name: target.name, mutable: declaration.mutable, optional: false, exported: declaration.exported, declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
+            result.push({ statementKind: 'variable-declaration', name: target.name, mutable: declaration.mutable, optional: false, exported: declaration.exported, ...(declaration.isVar ? { isVar: true } : {}), declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
         else if (target.type === 'new' && (target.newType === '{' || target.newType === '['))
         {
             // nested pattern: bind the value to a temporary first
@@ -85,7 +85,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
                 const copy = new NewExpression(new MemberExpression(
                     new SpreadExpression(Object.assign(new ParameterExpression(object), { loc }) as never) as never,
                     Object.assign(new ConstantExpression('...'), { loc }) as never, false) as never);
-                result.push({ statementKind: 'variable-declaration', name, mutable: declaration.mutable, optional: false, exported: declaration.exported, declaredType: undefined, initializer: Object.assign(copy, { newType: '{', loc }), loc } as unknown as Located & VariableDeclaration<T>);
+                result.push({ statementKind: 'variable-declaration', name, mutable: declaration.mutable, optional: false, exported: declaration.exported, ...(declaration.isVar ? { isVar: true } : {}), declaredType: undefined, initializer: Object.assign(copy, { newType: '{', loc }), loc } as unknown as Located & VariableDeclaration<T>);
                 for (const key of taken)
                 {
                     const removal = Object.assign(new UnaryExpression(memberOf(name, key) as never, 'delete' as never), { loc, overloads: deleteOverloads });

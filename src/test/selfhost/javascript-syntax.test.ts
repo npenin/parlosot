@@ -1,0 +1,130 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { runProgram } from './run-program.js';
+
+// test262 phase A (TEST262_PLAN.md): plain JavaScript that the compiler rejected or got wrong
+describe('plain JavaScript syntax', () =>
+{
+    it('a `var` belongs to its whole function, holds undefined until assigned, and may be declared twice', () =>
+    {
+        const out = runProgram(`
+function f(): any
+{
+    const before = String(a);
+    var a = 1;
+    if (a === 1) { var b = 2; }
+    for (var i = 0; i < 3; i++) { a = a + i; }
+    for (var k of [10, 20]) { a = a + k; }
+    var a = a + 100;
+    return before + " " + String(a + b) + " " + String(i) + " " + String(k);
+}
+
+export function main(): i32
+{
+    console.log(f());
+    return 0 as i32;
+}
+`);
+        assert.equal(out, 'undefined 136 3 20\n');
+    });
+
+    it('`+` on values only known at run time adds numbers and joins text', () =>
+    {
+        const out = runProgram(`
+function add(a: any, b: any): any { return a + b; }
+
+export function main(): i32
+{
+    console.log(add(1, 2), add("x", 2), add(2, "x"), add(undefined, 1), add(null, 1), add(true, 1));
+    let n: any = 3;
+    console.log(n + 4, 4 + n);
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '3 x2 2x NaN 1 2\n7 7\n');
+    });
+
+    it('`function () {}` is an expression, and an object literal may have number keys', () =>
+    {
+        const out = runProgram(`
+function call(f: any): any { return f(); }
+
+export function main(): i32
+{
+    var g = function() { return 5; };
+    var o = { 0: 11, 1.5: 12, length: 2 };
+    console.log(g(), call(function() { return 7; }), o["0"], o["1.5"], o.length);
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '5 7 11 12 2\n');
+    });
+
+    it('a class expression is a class (an anonymous one is named after its variable)', () =>
+    {
+        const out = runProgram(`
+class Base { hello(): string { return "base"; } }
+var C = class extends Base { hi(): string { return "C:" + this.hello(); } };
+const D = class Named { v(): number { return 3; } };
+
+export function main(): i32
+{
+    console.log(new C().hi(), new D().v());
+    return 0 as i32;
+}
+`);
+        assert.equal(out, 'C:base 3\n');
+    });
+
+    it('a class declared in a function, and one in a method of it, are classes like any other', () =>
+    {
+        const out = runProgram(`
+function make(): number
+{
+    class Point
+    {
+        x: number;
+        constructor(x: number) { this.x = x; }
+        twice(): number
+        {
+            class Helper { double(n: number): number { return n * 2; } }
+            return new Helper().double(this.x);
+        }
+    }
+    class Point3 extends Point { more(): number { return this.twice() + 1; } }
+    return new Point3(4).more();
+}
+
+function other(): string
+{
+    class Point { name(): string { return "other"; } }
+    return new Point().name();
+}
+
+export function main(): i32
+{
+    console.log(make(), other());
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '9 other\n');
+    });
+
+    it('a class declared in a function may use the variables of the function', { todo: 'a local class that captures is not lifted yet' }, () =>
+    {
+        const out = runProgram(`
+function make(base: number): number
+{
+    class Adder { add(n: number): number { return base + n; } }
+    return new Adder().add(1);
+}
+
+export function main(): i32
+{
+    console.log(make(10), make(20));
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '11 21\n');
+    });
+});

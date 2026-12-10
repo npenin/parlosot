@@ -144,6 +144,10 @@ type MatchResult<T, TFunc extends FunctionType<T>> = { fn: TFunc; totalScore: nu
 
 function tryMatchCandidate<Kind, TFunc extends FunctionType<Kind>>(fn: TFunc, args: Type<Kind>[]): MatchResult<Kind, TFunc> | null
 {
+    // an operator may limit the operand types it is a candidate for (`acceptsArguments`)
+    const gate = (fn as { acceptsArguments?: (argumentTypes: Type<Kind>[]) => boolean }).acceptsArguments;
+    if (gate && !gate(args))
+        return null;
     // Optionally infer generic type params first
     const typeEnv: Map<string, Type<Kind>> = fn.typeParams?.length
         ? inferTypeParams(fn, args)   // see Step 5

@@ -139,6 +139,16 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             return context.pass({ kind: 'ssa', name: negated, type: i1Type });
         }
 
+        // `a + b` with an operand only known at run time (the `any + any` overload): text or a sum, decided by `Value.add`
+        if (expression.operator === '+' && boxingEnabled(context) && (isValuePointer(leftResult.output.type) || isValuePointer(rightResult.output.type)))
+        {
+            const left = boxValue(context, leftResult.output);
+            const right = boxValue(context, rightResult.output);
+            if (!left || !right)
+                return context.reportRecoverableError(`Operands of '+' cannot be boxed`, expression.loc);
+            return context.pass(callValueFunction(context, 'add', [left, right], valuePointer));
+        }
+
         // `a == b` on strings the operator table did not catch (`string | undefined` operands): content equality
         const isStringPointer = (type: LLVMIRType): boolean => type.kind === 'ptr' && type.to.kind === 'struct' && type.to.name === 'class.ECMAScriptString';
         const equalityMethod = { '==': 'equals', '===': 'equals', '!=': 'notEquals', '!==': 'notEquals' }[expression.operator];

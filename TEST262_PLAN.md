@@ -113,6 +113,24 @@ depend on the phase, to order the work, not exact gains.
 
 ### Phase A — accept plain JavaScript (decisions 2, 3) — unblocks almost everything
 
+Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.test.ts`):
+
+- [x] `var`: function-scoped and hoisted (`var-hoisting.ts`, a parsed-module hook): one untyped `let` per name at the
+  start of the function, each `var x = v` an assignment; `for (var …)` heads and destructuring too.
+- [x] `+` with an `any` operand decides at run time (`Value.add`): text or a sum. Operators got `acceptsArguments`,
+  a type-time gate, so this overload only competes when an operand is `any` / `unknown`.
+- [x] `function () {}` as an expression; number keys in object literals (`{ 0: a }`).
+- [x] Class expressions (`class-expression.ts`): declared just before their statement; `var C = class [Name] {}` is
+  declared as `C`. A statement starting with `class` is always a declaration.
+- [x] Classes declared inside a function (`local-classes.ts`): moved to module level under a unique name when they use
+  nothing of the function. Every call then shares one class (ECMAScript makes a new one per evaluation).
+- [ ] A local class that uses its function's variables (needs a closure environment for classes).
+- [x] Script mode for a `.js` entry file (its top-level statements are the program); the runner does not use it yet.
+- First smoke run after `var`, `+`, `function(`, number keys, class expressions: 125 / 4 073 pass (3.1 %, baseline
+  share 1.2 %), 0 regressions, 72 newly passing.
+
+Still to do:
+
 - Parser: `var a, b;`, `$` and Unicode escapes in identifiers, function expressions, arrow functions everywhere, comma
   operator, unary `+ - ~ ! void delete typeof`, numeric/string/computed/shorthand keys, getters/setters in literals,
   `catch` without a binding, labels, `do … while`, `for (;;)`/`for in`/`for of` with every head form, ASI,

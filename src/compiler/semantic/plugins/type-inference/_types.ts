@@ -96,6 +96,8 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     follow?: RegExp,
     assignable?: boolean,
     appliesTo?(previous: MaybeLocated): boolean,
+    /** an extra type-time gate: the overload is a candidate only for operand types it accepts (e.g. only when one is `any`) */
+    acceptsArguments?(argumentTypes: Type<TNativeKind>[]): boolean,
     // Shared across EVERY operator kind — infix, prefix, etc. Takes the
     // operand type(s) (already-widened value types, or a NarrowType if the
     // caller wants this operator to see an existing narrowing — see boolean.ts's

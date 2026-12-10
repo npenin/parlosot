@@ -433,6 +433,37 @@ export class Value
         return "undefined";
     }
 
+    /** ToNumber of a primitive value: `undefined` is NaN, `null` 0, a boolean 0 or 1 (a string or an object: NaN for now) */
+    static toNumberValue(value: Value): number
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 1 || tag === 2)
+            return Value.toNumber(value);
+        if (tag === 9)
+            return 0;
+        const zero = 0;
+        return zero / zero;
+    }
+
+    /** is a value of this tag text for `+` (a string, or an object, which reads as its `toString`)? */
+    static addsAsText(tag: number): boolean
+    {
+        return tag !== 0 && tag !== 1 && tag !== 2 && tag !== 9;
+    }
+
+    /**
+     * `a + b` when an operand is only known at run time (ECMAScript 13.15.3): text if either side is a string or an
+     * object (an object reads as its `toString`), else the sum of the numbers.
+     */
+    static add(left: Value, right: Value): Value
+    {
+        const leftTag = Value.tagOf(left);
+        const rightTag = Value.tagOf(right);
+        if (Value.addsAsText(leftTag) || Value.addsAsText(rightTag))
+            return Value.fromPointer(3, ECMAScriptString.concat2(Value.toString(left) as ECMAScriptString, Value.toString(right) as ECMAScriptString) as ptr);
+        return Value.fromNumber(Value.toNumberValue(left) + Value.toNumberValue(right));
+    }
+
     static typeOf(value: Value): string
     {
         const tag = Value.tagOf(value);

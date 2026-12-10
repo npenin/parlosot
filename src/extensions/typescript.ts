@@ -59,6 +59,9 @@ import { ConstantExpression } from '../parser/expressions/constant-expression.js
 
 // Statement plugins
 import { ClassDeclarationPlugin } from '../compiler/plugins/statements/class-declaration.js';
+import { ClassExpressionPlugin, liftClassExpressions } from '../compiler/plugins/statements/class-expression.js';
+import { liftLocalClasses } from '../compiler/plugins/statements/local-classes.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { ClassPropertyPlugin } from '../compiler/plugins/statements/class-property.js';
 import { ClassMethodPlugin } from '../compiler/plugins/statements/class-method.js';
 import { ClassAccessorPlugin } from '../compiler/plugins/statements/class-accessor.js';
@@ -839,6 +842,7 @@ export const TypeScriptExtension: Extension<any> = {
         // new InstanceofOperatorPlugin(),
         // TypeScript statements
         new ClassDeclarationPlugin(),
+        new ClassExpressionPlugin(),
         new ClassPropertyPlugin(),
         new ClassMethodPlugin(),
         new ClassAccessorPlugin(),
@@ -894,3 +898,7 @@ export const TypeScriptExtension: Extension<any> = {
     ]
 };
 
+// a class expression is declared just before its statement: see class-expression.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => liftClassExpressions(program));
+// a class declared in a function that uses nothing of it is declared at module level: see local-classes.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => { liftLocalClasses(program, modulePath); });
