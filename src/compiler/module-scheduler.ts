@@ -339,7 +339,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
             return undefined;
         this.modules.set(modulePath, record);
         for (const hook of ModuleScheduler.parsedHooks)
-            hook(modulePath, record.output!.program, this.modules);
+            hook(modulePath, record.output!.program, this.modules, options.target);
         const loaded = this.source!.loads.get(modulePath);
         if (loaded)
         {

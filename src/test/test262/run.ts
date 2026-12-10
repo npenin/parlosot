@@ -1,9 +1,16 @@
 /**
  * test262 runner: compiles test262 tests to native executables and scores them.
  *
- *     pnpm test262 [--batch 25] [--jobs 4] [--out build/test262] built-ins/Array language/expressions/addition ...
+ *     pnpm test262 [options] [paths...]
  *
- * Paths are relative to vendor/test262/test (a git submodule). Each test body becomes a function in a batch
+ *     --batch 25 --jobs 4 --out build/test262   batching, parallelism, where results go
+ *     --modes strict,sloppy                     modes to run (default both; a test runs in the modes its flags allow)
+ *     --shard 2/8                               run every 8th file, starting with the 2nd (for splitting a full run)
+ *     --smoke                                   run every 25th file only (~2 000 files): a quick check for a change
+ *     --compare                                 list tests that left or joined src/test/test262/passing.txt; exit 1 on a regression
+ *     --update-baseline                         write the passing tests to src/test/test262/passing.txt
+ *
+ * Paths are relative to vendor/test262/test (a git submodule); with none, the whole suite but staging/ is run. Each test body becomes a function in a batch
  * program with a stand-in harness (harness.tsn), so the runtime modules are compiled once per batch instead of
  * once per test. A test that breaks the batch's compile is found from the error's line (or by splitting the
  * batch) and recorded as `compile-error`; a test that crashes or hangs the program is recorded as `crash` or
@@ -18,13 +25,18 @@ import { fileURLToPath } from 'node:url';
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const suiteRoot = path.join(repoRoot, 'vendor/test262/test');
 const harnessSource = path.join(repoRoot, 'src/test/test262/harness.tsn');
+const baselineFile = path.join(repoRoot, 'src/test/test262/passing.txt');
 
 type Outcome = 'pass' | 'fail' | 'compile-error' | 'crash' | 'timeout' | 'skip';
+type Mode = 'strict' | 'sloppy';
 
 interface TestFile
 {
+    /** `file` plus ` (strict)` or ` (sloppy)`: the key of the result */
+    id: string;
     /** path relative to vendor/test262/test */
     file: string;
+    mode: Mode;
     body: string;
     /** error constructor name for a test that must throw at run time */
     throws?: string | undefined;
@@ -50,17 +62,37 @@ const supportedIncludes = new Set(['assert.js', 'sta.js', 'compareArray.js']);
 
 function parseArgs(argv: string[])
 {
-    const options = { batch: 25, jobs: Math.max(1, Math.min(4, os.availableParallelism() - 1)), out: path.join(repoRoot, 'build/test262'), paths: [] as string[] };
+    const options = {
+        batch: 25, jobs: Math.max(1, Math.min(4, os.availableParallelism() - 1)), out: path.join(repoRoot, 'build/test262'), paths: [] as string[],
+        modes: ['strict', 'sloppy'] as Mode[], shard: undefined as [number, number] | undefined, smoke: false, compare: false, updateBaseline: false,
+    };
     for (let i = 0; i < argv.length; i++)
     {
         const arg = argv[i]!;
         if (arg === '--batch') options.batch = Number(argv[++i]!);
         else if (arg === '--jobs') options.jobs = Number(argv[++i]);
         else if (arg === '--out') options.out = path.resolve(argv[++i]!);
+        else if (arg === '--modes') options.modes = argv[++i]!.split(',').map(mode =>
+        {
+            if (mode !== 'strict' && mode !== 'sloppy')
+                throw new Error(`unknown mode ${mode}: strict or sloppy`);
+            return mode;
+        });
+        else if (arg === '--shard')
+        {
+            const [index, count] = argv[++i]!.split('/').map(Number);
+            if (!count || !index || index > count)
+                throw new Error('--shard takes k/n with 1 <= k <= n');
+            options.shard = [index, count];
+        }
+        else if (arg === '--smoke') options.smoke = true;
+        else if (arg === '--compare') options.compare = true;
+        else if (arg === '--update-baseline') options.updateBaseline = true;
+        else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
         else options.paths.push(arg);
     }
     if (!options.paths.length)
-        throw new Error('give at least one path under vendor/test262/test, e.g. built-ins/Array');
+        options.paths = fs.readdirSync(suiteRoot).filter(name => name !== 'staging' && fs.statSync(path.join(suiteRoot, name)).isDirectory()).sort();
     return options;
 }
 
@@ -98,10 +130,20 @@ function metadata(source: string): Metadata
     };
 }
 
+/** the modes test262 asks a test to run in: `raw` and `noStrict` as written, `onlyStrict` strict, any other both */
+function modes(meta: Metadata): Mode[]
+{
+    if (meta.flags.includes('raw') || meta.flags.includes('noStrict'))
+        return ['sloppy'];
+    if (meta.flags.includes('onlyStrict'))
+        return ['strict'];
+    return ['strict', 'sloppy'];
+}
+
 /** why a test is not run, or undefined to run it */
 function skipReason(meta: Metadata): string | undefined
 {
-    for (const flag of ['module', 'async', 'raw', 'noStrict', 'CanBlockIsFalse', 'CanBlockIsTrue'])
+    for (const flag of ['module', 'async', 'raw', 'CanBlockIsFalse', 'CanBlockIsTrue'])
         if (meta.flags.includes(flag))
             return `flag ${flag}`;
     if (meta.negative && meta.negative.phase !== 'runtime')
@@ -140,7 +182,7 @@ function generate(tests: TestFile[]): Program
     tests.forEach((test, i) =>
     {
         const first = lines.length + 1;
-        lines.push(`function __t${i}(): void {`, ...test.body.split('\n'), '}');
+        lines.push(`function __t${i}(): void {`, ...(test.mode === 'strict' ? ['"use strict";'] : []), ...test.body.split('\n'), '}');
         lines.push(`function __run${i}(): void {`, `console.error("S ${i}");`);
         if (test.throws)
             lines.push(`try { __t${i}(); console.error("R ${i} fail expected ${test.throws} to be thrown"); }`,
@@ -186,7 +228,7 @@ class Runner
 
     constructor(private arch: string) { }
 
-    record(test: TestFile, outcome: Outcome, detail = '') { this.results.set(test.file, { outcome, detail }); }
+    record(test: TestFile, outcome: Outcome, detail = '') { this.results.set(test.id, { outcome, detail }); }
 
     /** compile a batch; tests that break it are recorded and dropped. Returns the executable and the tests in it. */
     async build(tests: TestFile[]): Promise<{ dir: string; executable: string; tests: TestFile[] }[]>
@@ -243,11 +285,11 @@ class Runner
                     const r = line.match(/^R (\d+) (pass|fail)\s?(.*)$/);
                     if (r) this.record(tests[Number(r[1])]!, r[2] as Outcome, r[3] ?? '');
                 }
-                const unfinished = started >= 0 && !this.results.has(tests[started]!.file) ? started : -1;
+                const unfinished = started >= 0 && !this.results.has(tests[started]!.id) ? started : -1;
                 if (execution.ok || unfinished < 0)
                 {
                     for (const test of tests.slice(start))
-                        if (!this.results.has(test.file))
+                        if (!this.results.has(test.id))
                             this.record(test, 'crash', 'no result printed');
                     return;
                 }
@@ -264,9 +306,9 @@ class Runner
 
 // ---------------------------------------------------------------------------------------------------------- report
 
-function group(file: string): string
+function group(id: string): string
 {
-    const parts = file.split(path.sep);
+    const parts = id.replace(/ \((strict|sloppy)\)$/, '').split(path.sep);
     return parts.slice(0, Math.min(2, parts.length - 1)).join('/');
 }
 
@@ -282,12 +324,12 @@ function report(results: Map<string, Result>, out: string, seconds: number, comp
         total[result.outcome]++;
         groups.set(group(file), counts);
     }
-    const percent = (counts: Record<Outcome, number>) =>
+    const percent = (counts: Record<Outcome, number>, withSkipped: boolean) =>
     {
-        const run = outcomes.filter(o => o !== 'skip').reduce((sum, o) => sum + counts[o], 0);
-        return run ? `${(100 * counts.pass / run).toFixed(1)}%` : '-';
+        const all = outcomes.filter(o => withSkipped || o !== 'skip').reduce((sum, o) => sum + counts[o], 0);
+        return all ? `${(100 * counts.pass / all).toFixed(1)}%` : '-';
     };
-    const row = (name: string, counts: Record<Outcome, number>) => `| ${name} | ${percent(counts)} | ${outcomes.map(o => counts[o]).join(' | ')} |`;
+    const row = (name: string, counts: Record<Outcome, number>) => `| ${name} | ${percent(counts, true)} | ${percent(counts, false)} | ${outcomes.map(o => counts[o]).join(' | ')} |`;
     const reasons = new Map<string, number>();
     for (const result of results.values())
         if (result.outcome === 'skip' || result.outcome === 'compile-error')
@@ -299,10 +341,11 @@ function report(results: Map<string, Result>, out: string, seconds: number, comp
     const markdown = [
         `# test262 results`,
         '',
-        `${new Date().toISOString().slice(0, 10)}, ${results.size} tests, ${compiles} compiles, ${Math.round(seconds)} s. Score = pass / (tests run, i.e. not skipped).`,
+        `${new Date().toISOString().slice(0, 10)}, ${results.size} tests (a file counts once per mode), ${compiles} compiles, ${Math.round(seconds)} s.`,
+        'Score = pass / all tests, skipped ones included: the number that has to reach 100 %. Run score = pass / tests not skipped.',
         '',
-        `| Directory | Score | ${outcomes.join(' | ')} |`,
-        `|---|---|${outcomes.map(() => '---').join('|')}|`,
+        `| Directory | Score | Run score | ${outcomes.join(' | ')} |`,
+        `|---|---|---|${outcomes.map(() => '---').join('|')}|`,
         ...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, counts]) => row(name, counts)),
         row('**total**', total),
         '',
@@ -319,6 +362,42 @@ function report(results: Map<string, Result>, out: string, seconds: number, comp
     console.log(`written to ${out}`);
 }
 
+// ---------------------------------------------------------------------------------------------------------- baseline
+
+/** the tests that passed when the baseline was written: one id per line */
+function readBaseline(): Set<string>
+{
+    return new Set(fs.existsSync(baselineFile) ? fs.readFileSync(baselineFile, 'utf8').split('\n').filter(Boolean) : []);
+}
+
+/** prints the tests of this run that left or joined the baseline; a test this run did not include is not compared */
+function compare(results: Map<string, Result>)
+{
+    const baseline = readBaseline();
+    const lost = [...results].filter(([id, result]) => baseline.has(id) && result.outcome !== 'pass');
+    const gained = [...results].filter(([id, result]) => !baseline.has(id) && result.outcome === 'pass').map(([id]) => id);
+    console.log(`\ncompared with ${path.relative(repoRoot, baselineFile)}: ${lost.length} no longer pass, ${gained.length} pass now`);
+    for (const [id, result] of lost)
+        console.log(`  - ${id}: ${result.outcome} ${result.detail}`);
+    for (const id of gained)
+        console.log(`  + ${id}`);
+    if (lost.length)
+        process.exitCode = 1;
+}
+
+/** the tests of this run replace their own entries in the baseline; tests not in this run keep theirs */
+function updateBaseline(results: Map<string, Result>)
+{
+    const baseline = readBaseline();
+    for (const [id, result] of results)
+        if (result.outcome === 'pass')
+            baseline.add(id);
+        else
+            baseline.delete(id);
+    fs.writeFileSync(baselineFile, [...baseline].sort().join('\n') + '\n');
+    console.log(`${path.relative(repoRoot, baselineFile)}: ${baseline.size} passing tests`);
+}
+
 // ---------------------------------------------------------------------------------------------------------- main
 
 async function main()
@@ -327,16 +406,27 @@ async function main()
     const began = Date.now();
     const runner = new Runner(process.arch);
     const runnable: TestFile[] = [];
-    for (const file of [...new Set(options.paths.flatMap(collect))])
+    let files = [...new Set(options.paths.flatMap(collect))].sort();
+    if (options.smoke)
+        files = files.filter((_, i) => i % 25 === 0);
+    if (options.shard)
+    {
+        const [index, count] = options.shard;
+        files = files.filter((_, i) => i % count === index - 1);
+    }
+    for (const file of files)
     {
         const source = fs.readFileSync(path.join(suiteRoot, file), 'utf8');
         const meta = metadata(source);
         const reason = skipReason(meta);
-        const test: TestFile = { file, body: adapt(source), throws: meta.negative?.type };
-        if (reason)
-            runner.record(test, 'skip', reason);
-        else
-            runnable.push(test);
+        for (const mode of modes(meta).filter(mode => options.modes.includes(mode)))
+        {
+            const test: TestFile = { id: `${file} (${mode})`, file, mode, body: adapt(source), throws: meta.negative?.type };
+            if (reason)
+                runner.record(test, 'skip', reason);
+            else
+                runnable.push(test);
+        }
     }
     console.log(`${runner.results.size + runnable.length} tests, ${runnable.length} to run in batches of ${options.batch}, ${options.jobs} at a time`);
 
@@ -357,6 +447,10 @@ async function main()
         }
     }));
     report(runner.results, options.out, (Date.now() - began) / 1000, runner.compiles);
+    if (options.compare)
+        compare(runner.results);
+    if (options.updateBaseline)
+        updateBaseline(runner.results);
 }
 
 main().catch(error => { console.error(error); process.exitCode = 1; });
