@@ -1,0 +1,27 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { calloc } from 'std:libc';
+
+// `TypedArray<T>`: a fixed number of elements of a native type, stored raw at their own width (a `Pointer<T>`).
+// Not an `ECMAScriptArray`: it cannot grow (no `push`), is not `Array.isArray`, and holds no `JSValue`. A copy is made for each native `T`.
+export native class TypedArray<T>
+{
+    length: u32;
+    data: Pointer<T>;
+
+    constructor(length: u32 = 0 as u32)
+    {
+        this.length = length;
+        // (the stride of a null pointer: its type says how wide an element is)
+        this.data = calloc(length, this.data.stride) as Pointer<T>;
+    }
+
+    fill(value: T): TypedArray<T>
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            this.data[i] = value;
+        return this;
+    }
+}

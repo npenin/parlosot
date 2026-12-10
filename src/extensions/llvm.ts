@@ -1,4 +1,7 @@
 import { runtimeFile } from '../shared/source-root.js';
+import { CompilationTarget } from '../compiler/types.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
+import { qualifyOwnFunctions } from '../compiler/semantic/plugins/resolve-import/_qualify-classes.js';
 import { LLVMCodeGenerator } from '../compiler/llvm/codeGenerator.js';
 import { LLVMLoweringAnalyzer, LLVMGenericLoweringWalker, LLVMStdlibCStringLoweringPlugin } from '../compiler/llvm/lowering.js';
 import { withPresets, type ExtensionPreset, type PresetEntry } from './presets.js';
@@ -141,6 +144,7 @@ registerRuntimeModule('RegExp', runtimeSource('regexp.tsn'));
 registerRuntimeModule('ECMAScriptString', runtimeSource('string.ts'));
 registerRuntimeModule('Uint8Array', runtimeSource('uint8array.tsn'));
 registerRuntimeModule('ECMAScriptArray', runtimeSource('ecmascript-array.tsn'));
+registerRuntimeModule('TypedArray', runtimeSource('typed-array.tsn'));
 registerRuntimeModule('ECMAScriptBoolean', runtimeSource('boolean-class.tsn'));
 registerRuntimeModule('Math', runtimeSource('number.tsn'));
 registerRuntimeModule('Number', runtimeSource('number.tsn'));
@@ -229,6 +233,7 @@ registerImplicitImport({ name: 'setTimeout', from: runtimeSource('async.tsn'), w
 registerImplicitImport({ name: 'clearTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'JSON', from: runtimeSource('json.tsn'), when: 'used' });
 // weak collections hold their keys strongly (nothing is ever freed anyway): the same runtime classes
+registerImplicitImport({ name: 'TypedArray', from: runtimeSource('typed-array.tsn'), when: 'always' });
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'WeakMap', exportName: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
@@ -433,3 +438,9 @@ export function createInstructionRenderPlugins(): LLVMRenderPlugin[]
 export const LLVMExtension: Extension<LLVMIRType> = createLLVMExtension('full');
 
 export default LLVMExtension;
+// the linked program has one symbol per name: an exported function that another module also exports is named after its module (LLVM only, the JavaScript output keeps the source names)
+ModuleScheduler.registerParsedHook((modulePath, program, modules, target) =>
+{
+    if (target !== CompilationTarget.JavaScript)
+        qualifyOwnFunctions(program, modulePath, modules);
+});

@@ -33,6 +33,8 @@ export type Node = Record<string, unknown>;
 export const isObject = (value: unknown): value is Node => typeof value === 'object' && value !== null;
 /** type nodes that are shared leaves: never cloned, never visited */
 const keepsErased = (name: string): boolean => hiddenConstructorArgumentsOf(name) !== undefined;
+/** value types have a representation of their own (C#: one copy each); everything else is a reference, held as a slot */
+const VALUE_TYPE = /^(number|boolean|bigint|[iuf](8|16|32|64))$/;
 const LEAF_KINDS = new Set(['class', 'primitive', 'native']);
 const SKIPPED_KEYS = new Set(['loc', 'parent', 'overloads']);
 /** past this many clones of one template, it is taken to instantiate itself forever (`f<T>` calling `f<Box<T>>`) */
@@ -442,6 +444,10 @@ export class Monomorphizer
         const keys = typeArgs.map(arg => typeKey(arg, this.params));
         if (keys.some(key => key === undefined))
             return undefined;
+        // A class that is told at run time what its slots hold (`hiddenConstructorArgumentsOf`) has one copy for every
+        // reference type, the erased class: the call sites box and unbox (generics design, JSVALUE_REFACTOR_PLAN.md)
+        if (hiddenConstructorArgumentsOf(name) && keys.some(key => !VALUE_TYPE.test(key as string)))
+            return undefined;
         const mangled = this.mangle(name, keys as string[]);
         if (!this.classes.has(mangled))
         {
@@ -539,7 +545,8 @@ export class Monomorphizer
             }
             // `new Box<number>(..)`
             const method = value.method as Node | undefined;
-            if (value.source === null && isObject(method) && typeof method.name === 'string' && this.has(method.name) && Array.isArray(value.typeArgs) && value.typeArgs.length
+            // (`!`: a `null` source reads as `undefined` in the natively built compiler)
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.has(method.name) && Array.isArray(value.typeArgs) && value.typeArgs.length
                 && 'arguments' in value && instantiations.has(value))
             {
                 const mangled = this.specializeClass(this.templateName(method.name), value.typeArgs);

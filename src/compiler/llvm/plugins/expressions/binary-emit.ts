@@ -4,7 +4,7 @@ import { boxingEnabled, boxValue, callValueFunction, isValuePointer, valuePointe
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, slotAddress } from '../parser/array-emit.js';
+import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData } from '../parser/array-emit.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { emitNumberBitOp, emitPower, isBitOperator } from '../../int32.js';
@@ -603,6 +603,11 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                     dataPointer = { kind: 'ssa', name: dataValue, type: dataType };
                     elementType = { kind: 'u8' };
                 }
+                else if (isTypedArrayStruct(pointee) && context.getType(expression.left))
+                {
+                    elementType = context.getType(expression.left)!;
+                    dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType);
+                }
                 else if (isLLVMArrayType(sourceType))
                 {
                     const arrayElement = arrayElementType(context, expression.left.source);
@@ -629,7 +634,7 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                     : rawAssignIndex;
                 targetType = elementType;
                 if (slotStorage)
-                    pointer = slotAddress(context, dataPointer, assignIndex);
+                    pointer = slotAddress(context, dataPointer, assignIndex, elementType);
                 else
                 {
                     const elementPointer = context.nextSSA();

@@ -3,6 +3,7 @@
 'use native';
 
 import { strcmp, free, calloc } from 'std:libc';
+import { TypedArray } from './typed-array.js';
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
@@ -49,7 +50,7 @@ class PropertyIndex
 
     constructor()
     {
-        this.buckets = [];
+        this.buckets = new TypedArray<u32>(0 as u32);
         this.capacity = 0 as u32;
         this.stale = true;
         this.waited = 0 as u32;
@@ -74,9 +75,8 @@ class PropertyIndex
 
     private static freeBuckets(buckets: u32[]): void
     {
-        const table = buckets as ptr as SlotTable;
-        free(table.data);
-        free(table as ptr);
+        free(buckets.data as ptr);
+        free(buckets as ptr);
     }
 
     private fill(keys: ptr[], count: u32): void
@@ -94,9 +94,9 @@ class PropertyIndex
         {
             this.capacity = capacity;
             // allocated at once: `push` would allocate for every bucket. A zeroed slot is a free bucket.
-            const table = this.buckets as ptr as SlotTable;
-            free(table.data);
-            table.data = calloc(capacity, 8 as u32);
+            const table = this.buckets;
+            free(table.data as ptr);
+            table.data = calloc(capacity, table.data.stride) as Pointer<u32>;
             table.length = capacity;
         }
         for (let i = 0 as u32; i < count; i++)
@@ -181,11 +181,7 @@ function addressOf(pointer: ptr): u32
 /** an array of `count` zeroed numbers, ready to be indexed */
 function zeroedNumbers(count: u32): u32[]
 {
-    const array: u32[] = [];
-    const table = array as ptr as SlotTable;
-    table.data = calloc(count, 8 as u32);
-    table.length = count;
-    return array;
+    return new TypedArray<u32>(count);
 }
 
 /** an array of `count` zeroed slots, ready to be indexed (the slots of an array are 8 bytes whatever they hold) */

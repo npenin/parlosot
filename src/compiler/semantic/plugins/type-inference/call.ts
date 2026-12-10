@@ -1,5 +1,5 @@
 import { NewExpression } from '../../../../parser/expressions/new-expression.js';
-import { templateOf } from '../../../runtime-classes.js';
+import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import type { ParamDescriptor } from './_types.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -312,9 +312,19 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         const loc = expression.loc;
                         const rewritten = Object.assign(new CallExpression(pattern as never, Object.assign(new ConstantExpression(regexMethod === 'replaceAll' ? 'replace' : regexMethod), { loc }) as never,
                             [previous, ...(expression.arguments as unknown[]).slice(1)] as never, false), { loc });
-                        const rewrittenResult = walker.inferType(rewritten as unknown as LocatedASTNode, context, walker);
+                        // `x?.replace(re, y)` with `x` absent: the receiver is an argument now, so the test of `?.` is written out
+                        const receiverMayBeAbsent = receiverType?.kind === 'union' && receiverType.members.some(member => member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'));
+                        const absentPossible = expression.optional && receiverMayBeAbsent
+                            && (previous?.type === ExpressionType.ParameterExpression || previous?.type === ExpressionType.MemberExpression);
+                        const at = <T extends object>(node: T): T => Object.assign(node, { loc });
+                        const guarded = absentPossible
+                            ? at(new TernaryExpression(
+                                at(new BinaryExpression(previous as never, '!=', at(new ParameterExpression('undefined')) as never)) as never,
+                                TernaryOperator.Question, rewritten as never, at(new ParameterExpression('undefined')) as never))
+                            : rewritten;
+                        const rewrittenResult = walker.inferType(guarded as unknown as LocatedASTNode, context, walker);
                         augmentResults(context, rewrittenResult);
-                        return context.pass((rewrittenResult.output ?? rewritten) as any) as any;
+                        return context.pass((rewrittenResult.output ?? guarded) as any) as any;
                     }
                 }
                 const isToString = expression.method.type === ExpressionType.ConstantExpression
@@ -809,6 +819,12 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 const predicate = expression.arguments[0] ? context.getType(expression.arguments[0] as ExpressionLite) as { arrayGuard?: boolean } | undefined : undefined;
                 if (methodName === 'filter' && predicate?.arrayGuard)
                     returnType = guardedElements(returnType);
+
+                // `m.set(a, b).set(c, d)` on a class that keeps one copy for every reference type (`hiddenConstructorArgumentsOf`):
+                // the result stays a reference with its type arguments, as `m` is (the bare specialization would be called with
+                // its concrete parameters, where the shared copy takes slots)
+                if (returnType?.kind === 'class' && returnType.genericOrigin && returnType.appliedTypeArgs?.length && hiddenConstructorArgumentsOf(returnType.name))
+                    returnType = { kind: 'typeRef', name: returnType.name, base: returnType.genericOrigin, typeArgs: returnType.appliedTypeArgs } as Type<any>;
 
                 context.setType(expression, returnType);
             }

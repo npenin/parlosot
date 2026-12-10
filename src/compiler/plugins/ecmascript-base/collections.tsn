@@ -5,6 +5,7 @@
 
 import { calloc, free } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
+import { TypedArray } from './typed-array.js';
 import { ECMAScriptString } from './string.js';
 import { SlotTable } from './js-object.js';
 
@@ -188,7 +189,7 @@ export class KeyIndex
 
     constructor()
     {
-        this.buckets = [];
+        this.buckets = new TypedArray<u32>(0 as u32);
         this.capacity = 0 as u32;
         this.stale = true;
         this.waited = 0 as u32;
@@ -309,10 +310,9 @@ export class KeyIndex
         {
             this.capacity = capacity;
             // allocated at once: `push` would allocate for every bucket. A zeroed slot is a free bucket.
-            // (`SlotTable` comes from js-object.tsn: the same class declared here gets its fields boxed.)
-            const table = this.buckets as ptr as SlotTable;
-            free(table.data);
-            table.data = calloc(capacity, 8 as u32);
+            const table = this.buckets;
+            free(table.data as ptr);
+            table.data = calloc(capacity, table.data.stride) as Pointer<u32>;
             table.length = capacity;
         }
         for (let i = 0 as u32; i < count; i++)

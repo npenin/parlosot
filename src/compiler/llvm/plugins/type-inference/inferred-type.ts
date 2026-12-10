@@ -8,7 +8,7 @@ import type { LocatedASTNode } from '../../../../shared/extensions.js';
 import { i32Type, isLLVMType, typeToLLVM, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { PointerClassType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { llvmTypesEqual } from './_type-match.js';
 import { jsValueType } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -178,6 +178,14 @@ export function lowerSemanticType(
             const value = declared.members.get(member);
             return lowerSemanticType(typeof value === 'number' ? { kind: 'primitive', name: 'number' } : { kind: 'primitive', name: 'string' }, context);
         }
+    }
+
+    // `Pointer<T>`: a pointer to `T` as it is stored, whatever width that is
+    if (type.kind === 'typeRef' && (type.base === PointerClassType as unknown || !type.base && type.name === 'Pointer') && type.typeArgs?.length)
+    {
+        const element = lowerSemanticType(type.typeArgs[0] as Type<LLVMIRType>, context);
+        if (element?.kind === 'native')
+            return { kind: 'native', native: { kind: 'ptr', to: element.native } };
     }
 
     let resolvedType: Type<LLVMIRType> = type;

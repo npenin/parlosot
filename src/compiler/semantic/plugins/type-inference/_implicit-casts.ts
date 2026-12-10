@@ -260,6 +260,10 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
     }
     else if (literal.newType === '[')
     {
+        // stored into a `u32[]` (a `TypedArray<u32>`) wherever that is (a declaration, an argument, a return, a property): the emitter builds that type
+        const stored = targetType as { kind?: string; name?: string; base?: { name?: string } } | undefined;
+        if (stored?.kind === 'typeRef' && templateOf(stored.base?.name ?? stored.name) === 'TypedArray')
+            (literal as { typedArrayTarget?: Type<Kind> }).typedArrayTarget = targetType;
         // `const a: any = [1, 2]` holds boxes like an `any[]` does (the literal is marked, its emitter boxes the elements)
         const element = isDynamic(targetType) ? anyType as unknown as Type<Kind> : declaredElementOf(targetType, context);
         if (element && isDynamic(element))

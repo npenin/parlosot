@@ -89,6 +89,11 @@ collection and an `any` collection are different things; or give kind 2 collecti
   the inline `push`). Always build `tmp-selfhost-drv2/self.tsn` and run it on `tmp-selfhost-drv2/gt.tsn`.
 - A closure operand in `||` boxes, which can make a runtime module compile another in the middle of itself.
 - Runtime class names are global: a runtime class must not use a name a program could (`Shape`).
+- (2026-12-10) A literal of a union element type (`members: [left, right]` in `union-plugin.ts`) was always stamped `opaqueSlots` (9). Read through
+  a JSValue, `Value.element` then wrapped its plain objects as native ones (`JSNative`), and `AnyMembers.read` found no property on them: in the
+  natively built compiler `withoutAbsent` saw no `kind`, so `x!` on a union was not narrowed. Now the stamp is written only when an element is a
+  bare word (`slotSpeaksForItself`, array-kinds.ts). Still open: an array of an ECMAScript class (`[new ParameterExpression(..)]`) lowers to a
+  struct pointer and is stamped 9 too (`slotKind`), so its objects are wrapped the same way when read as `any`.
 
 ## Step 4: done (2026-12-06)
 
@@ -110,15 +115,21 @@ Still needed, with what blocks each (tried, reverted):
   then fails at its first import (`record.output` reads `undefined`). Native runtime code holds raw integers in slots (hash buckets
   `u32[]` filled by `calloc`, `cachedAnswers`, `SlotTable` casts). An empty slot has to read as 0 too. This is the native / ECMAScript
   split of step 6: do it there.
-- **Strings** in a typed `string[]` are stored as bare pointers (the array stores do not go through `toSlot`); only the array code says they
-  are strings. Tag them on store (`array-emit.ts` `storeElement`, the inline `push`, `ECMAScriptArray` methods).
+- **Strings** in a typed `string[]`: done (2026-12-09). Stores already go through `toSlot` (tagged), so `arrayKindsNeeded` no longer asks for
+  a code for strings. Test: `array-slots-self-describing.test.ts` (push, concat, map). 1119 tests pass; native IR equals Node's for
+  `gt sc p1 pu mini u1`; `mm` differs as before (bug 8).
 - **Booleans** (kind 4) are read from the low word; **`Map` / `Set` / `RegExp`** elements are bare and need `JSNative` on store.
 - Functions and arrays keep their header (4/5/8): moving their tag into the pointer is only worth it once headers are not read elsewhere.
 - Dropping the codes also drops a check: a typed array seen as `any` refuses a value of another type in `push`; with no code it accepts it.
 
 ## Step 6: `Set` done (2026-12-07)
 
-Decision (user, 2026-12-07): clone the runtime `Map`, `Set` and array class per type argument list, as exported `native` generics already
+**Superseded (user, 2026-12-09):** native storage does not clone per type; it behaves as C# (see 'Generics design' below): one copy per value
+type, one shared copy for all reference types. The per-type clones below are the interim state; replacing them, and the array class, is
+the generics session's work (`collections.tsn`, `_monomorphize.ts`, `_templates.ts`, `_split-template.ts`). The array class follows the same
+rule, not a clone per type.
+
+Old decision (user, 2026-12-07): clone the runtime `Map`, `Set` and array class per type argument list, as exported `native` generics already
 are (`_templates.ts`, `Lend$Vec`); `any` collections keep the `JSValue` version.
 
 `Set` is a template: implicit import (`extensions/llvm.ts`), `export native class Set<T>` (`collections.tsn`). A `Set<string>` is
@@ -177,3 +188,133 @@ the pass-through members; (2) adopt the C# rule (members of `T` only through `ex
 
 **Iteration (user, 2026-12-07):** `for..of` and spread follow the JavaScript semantics, through `Iterable` (`[Symbol.iterator]()`).
 This is how step (d) removes the `Map` / `Set` name checks: `collections.tsn` declares how its classes are walked.
+
+## The array class, C#-style (user decision 2026-12-09): analysis, not started in code
+
+Decision: value-type arrays (`number`, `boolean`, `i8`..`u64`, `f32`/`f64`) store **raw elements** and get **their own copy of the class**;
+reference-type arrays (string, objects, arrays, functions) keep **one shared copy** (JSValue slots, self-describing). An `any` view
+learns the element type from the header tag of the copy, so the `kind` field and `stampArray` go.
+
+State today: there is one erased `ECMAScriptArray` (23 methods in `ecmascript-array.tsn`), one LLVM struct (`class.ECMAScriptArray`) for every
+`T[]`; the element type exists only in the semantic type, and typed emitters convert at the boundary (`loadElement` / `storeElement` with
+`toSlot` / `fromSlot`, `array-emit.ts`). Everything assumes 8-byte slots: `slotAddress` (array-emit, `binary-emit.ts:632`), the inline `push` and
+resize, `capacity * 8` in `ecmascript-array.tsn`, `box-storage.ts`, literals, rest arguments, `for-emit.ts`, and the runtime that reads
+`this as ptr as JSValue[]` (`value.tsn` `element`, `json`, `inspect`, `any-members`).
+
+Stages (each: tests first, native compare, commit):
+1. **Seam.** One `elementStride(type)` / typed `slotAddress(..., elementType)`; every emitter and `capacity * 8` goes through it (all 8: no
+   behavior change).
+2. **Per value type struct.** The LLVM type of a value-type array is its own struct name (`class.ECMAScriptArray$i32`), with its own
+   `boxTagOfStruct` so `any` can read it; reference types keep `class.ECMAScriptArray`. `arrayStructName()` users that match by prefix
+   (`value-emit.ts:53`, `call-emit.ts:199`) need the variants.
+3. **The copy.** `ECMAScriptArray<T>` becomes a template cloned only for value types (the `specializeClass` rule of the generics session:
+   clone when every type argument is a value type), bodies read raw `T` elements through a ptr helper instead of `JSValue[]`.
+4. **Readers of `any`.** `Value.element`, json, inspect, any-members dispatch on the header tag of the copy; `kind`, `stampArray`,
+   `array-kinds.ts` go. This is what unblocks native integers and booleans in step 5.
+Depends on the generics session's `specializeClass` rule (branch `claude/inspiring-wu-28288e`, not merged here); stage 1 does not.
+
+## Generics design, implemented for `Set` / `Map` (2026-12-09)
+
+User decision (2026-12-09): a string put into a slot is implicitly boxed in a `JSValue`, "the same mode as previously defined", so strings
+are not a representation of their own: they follow the reference types.
+
+- **(c) done for the collections.** A class that is told at run time what its slots hold (`hiddenConstructorArgumentsOf`: the `kind` /
+  `shape` arguments, i.e. choice 3 of the design, "passed at run time and kept in the object") has one copy for every reference type: the
+  erased class itself (`Set`, `Map`), whose call sites box and unbox. A clone exists only when every type argument is a value type
+  (`number`, `boolean`, `bigint`, `i8`..`f64`), and is named by it (`Set$number`, `Map$number$boolean`). `Set<string>`, `Set<Foo>`,
+  `Map<string, Foo>` share `Set` / `Map`. Mixed arguments (`Map<string, number>`) take the erased class too (the value is boxed by the
+  call site). Rule in `Monomorphizer.specializeClass` (`_monomorphize.ts`). Other generic classes (`Box<T>`, `Lend<T>`) are unchanged: still
+  one clone per type argument list, because their bodies are duck-typed and choice (2) (members of `T` only through `extends`) is not
+  enforced for them.
+- **No typed clone view was needed.** Callers keep `string` for `T` because the erased class is typed through its type arguments
+  (`class Map<String, number>`), as before the 12-07 step. Two typing fixes came with it: a method returning `Map<K, V>` keeps its type
+  arguments as a reference (`m.set(a, b).set(c, d)` boxed the second call's arguments wrongly; `call.ts`), and a member of an alias to a
+  generic class (`type Table = Map<string, V>`) is bound with the alias's arguments (`member.ts`).
+- **Native compiler.** The natively built compiler never cloned anything (not only `Set` / `Map`): `new Box<number>(..)` was not matched in
+  `Monomorphizer.rewrite` because `value.source === null` is false there (a `null` field reads `undefined`). Now `!value.source`.
+  The Node-built and the natively built compiler give the same IR on programs using `Set<number>`, `Set<string>`, `Map<string, Foo>`,
+  `Map<number, boolean>`, an alias to `Map`, `Box<number>` / `Box<string>`.
+- **(b) not done for `Set` / `Map`.** Splitting them (`splitTemplate`) puts a shared base class under them: the struct then starts with a
+  vtable word, and `inspect.tsn` reads the layout at fixed offsets (`console.log(set)` printed garbage). Only `clear` and `toString` do not
+  depend on `T`, so there is little to share. The exemption `hiddenConstructorArgumentsOf` in `_templates.ts` stays; to lift it,
+  `inspect.tsn` has to read the layout after the vtable word. Splitting other generic classes works as before.
+- **(d) partly.** Cloning no longer depends on a collection name; the `templateOf(...) === 'Map' / 'Set'` checks in `new.ts`, `call.ts`,
+  `instantiate.ts`, `for-statement.ts`, `_implicit-casts.ts`, `string-usage.ts` and the registrations in `extensions/llvm.ts` are still there
+  (they handle typed copies and `for..of`, not the cloning). Not touched.
+- **Open:** whole-compiler comparison (`tmp-selfhost-drv2/self.tsn`): 392 IR files each, 377 identical, 15 differ. In those, the natively
+  built compiler calls the erased `Map.get` (declared `i8*`) with a `%class.JSObject*` result type and no bitcast, where the Node-built one
+  returns `i8*` and bitcasts: the native one is the wrong one (type mismatch in the IR). Cause not found (`convertResult` in `erasure.ts`
+  is the place to look). Also the native compile of the compiler took 27 minutes (stage 1 build 75 s); not measured before the change.
+
+**Stage 1 done (2026-12-09):** `storesRaw(type)` (`array-emit.ts`) is the one decision point; `sizeOfElement`, `slotAddress`, `loadElement`, `storeElement` go through it
+(false for every type, so no IR change). 1121 tests pass; native IR equals Node's on all 7 programs (`mm` too, after the generics merge).
+Not yet behind the seam: `capacity * 8` in `ecmascript-array.tsn`, `box-storage.ts`, `loadElementInRange` (reference types only), the runtime readers.
+
+**Order change found after stage 1:** stage 2 (own struct per value type) cannot go before stage 3. Every method of `ECMAScriptArray` (23, `ecmascript-array.tsn`)
+reads `this as ptr as JSValue[]`, so one raw `i32[]` handed to `map`, `join`, `indexOf`... would be read as slots. The raw element copy of the class
+(stage 3) has to exist first, and with it a way for the dialect to say "raw storage of `T`" inside the class (open design question: a typed
+pointer view `T[]` over `data`, as `Uint8Array.over` does for bytes, or ptr helpers per width). Then stage 2 (struct names, tags) and 4 (readers) follow,
+for one type first (`u8` or `i32`), then the rest.
+
+## The array class: revised (user, 2026-12-09) — native arrays are `TypedArray<T>`, not copies of `ECMAScriptArray`
+
+Supersedes the stages above (the raw copy of `ECMAScriptArray`, `RawSlots`, `storesRaw` per value type).
+
+- `i32[]` (any **native** element type: `i8`..`u64`, `f32`, `f64`) **is `TypedArray<i32>`**: fixed length, raw elements at their own width, **no `push`**, not `Array.isArray`.
+  `Uint8Array` and the other ECMAScript typed arrays are named instances of the same template.
+- `ECMAScriptArray<T>` stays what it is: one class, JSValue slots, self-describing. Someone who wants growable arrays of native values says so:
+  `ECMAScriptArray<JSNative<i32>>` (explicit; the elements are then boxed `JSNative`).
+- `number[]` and `boolean[]` are ECMAScript values, not native: they stay `ECMAScriptArray` (boxed in slots, already self-describing).
+- Consequence for the plan: the `kind` field, `stampArray`, `array-kinds.ts` go as typed arrays stop being `ECMAScriptArray`; no per-type clone of the array class
+  is needed (it was already one shared copy). `storesRaw` (stage 1) becomes "is the element type native", and its raw branch moves to `TypedArray`.
+- Work, in order: (1) one `TypedArray<T>` template (generalize `Uint8Array`: length, indexing by `sizeof T`, `over`/`from`, `at`, `fill`, `map`...; no growth);
+  (2) lowering of `T[]` for native `T` to it (`inferred-type.ts`), literals, `for..of`, indexing, `length`, spread; (3) code that pushes onto a native array
+  (hash buckets `u32[]`, `cachedAnswers`, `SlotTable`) is rewritten with a typed array of the final size or an explicit `ECMAScriptArray<JSNative<..>>`;
+  (4) `any` readers (`Value.element`, json, inspect) read a typed array by its own tag; (5) delete `kind`, `stampArray`, `array-kinds.ts`.
+- Open: how `TypedArray<T>` is allocated when its length is not known at creation (`[]` followed by pushes today): a type error, or `new TypedArray<i32>(n)` only.
+
+### Findings before building `TypedArray<T>` (2026-12-09)
+
+- The sites that need native arrays are few: `u32[]` buckets (`collections.tsn:181`, `js-object.tsn:44,75`), `cachedAnswers: u32[]`, `zeroedNumbers`, the `ptr[]`
+  caches (`zeroedSlots`, `cachedShapes`..), and one test (`array-slots-self-describing.test.ts`). All are fixed-size blocks made with `calloc` and reached
+  through the `SlotTable` cast; none needs `push`. They are what `TypedArray<T>` is for.
+- `T[]` is built by the parser (`parser/plugins/type/array-plugin.ts`, `type-definition/array-plugin.ts`, `json-plugin.ts`) as a `typeRef` to `ArrayClassType`; a legacy
+  `TypedArrayClassType` (`_types.ts:359`, a subclass of `Array`) is declared but unused. Redirecting `T[]` for native `T` belongs where the element type is resolved
+  (semantic), not in the parser, and needs `new.ts` / literal inference (`[]` and `[a, b]` with a native element) to follow.
+- `Uint8Array` (`uint8array.tsn`) reads bytes with `this.data[index]` on a `ptr`, which is a byte pointer; indexing is special-cased by struct name in
+  `member-emit.ts:535,580` and `binary-emit.ts:582`. There is **no typed pointer** in the dialect, so a generic `TypedArray<T>` cannot yet say "element `index` of
+  `data`, `T` wide".
+- `JSNative` today is only the wrapper of native objects (`value.tsn`), not a generic `JSNative<T>`: `ECMAScriptArray<JSNative<i32>>` needs it designed too.
+
+### The `T[]` redirect (2026-12-09), done in part
+
+Done: `Pointer<T>` (`pointer.stride`), `TypedArray<T>` (`typed-array.tsn`, always imported), indexing it (`member.ts` `typedArrayElement`, `member-emit.ts` / `binary-emit.ts`
+`typedArrayData`), `T[]` for `i8`..`u64` / `f32` / `f64` written as `TypedArray<T>` (`isNativeElementType`, both `array-plugin.ts` in `parser/plugins/type*`),
+`push` / `pop` / `shift` / `unshift` / `splice` on it a compile error naming `ECMAScriptArray<JSNative<T>>`, the runtime's `u32[]` tables (`buckets`, `cachedAnswers`)
+built with `new TypedArray<u32>(n)`. Tests: `pointer-typed.test.ts`. 1126 tests: all pass but one marked `todo` (see below).
+
+Left, in this order:
+1. **Literals and `[]`** for a native element (`const a: u32[] = [1 as u32, 2 as u32]`): still built as an `ECMAScriptArray`, so it does not fit its declared type. The
+   contextual type is already on the literal node (`variable-declaration.ts` sets the initializer's type to the declared one); the emitter of the literal
+   (`array-emit.ts`) should build the clone of `TypedArray` for it (length, `data` of `n * stride`, the elements stored raw). The same for call arguments, returns and properties.
+2. **`ptr[]` stays an `Array`** (`isNativeElementType` leaves it out): the runtime grows lists of raw pointers (`keys`, `names`, `open` in `inspect.tsn`, ...). It needs the
+   explicit growable form first.
+3. **`ECMAScriptArray<JSNative<T>>` does not exist** (`JSNative` is only the wrapper of native objects in `value.tsn`), so a growable native array cannot be written yet.
+   `array-slots-self-describing.test.ts` (typed `i32[]` / `u8[]` seen as `any`) is `todo` for that reason.
+4. The `any` view of a `TypedArray`, then delete `kind`, `stampArray`, `array-kinds.ts`.
+5. `TypedArray` methods beyond `fill` (`subarray`, `slice`, `at`, `map`, `set`...), and `Uint8Array` as one of its named instances.
+The class gets its index signature from a name check (`templateOf(..) === 'TypedArray'`, like `Uint8Array`), until indexer syntax exists (TODO in `class.ts`).
+
+**User decision (2026-12-09), replaces the `JSNative<T>` idea:** a growable array of native values is written `ECMAScriptArray<T>`. With `T` a `JSValue` the elements are boxed
+by themselves; with `T` a `u32` they are not (raw in the slot, as today). The `push` error names `ECMAScriptArray<T>`. Also wanted: `const a: u32[] = [1, 2]` is a `TypedArray<u32>`
+(plain number literals, no `as u32`).
+Found, not fixed: indexing a variable declared `Array<i32>` / `ECMAScriptArray<i32>` reads the element as `T` (`ints[2] === (30 as i32)` fails to find an overload):
+`member.ts` is right for the typeRef shape it handles, but the node never reaches it (the bare class is used, its type arguments lost). `array-slots-self-describing.test.ts` is `todo` for this.
+
+**Literals (2026-12-09):** `const a: u32[] = [1, 2, 300]`, `[]` and `u8[]` build a `TypedArray` in place (`emitTypedArrayLiteral`, `array-emit.ts`: `length`, `data` of `n * stride`,
+elements stored raw; plain number literals are converted to the element type). The class is found by `lookupRegisteredClass(<clone name>)`. Tested for a typed variable only
+(`pointer-typed.test.ts`): a literal passed as an argument, returned, or held by a property is not tested yet. 1127 tests, 0 fail, 7 todo.
+
+**Literals in every position (2026-12-09):** an argument, a `return`, a property of an object literal, a field assigned in a constructor and a plain assignment all build the `TypedArray`
+(test in `pointer-typed.test.ts`). The type the literal is stored as is noted on the node by `contextualizeObjectLiteral` (`typedArrayTarget`, `_implicit-casts.ts`), which the declaration,
+return, call-argument and `=` (`binary.ts`) paths already call. 1128 tests, 0 fail, 7 todo.

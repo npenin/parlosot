@@ -25,7 +25,7 @@ import { closurePointer, emitFunctionValue } from '../statements/closure.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { cast, fromSlot, slotType } from '../slots.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange } from './array-emit.js';
+import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange, strideOf, isTypedArrayStruct, typedArrayData } from './array-emit.js';
 import { pointeeOf, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /**
@@ -532,6 +532,11 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 });
                 dataPointer = { kind: 'ssa', name: castResult, type: { kind: 'ptr', to: elementType } };
             }
+            else if (isTypedArrayStruct(pointee) && context.getType(expression)?.kind !== undefined)
+            {
+                elementType = context.getType(expression)!;
+                dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType);
+            }
             else if (pointee.kind === 'struct' && pointee.name === 'class.Uint8Array')
             {
                 const dataField = context.nextSSA();
@@ -577,7 +582,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             const memberType = tupleTarget ? slotType
                 : pointee.kind === 'opaque'
                 ? elementType
-                : pointee.kind === 'struct' && pointee.name === 'class.Uint8Array'
+                : pointee.kind === 'struct' && (pointee.name === 'class.Uint8Array' || isTypedArrayStruct(pointee))
                 ? elementType
                 : context.getType(expression) ?? elementType;
             const loadResult = context.nextSSA();
@@ -596,6 +601,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             }
             return context.pass({ kind: 'ssa', name: loadResult, type: memberType });
         }
+
+        // `pointer.stride`: how many bytes one element of a `Pointer<T>` takes (what the pointer is indexed by); the pointer itself is not read
+        if (sourceType?.kind === 'ptr' && expression.member instanceof ConstantExpression && String((expression.member as unknown as { value: unknown }).value) === 'stride' && strideOf(sourceType.to) !== undefined)
+            return context.pass({ kind: 'const-int', value: strideOf(sourceType.to)!, type: { kind: 'u32' } } as LLVMIRValue);
 
         if (!sourceType || sourceType.kind !== 'ptr' || sourceType.to.kind !== 'struct')
             return context.reportRecoverableError(`Cannot access member on non-struct type: ${JSON.stringify(sourceType)}`, expression.loc);

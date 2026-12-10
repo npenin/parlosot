@@ -467,7 +467,14 @@ export class ImportResolverAnalyzer
             augmentResults(context, mdule);
         }
         // (the modules are parsed now, and each named its own classes then: what this module imports is named the same way)
-        qualifyImportedClasses(node, from => isExternalNodeModule(from, context.options) ? undefined : context.options.compiledModules?.get(resolveImportPath(from, context.baseDir ?? process.cwd()))?.output?.program);
+        qualifyImportedClasses(node, context.baseDir ?? process.cwd(), (from, baseDir) =>
+        {
+            if (isExternalNodeModule(from, context.options))
+                return undefined;
+            const resolved = resolveImportPath(from, baseDir);
+            const program = context.options.compiledModules?.get(resolved)?.output?.program;
+            return program ? { program, dir: path.dirname(resolved) } : undefined;
+        });
 
         if (!context.success)
             return context;

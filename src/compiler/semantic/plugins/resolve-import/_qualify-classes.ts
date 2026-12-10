@@ -103,10 +103,45 @@ export function qualifyOwnClasses(program: Program, modulePath: string, modules:
 }
 
 /**
+ * Every top-level function is a symbol of the linked program (LLVM), named `<module file name>_<name>`: two modules may declare
+ * `helper`. The source language is unaffected: this only runs for a target that links (the JavaScript output keeps the source names).
+ * Not renamed: `main`, `native` functions (the C name is exact) and the runtime's own functions (the compiler calls them by name).
+ */
+export function qualifyOwnFunctions(program: Program, modulePath: string, modules: object): void
+{
+    if (isRuntimeSource(modulePath))
+        return;
+    const table = classNamesOf(modules);
+    const statements = program.statements as unknown as Statement[];
+    const slug = path.basename(modulePath).replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_]/g, '_');
+    const own = new Map<string, string>();
+    for (const statement of statements)
+    {
+        const declaration = declarationOf(statement) as Statement & { type?: string; isNative?: boolean; isExternalDeclaration?: boolean };
+        if (declaration.type !== 'function-declaration' || !declaration.name || declaration.isNative || declaration.isExternalDeclaration || declaration.name === 'main')
+            continue;
+        let unique = slug + '_' + declaration.name;
+        let attempt = 2;
+        // (two files of the same name in different folders)
+        while (isTaken(table, unique) && !table.get(unique)!.has(modulePath))
+        {
+            unique = slug + attempt + '_' + declaration.name;
+            attempt++;
+        }
+        table.set(unique, new Map<string, string>([[modulePath, unique]]));
+        own.set(declaration.name, unique);
+        (declaration as { sourceName?: string }).sourceName = declaration.name;
+        declaration.name = unique;
+    }
+    if (own.size)
+        renameReferences(program, own);
+}
+
+/**
  * What the module imports: a class that was renamed by its own module is named by its unique name here too.
  * Runs once the modules it imports are parsed (`programOf` gives the program of an import path).
  */
-export function qualifyImportedClasses(program: Program, programOf: (from: string) => Program | undefined): void
+export function qualifyImportedClasses(program: Program, baseDir: string, programOf: ProgramOf): void
 {
     const imported = new Map<string, string>();
     for (const statement of program.statements as unknown as Statement[])
@@ -114,18 +149,32 @@ export function qualifyImportedClasses(program: Program, programOf: (from: strin
         const declaration = declarationOf(statement);
         if (declaration.statementKind !== 'import-declaration' || !declaration.from || !declaration.imports)
             continue;
-        const targetProgram = programOf(declaration.from);
-        if (!targetProgram)
+        const target = programOf(declaration.from, baseDir);
+        if (!target)
             continue;
+        const targetProgram = target.program;
         for (const specifier of declaration.imports)
         {
-            const unique = exportedClassName(targetProgram, specifier.name);
+            if (specifier.name === '*')
+                continue;
+            const found = exportedClassName(targetProgram, specifier.name, target.dir, programOf, new Set());
+            const unique = found?.name;
             if (unique === undefined || (unique === specifier.name && (specifier.alias === undefined || specifier.alias === specifier.name)))
+                continue;
+            // a function that kept its name (JavaScript output, runtime, `main`) keeps its alias: an alias is only a binding
+            if (unique === specifier.name && found!.isFunction)
                 continue;
             // a re-export (`export { Node } from './b'`) has no local binding: only the name it reads changes
             if (declaration === statement)
             {
                 imported.set(specifier.alias ?? specifier.name, unique);
+                specifier.alias = undefined;
+            }
+            else
+            {
+                // a re-export exports it under the unique name too: a module that imports it through the barrel names it
+                // so (`exportedAs` keeps the name the barrel exported it under in the source)
+                (specifier as { exportedAs?: string }).exportedAs = specifier.alias ?? specifier.name;
                 specifier.alias = undefined;
             }
             specifier.name = unique;
@@ -135,14 +184,46 @@ export function qualifyImportedClasses(program: Program, programOf: (from: strin
         renameReferences(program, imported);
 }
 
-/** the (unique) name of the class that a module declares under the source name `name` */
-function exportedClassName(program: Program, name: string): string | undefined
+/** the program of an import path, read from the folder `baseDir`, and the folder of that program */
+type ProgramOf = (from: string, baseDir: string) => { program: Program; dir: string } | undefined;
+
+/**
+ * the (unique) name of the class or function that a module exports under the source name `name`: declared by the module,
+ * or re-exported from another one (`export * from './a'`, `export { x } from './a'`)
+ */
+function exportedClassName(program: Program, name: string, dir: string, programOf: ProgramOf, seen: Set<Program>): { name: string; isFunction: boolean } | undefined
 {
-    for (const statement of program.statements as unknown as Statement[])
+    if (seen.has(program))
+        return undefined;
+    seen.add(program);
+    const statements = program.statements as unknown as Statement[];
+    for (const statement of statements)
     {
         const declaration = declarationOf(statement);
-        if (declaration.statementKind === 'class-declaration' && declaration.name !== undefined && ((declaration as { sourceName?: string }).sourceName ?? declaration.name) === name)
-            return declaration.name;
+        const isDeclaration = declaration.statementKind === 'class-declaration'
+            || ((declaration as { type?: string }).type === 'function-declaration' && ((declaration as { exported?: boolean }).exported === true || statement.statementKind === 'export-declaration'));
+        if (isDeclaration && declaration.name !== undefined && ((declaration as { sourceName?: string }).sourceName ?? declaration.name) === name)
+            return { name: declaration.name, isFunction: declaration.statementKind !== 'class-declaration' };
+    }
+    for (const statement of statements)
+    {
+        const declaration = declarationOf(statement);
+        if (statement.statementKind !== 'export-declaration' || declaration === statement || declaration.statementKind !== 'import-declaration' || !declaration.from || !declaration.imports)
+            continue;
+        const reexported = declaration.imports.find(specifier =>
+            ((specifier as { exportedAs?: string }).exportedAs ?? specifier.alias ?? specifier.name) === name);
+        // `export { x } from './a'` was named by the barrel's own pass already
+        if (reexported && (reexported as { exportedAs?: string }).exportedAs !== undefined)
+            return { name: reexported.name, isFunction: false };
+        const everything = declaration.imports.length === 1 && declaration.imports[0]!.name === '*' && declaration.imports[0]!.alias === undefined;
+        if (!reexported && !everything)
+            continue;
+        const target = programOf(declaration.from, dir);
+        if (!target)
+            continue;
+        const unique = exportedClassName(target.program, reexported ? reexported.name : name, target.dir, programOf, seen);
+        if (unique !== undefined)
+            return unique;
     }
     return undefined;
 }
@@ -173,6 +254,13 @@ function renameReferences(root: unknown, renames: Map<string, string>): void
             }
             else if (record.type === 'param' || record.kind === 'typeRef')
                 record.name = renames.get(name);
+        }
+        // `helper(x)`: the callee of a call without a receiver names a function
+        if (record.type === 'call' && record.source == null)
+        {
+            const callee = record.method as { type?: string; value?: unknown; name?: unknown } | undefined;
+            if (callee?.type === 'const' && typeof callee.value === 'string' && renames.has(callee.value))
+                callee.value = renames.get(callee.value);
         }
         const keys = Object.keys(node);
         for (const key of keys)

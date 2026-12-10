@@ -491,6 +491,10 @@ export class AnyMembers
                 result = result + Value.toString(argument(args, i));
             return boxText(result as unknown as ECMAScriptString);
         }
+        if (method === "replace")
+            return boxText(value.replace(text(args, 0), text(args, 1)));
+        if (method === "replaceAll")
+            return boxText(value.replaceAll(text(args, 0), text(args, 1)));
         if (method === "split")
         {
             const parts: any[] = [];
