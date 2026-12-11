@@ -88,7 +88,22 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
 
         if (!name)
         {
+            // a parameter pattern with defaults inside (`([a = 1, { b = 2 }])`) is read like the pattern of a `let`: as an expression
+            // literal (one without keeps the parameter reading, whose shape typing from the callee relies on)
+            let asExpression = false;
+            if (context.currentMode === 'parameter' && (source.char === '[' || source.char === '{'))
+            {
+                const view = source.freeze();
+                const close = source.char === '[' ? ']' : '}';
+                view.read(source.char);
+                if (parser.fastForwardToClosingPair(view, close))
+                    asExpression = /=(?![=>])/.test(source.string.slice(source.offset + 1, view.offset).replace(/==+|=>|[!<>]=/g, ''));
+            }
+            if (asExpression)
+                context.enterMode('expressions');
             const patternResult = parser.parseWithPostfix(source, context, 1);
+            if (asExpression && !context.exitMode('expressions').success)
+                return context;
             augmentResults(context, patternResult);
 
             if (!patternResult.success)

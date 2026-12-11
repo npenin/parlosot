@@ -4,7 +4,7 @@
  */
 
 
-import { asFailure, asStatement, ParseContext, type Parser, type StringCursor } from '../../../parser/parser.js';
+import { asExpression, asFailure, asStatement, ParseContext, type Parser, type StringCursor } from '../../../parser/parser.js';
 import type { PipelineRunResult } from '../../../pipeline/types.js';
 import { Token } from '../../../parser/helpers/token.js';
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
@@ -147,11 +147,22 @@ export class LambdaPlugin<TNative> extends CachedParserPlugin<Located & { isAsyn
 
             // Body
 
-            const bodyResult = asStatement(parser.parseStatement(source, context, 1), context);
-            if (!bodyResult.success || !bodyResult.output)
-                return asFailure<FunctionDeclaration<TNative>>(bodyResult);
+            // a concise body (`x => x + 1`) is an expression, not a statement: a comma after it ends it (`{ f: x => x, g: 1 }`)
+            if (source.char !== '{')
+            {
+                const valueResult = asExpression(parser.parseExpression(source, context, 1), context);
+                if (!valueResult.success || !valueResult.output)
+                    return asFailure<FunctionDeclaration<TNative>>(valueResult);
+                body = { statementKind: 'expression', expression: valueResult.output, loc: valueResult.output.loc } as unknown as Located & BlockStatement;
+            }
+            else
+            {
+                const bodyResult = asStatement(parser.parseStatement(source, context, 1), context);
+                if (!bodyResult.success || !bodyResult.output)
+                    return asFailure<FunctionDeclaration<TNative>>(bodyResult);
 
-            body = bodyResult.output as Located & BlockStatement;
+                body = bodyResult.output as Located & BlockStatement;
+            }
 
             if (body.statementKind !== 'block')
             {

@@ -51,9 +51,39 @@ export class ExpressionStatementPlugin implements ParserWalkerPlugin<Located & E
         source.skipWhitespaceAndComments(context.tokens);
 
         // Parse an expression (not a statement)
-        const expression = asExpression(parser.parseExpression(source, context), context);
+        // `function f() {}` starting a statement is a declaration: it ends at its `}` (`function f() {}\n[1].map(..)` is two statements)
+        const isDeclaration = /^(?:async\s+)?function(?:\s*\*\s*|\s+)[\p{ID_Start}$_]/u.test(source.string.slice(source.offset, source.offset + 128));
+        if (isDeclaration)
+            context.enterMode('expressions');
+        const expression = isDeclaration
+            ? asExpression(parser.parse<Located & ExpressionLite>(source, context, parser) as never, context)
+            : asExpression(parser.parseExpression(source, context), context);
+        if (isDeclaration && !context.exitMode('expressions').success)
+            return context;
         if (!expression.success || !expression.output)
             return asFailure(expression);
+
+        // `a, b;`: the comma operator as a statement is each expression in turn (a group the enclosing block flattens)
+        const view = source.freeze();
+        view.skipWhitespaceAndComments(context.tokens);
+        if (view.char === ',')
+        {
+            const statements: (Located & ExpressionStatement)[] = [{ statementKind: 'expression', expression: expression.output, loc: expression.output.loc }];
+            while (true)
+            {
+                source.skipWhitespaceAndComments(context.tokens);
+                if (!source.read(','))
+                    break;
+                source.skipWhitespaceAndComments(context.tokens);
+                const next = asExpression(parser.parseExpression(source, context), context);
+                if (!next.success || !next.output)
+                    return asFailure(next);
+                statements.push({ statementKind: 'expression', expression: next.output, loc: next.output.loc });
+            }
+            parser.tryReadEndOfStatement(source);
+            source.skipWhitespaceAndComments(context.tokens);
+            return context.pass({ statementKind: 'block', statements, variableDeclarationGroup: true, loc: { start: expression.output.loc.start, end: source.getPosition() } } as unknown as Located & ExpressionStatement);
+        }
 
         parser.tryReadEndOfStatement(source);
         // return context;

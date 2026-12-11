@@ -282,4 +282,36 @@ export function run() {
 `});
         assert.equal(out, 'symbol false Symbol(a) Symbol() a\n1 2 3\nfunction true k Symbol(Symbol.iterator)\nsymbol Symbol(typed) typed\n');
     });
+
+    it('parses parameter patterns with defaults, the comma operator, line continuations and a declaration before `[`', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    function a([x = 5, y]) { return x + y; }
+    function b({ p, q = 2 }) { return p + q; }
+    function c([[m, n] = [4, 5]] = []) { return m + n; }
+    function d({ k: z = 9 } = {}) { return z; }
+    console.log(a([undefined, 2]), b({ p: 1 }), c(), d());
+    var i = 0, j = 5, count = 0;
+    for (; i < 3; i++, j--) count++;
+    count++, count++;
+    var last = (count++, count + 10);
+    var text = 'a\\
+b';
+    console.log(count, i, j, last, text);
+    function e() { return 1; }
+    [6, 7].forEach(function (v) { console.log(v); });
+}
+`});
+        assert.equal(out, '7 3 9 9\n6 3 2 16 ab\n6\n7\n');
+    });
 });

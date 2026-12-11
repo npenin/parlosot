@@ -1,3 +1,4 @@
+import { sequenceOf } from '../../../parser/helpers/sequence.js';
 import { nextInModule } from '../../../pipeline/module-counters.js';
 /**
  * Enhanced For Statement Plugin
@@ -279,6 +280,21 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
                 return context.reportRecoverableError(`Expected increment expression in for loop`, source.getPosition());
             increment = incrementResult.output;
             source.skipWhitespaceAndComments(context.tokens);
+            // `i++, j--`: the comma operator
+            if (source.char === ',')
+            {
+                const sequence: (Located & ExpressionLite)[] = [increment];
+                while (source.read(','))
+                {
+                    source.skipWhitespaceAndComments(context.tokens);
+                    const next = asExpression(parser.parseExpression(source, context), context);
+                    if (!next.success || !next.output)
+                        return context.reportRecoverableError(`Expected increment expression in for loop`, source.getPosition());
+                    sequence.push(next.output);
+                    source.skipWhitespaceAndComments(context.tokens);
+                }
+                increment = sequenceOf(sequence);
+            }
             if (!closeParen.parse(source))
             {
                 return context.reportRecoverableError(`Expected ')' but found '${source.char}'`, source.getPosition());

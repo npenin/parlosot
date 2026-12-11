@@ -146,6 +146,11 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
   `[Symbol.iterator]` members keep working); `Symbol.for` / `keyFor`, `description`. Writes through an `any` with a
   runtime key (`o[k] = v`) go to `AnyMembers.write` (plain objects and function properties; arrays not yet).
   Still missing: symbol keys hidden from `Object.keys` / `for-in`, `getOwnPropertySymbols`, TypeError on `sym + ""`.
+- [x] Parser: parameter patterns with defaults inside (`([a = 1, { b = 2 }] = [])`); the comma operator in parentheses,
+  expression statements and `for` updates (`parser/helpers/sequence.ts`); string line continuations; a function
+  declaration ends at its `}` (`function f() {}\n[1].map(..)`); a concise lambda body is an expression.
+  Smoke: 160 / 4 073, 0 regressions. Still to do: BigInt literals (needs a BigInt value type), `$262`, nested pattern
+  defaults in `let` (`let [[x] = [4]] = []` fails type checking).
 
 Still to do:
 
