@@ -21,7 +21,7 @@ export class ObjectRuntime
         const length = strlen(key) as u32;
         const bytes = new Uint8Array(length);
         for (let i = 0 as u32; i < length; i++)
-            bytes.set(i, key[i] as u8);
+            bytes[i] = key[i] as u8;
         return new ECMAScriptString(bytes, 0 as u32);
     }
 

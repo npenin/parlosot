@@ -108,7 +108,7 @@ import { AnonymousConstructorTypePlugin } from '../compiler/plugins/ecmascript/a
 import { LambdaTypePlugin } from '../compiler/plugins/ecmascript/lambda-type.js';
 import { RegexPlugin } from '../parser/plugins/regex-plugin.js'
 import { callOperator, optionalCallOperator } from '../parser/plugins/call-plugin.js';
-import { genericCallOperator } from '../parser/plugins/call-plugin.js';
+import { genericCallOperator, instantiationOperator } from '../parser/plugins/call-plugin.js';
 import { DelimitedPlugin } from '../parser/plugins/delimited-plugin.js';
 import { DynamicImportPlugin } from '../parser/plugins/dynamic-import-plugin.js';
 import { SpreadWalkerPlugin } from '../compiler/semantic/plugins/expressions/spread-walker-plugin.js';
@@ -709,6 +709,7 @@ export const TypeScriptExtension: Extension<any> = {
             callOperator,
             optionalCallOperator,
             genericCallOperator,
+            instantiationOperator,
             ternaryConditionOperator,
             {
                 // `typeof x` in code: the name of the static type (values are statically typed, there are no run-time tags)

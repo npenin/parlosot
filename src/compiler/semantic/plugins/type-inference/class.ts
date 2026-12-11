@@ -143,16 +143,6 @@ export class TypeInferenceClassDeclarationPlugin
                     (self.staticType as { properties: Map<string, any> }).properties.set(name, descriptor);
             }
 
-            //TODO: implement indexer syntax
-            if (classDecl.name === 'Uint8Array' && self.instanceType.kind === 'object')
-            {
-                console.warn('Global indexers are not implemented. For now, only Uint8Array supports it');
-                self.instanceType.indexSignature = {
-                    keyType: numberType,
-                    valueType: { kind: 'native', native: { kind: 'u8' } },
-                };
-            }
-
             // declaration merging: `interface Foo extends Bar {}` next to `class Foo` adds the interface's members to the class
             const merged = context.lookupVariable(classDecl.name)?.type;
             if (merged?.kind === 'object' && self.instanceType.kind === 'object')

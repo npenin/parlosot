@@ -51,10 +51,17 @@ export interface ModuleTemplates
     methods: Map<string, Map<string, MethodTemplate>>;
     /** the class templates this module imports, by local name */
     imported: Map<string, ClassTemplate>;
+    /** names for a template applied to its arguments, `export const Uint8Array = TypedArray<u8>`: declared here (by name) */
+    instantiations: Map<string, Instantiation>;
+    /** the same, imported (by local name) */
+    importedInstantiations: Map<string, Instantiation>;
     host: TemplateHost | undefined;
     /** the uses of a type parameter its constraint does not allow, in the generic classes declared here */
     errors: string[];
 }
+
+/** a class template applied to type arguments, under a name of its own (an instantiation expression held by a `const`) */
+export type Instantiation = { template: ClassTemplate; typeArgs: unknown[] };
 
 type Statement = Node & { statementKind?: string; declaration?: Node; exports?: { name: string; alias?: string }[]; from?: string; imports?: ImportSpecifierNode[] };
 
@@ -192,7 +199,7 @@ export function templatesOf(program: { statements?: unknown[] }, path: string, h
     let module = cache.get(program);
     if (module)
         return module;
-    module = { path, program, host, classes: new Map(), methods: new Map(), imported: new Map(), errors: [] };
+    module = { path, program, host, classes: new Map(), methods: new Map(), imported: new Map(), instantiations: new Map(), importedInstantiations: new Map(), errors: [] };
     cache.set(program, module);
 
     const statements = (program.statements ?? []) as Statement[];
@@ -236,6 +243,9 @@ export function templatesOf(program: { statements?: unknown[] }, path: string, h
                 const template = exportedTemplate(source, specifier.name);
                 if (template)
                     module.imported.set(specifier.alias ?? specifier.name, template);
+                const instantiation = source.instantiations.get(specifier.name);
+                if (instantiation)
+                    module.importedInstantiations.set(specifier.alias ?? specifier.name, instantiation);
             }
     }
     const known = new Set([...generic.keys(), ...module.imported.keys()]);
@@ -270,6 +280,19 @@ export function templatesOf(program: { statements?: unknown[] }, path: string, h
         const node = cloneWith({ ...declaration, methods: (declaration.methods as Node[]).filter(method => !taken.has(method.name as string)) }, new Map()) as Node;
         const methods = new Map([...taken].map(([methodName, method]) => [methodName, { isStatic: method.isStatic, node: cloneWith(method.node, new Map()) as Node }]));
         module.classes.set(name, { name, node, methods, shared, module });
+    }
+    // `const Uint8Array = TypedArray<u8>` (read before this module's own rewrite turns it into `TypedArray$u8`)
+    for (const statement of statements)
+    {
+        const declaration = unwrap(statement);
+        const initializer = declaration.initializer as Node | undefined;
+        if (declaration.statementKind !== 'variable-declaration' || declaration.mutable || typeof declaration.name !== 'string' || !isObject(initializer)
+            || initializer.type !== 'param' || typeof initializer.name !== 'string' || !Array.isArray(initializer.typeArgs) || !initializer.typeArgs.length)
+            continue;
+        const shared = module.classes.get(initializer.name);
+        const template = shared ?? module.imported.get(initializer.name);
+        if (template)
+            module.instantiations.set(declaration.name, { template, typeArgs: initializer.typeArgs as unknown[] });
     }
     return module;
 }

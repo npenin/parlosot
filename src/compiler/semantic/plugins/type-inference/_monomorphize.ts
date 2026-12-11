@@ -25,7 +25,7 @@
 import { relative, dirname } from 'node:path';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
-import { declaredName, dependenciesOf, listedExports, templatesOf, type ClassTemplate, type ImportSpecifierNode, type TemplateHost } from './_templates.js';
+import { declaredName, dependenciesOf, listedExports, templatesOf, type ClassTemplate, type ImportSpecifierNode, type Instantiation, type TemplateHost } from './_templates.js';
 import { formatType } from './_type-match.js';
 
 export type Node = Record<string, unknown>;
@@ -226,6 +226,8 @@ export class Monomorphizer
     private readonly adopted = new Map<string, ClassTemplate>();
     /** local name of an imported template -> its declared name */
     private readonly aliases = new Map<string, string>();
+    /** imported names for a template applied to its arguments (`Uint8Array` for `TypedArray<u8>`): written as the copy they name */
+    private readonly instantiations = new Map<string, Instantiation>();
     private path = '';
     private program: { statements?: unknown[] } = {};
     private host: TemplateHost | undefined;
@@ -247,10 +249,15 @@ export class Monomorphizer
             this.adopt(template);
         for (const [local, template] of own.imported)
             this.adopt(template, local);
-        // an imported template is not a value of its module: only its clones are (a copy: the module is still linked)
+        for (const [local, instantiation] of own.importedInstantiations)
+        {
+            this.adopt(instantiation.template);
+            this.instantiations.set(local, instantiation);
+        }
+        // an imported template is not a value of its module: only its clones are (a copy: the module is still linked); nor is a name for one of its clones
         for (const statement of statements as Node[])
             if (statement.statementKind === 'import-declaration')
-                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => own.imported.has(specifier.alias ?? specifier.name) ? { ...specifier, typeOnly: true } : specifier);
+                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => own.imported.has(specifier.alias ?? specifier.name) || own.importedInstantiations.has(specifier.alias ?? specifier.name) ? { ...specifier, typeOnly: true } : specifier);
         for (const [name, methods] of own.methods)
         {
             const declaration = statements.map(classDeclarationOf).find(candidate => candidate?.name === name)!;
@@ -529,6 +536,18 @@ export class Monomorphizer
             for (const [key, child] of Object.entries(value))
                 if (!SKIPPED_KEYS.has(key))
                     visit(child);
+            // `Uint8Array` (imported, `const Uint8Array = TypedArray<u8>`) as a type: the copy it names
+            if (value.kind === 'typeRef' && !value.base && typeof value.name === 'string' && this.instantiations.has(value.name) && !(Array.isArray(value.typeArgs) && value.typeArgs.length))
+            {
+                const instantiation = this.instantiations.get(value.name)!;
+                const mangled = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+                if (mangled)
+                {
+                    value.name = mangled;
+                    value.typeArgs = [];
+                    return;
+                }
+            }
             // `Box<number>` as a type
             const base = value.base as Node | undefined;
             if (value.kind === 'typeRef' && isObject(base) && (base.kind === 'typeRef' || base.kind === 'class') && typeof base.name === 'string' && this.has(base.name) && Array.isArray(value.typeArgs) && value.typeArgs.length)
@@ -543,8 +562,27 @@ export class Monomorphizer
                     return;
                 }
             }
+            // `Box<number>` as a value (an instantiation expression: the name carries the arguments)
+            if (value.type === 'param' && typeof value.name === 'string' && this.has(value.name) && Array.isArray(value.typeArgs) && value.typeArgs.length)
+            {
+                const mangled = this.specializeClass(this.templateName(value.name), value.typeArgs);
+                if (mangled)
+                {
+                    value.name = mangled;
+                    value.typeArgs = undefined;
+                    return;
+                }
+            }
             // `new Box<number>(..)`
             const method = value.method as Node | undefined;
+            // `new Uint8Array(n)` with an imported name for a copy: that copy
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.instantiations.has(method.name) && 'arguments' in value && instantiations.has(value))
+            {
+                const instantiation = this.instantiations.get(method.name)!;
+                const mangled = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+                if (mangled)
+                    method.name = mangled;
+            }
             // (`!`: a `null` source reads as `undefined` in the natively built compiler)
             if (!value.source && isObject(method) && typeof method.name === 'string' && this.has(method.name) && Array.isArray(value.typeArgs) && value.typeArgs.length
                 && 'arguments' in value && instantiations.has(value))

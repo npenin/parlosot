@@ -119,11 +119,58 @@ export function main(): i32
         assert.strictEqual(out.trim(), 'view\nshared\ntail\nview of a view\nempty');
     });
 
+    it('Uint8Array is TypedArray<u8>: new, indexed, the ECMAScript set, subarray', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+function total(bytes: TypedArray<u8>): u32
+{
+    let sum = 0 as u32;
+    for (let i = 0 as u32; i < bytes.length; i++)
+        sum = sum + (bytes[i] as u32);
+    return sum;
+}
+export function main(): i32
+{
+    const bytes = new Uint8Array(4 as u32);
+    bytes[0] = 200 as u8;
+    bytes.set([1, 2] as u8[], 2 as u32);
+    if (total(bytes) === (203 as u32)) puts('same class');
+    const tail: Uint8Array = bytes.subarray(2);
+    tail[0] = 9 as u8;
+    if (bytes[2] === (9 as u8) && tail.length === (2 as u32)) puts('view');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'same class\nview');
+    });
+
+    it('an instantiation expression names a class applied to its arguments; a comparison is not one', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+const Words = TypedArray<u32>;
+function first(words: Words): u32 { return words[0]; }
+export function main(): i32
+{
+    const w = new Words(2 as u32);
+    w[0] = 70000 as u32;
+    const literal: Words = [1, 2, 3];
+    if (first(w) === (70000 as u32) && literal.length === (3 as u32)) puts('alias');
+    const i = 1; const n = 3; const x = 2;
+    if (i < n && x > 0) puts('comparison');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'alias\ncomparison');
+    });
+
     for (const [what, access] of [
         ['at past the end', 'a.at(3)'],
         ['at before the start', 'a.at(-4)'],
         ['set past the end', 'a.set(new TypedArray<u32>(2 as u32), 2 as u32)'],
         ['an index past the end of a view', 'new TypedArray<u32>(5 as u32).subarray(1, 4)[3]'],
+        ['a byte past the end of a Uint8Array', 'new Uint8Array(3 as u32)[3]'],
     ] as const)
         it(`${what} ends the program with a message`, () =>
         {

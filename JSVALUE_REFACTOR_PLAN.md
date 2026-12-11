@@ -52,6 +52,19 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- `Uint8Array` is `TypedArray<u8>` under its ECMAScript name (decided 2026-12-11, user): `uint8array.tsn` is
+  `export const Uint8Array = TypedArray<u8>`, an instantiation expression as TypeScript writes it. Byte arrays follow the `TypedArray` rules
+  (user's choice): the runtime's `get(i)` / `set(i, v)` became indexes, checked like any. Gone: `Uint8ArrayClassType`, the `class.Uint8Array`
+  cases of `member-emit.ts` / `binary-emit.ts` / `call-emit.ts`, the indexer hack of `class.ts`, the string plugin's `#Uint8Array` import.
+  How the name works:
+  - an instantiation expression is the delimited operator `'<,>'` (`call-plugin.ts`), which applies only when what follows the `>` cannot
+    continue an expression (the new `after` option of delimited operators); the name carries the `typeArgs`, and the monomorphizer writes it
+    as the copy (`TypedArray$u8`);
+  - a `const` that names a native class this way emits nothing (`variable-declaration-emit.ts`); `new` on it builds the class (`instantiate.ts`);
+  - an importer reads `const NAME = Template<args>` from the template tables (`instantiations`, `_templates.ts`) and the monomorphizer writes
+    `NAME` as the copy, as a type and in `new` (the import becomes type-only);
+  - `Uint8Array` is an implicit import that runtime modules get too (`inRuntime`): `string.ts` names it without importing it;
+  - when two delimited operators remain (`f<T>(x)` and `f<T>`), the one with the most delimiters wins (`delimited-plugin.ts`).
 - `Pointer<T> + n` (`n` a `u8`, `u16` or `u32`) is the pointer `n` elements further (decided 2026-12-11, user): an operator declaration
   (`pointerOffsetOperators`, `ptr.ts`) whose `emit` hook makes the `getelementptr`. Binary operators can now carry an `emit` hook as unary ones do
   (`binary-emit.ts`) and a `resultIsLeft` flag (the result has the left operand's own type, `binary.ts`). Overload matching binds `Pointer<T>`
@@ -70,12 +83,9 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. `Uint8Array` as a named instance of `TypedArray<u8>`. Its `view` / `over` (a string's bytes) are views like `subarray`; the string runtime
-   (`string.ts`) and the emitters that special-case `class.Uint8Array` (`member-emit.ts`, `binary-emit.ts`, `call-emit.ts`, `ternary-emit.ts`,
-   `string-usage.ts`) have to follow.
-2. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
+1. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
    (TODO in `class.ts`).
-3. Small ones:
+2. Small ones:
    - a negative index shows as its unsigned value in the out-of-range message;
    - a `number` index above 2^31 needs `as u32`;
    - `Pointer<T>` still takes signed indexes;
@@ -85,19 +95,19 @@ Native arrays (step 6, arrays):
 
 Strict slots (step 5), then the cleanup:
 
-4. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers. What blocked it, the runtime's raw pointer lists, is now `ECMAScriptArray<ptr>`: decide whether `ptr` elements stay raw there.
-5. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
-6. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
+3. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers. What blocked it, the runtime's raw pointer lists, is now `ECMAScriptArray<ptr>`: decide whether `ptr` elements stay raw there.
+4. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
+5. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
     as native ones.
-7. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 4 to 6).
-8. Functions and arrays: move their kind from the header into the `JSValue` tag (after 7).
+6. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 3 to 5).
+7. Functions and arrays: move their kind from the header into the `JSValue` tag (after 6).
 
 Generics:
 
-9. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
+8. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
     `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
-10. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
-11. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
+9. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
+10. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
     duck-typed. The choices (studied 2026-12-08):
     - (1) share only pass-through members;
     - (2) the C# rule: members of `T` only through `extends`;
@@ -105,12 +115,12 @@ Generics:
 
 Native compiler parity:
 
-12. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
+11. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
     (`infix-plugin.ts`, `_type-match.ts`).
 
 Step 7:
 
-13. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
+12. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
 
 ## Log
 

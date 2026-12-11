@@ -10,10 +10,11 @@ import type { Program } from '../../../../parser/statements/index.js';
 export function injectHostGlobalImports(program: Located & Program, sourcePath: string | undefined, runtimeDirectory: string, inModuleGraph = true, skipDialectRuntimeImports = false): void
 {
     // runtime sources are compiled as part of the language; only user code and host shims use host globals
-    if (sourcePath?.startsWith(runtimeDirectory) && !/\/node-[a-z]+\.tsn$/.test(sourcePath))
-        return;
-    for (const { name, exportName, from, when, triggeredBy } of implicitImportList())
+    const inRuntimeSource = !!sourcePath?.startsWith(runtimeDirectory) && !/\/node-[a-z]+\.tsn$/.test(sourcePath);
+    for (const { name, exportName, from, when, triggeredBy, inRuntime } of implicitImportList())
     {
+        if (inRuntimeSource && !inRuntime)
+            continue;
         if (skipDialectRuntimeImports && (from.endsWith('.tsn') || from.startsWith('node:')))
             continue;
         const declared = program.statements.some(statement => statement.statementKind === 'import-declaration'

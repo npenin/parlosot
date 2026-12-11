@@ -537,31 +537,6 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 elementType = context.getType(expression)!;
                 dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType, indexValue);
             }
-            else if (pointee.kind === 'struct' && pointee.name === 'class.Uint8Array')
-            {
-                const dataField = context.nextSSA();
-                const dataType = { kind: 'ptr', to: { kind: 'i8' } } as const;
-                context.currentBlock!.instructions.push({
-                    kind: 'gep',
-                    result: dataField,
-                    type: pointee,
-                    ptr: sourceResult.output,
-                    indices: [
-                        { kind: 'const-int', value: 0, type: i32Type },
-                        { kind: 'const-int', value: context.getFieldIndex(pointee, 'data'), type: i32Type },
-                    ],
-                });
-                const dataValue = context.nextSSA();
-                context.currentBlock!.instructions.push({
-                    kind: 'load',
-                    result: dataValue,
-                    type: dataType,
-                    ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataType } },
-                });
-                dataPointer = { kind: 'ssa', name: dataValue, type: dataType };
-                // unsigned: a byte above 127 must not widen with a sign
-                elementType = { kind: 'u8' };
-            }
             else if (pointee.kind === 'struct')
             {
             {
@@ -582,7 +557,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             const memberType = tupleTarget ? slotType
                 : pointee.kind === 'opaque'
                 ? elementType
-                : pointee.kind === 'struct' && (pointee.name === 'class.Uint8Array' || isTypedArrayStruct(pointee))
+                : pointee.kind === 'struct' && isTypedArrayStruct(pointee)
                 ? elementType
                 : context.getType(expression) ?? elementType;
             const loadResult = context.nextSSA();

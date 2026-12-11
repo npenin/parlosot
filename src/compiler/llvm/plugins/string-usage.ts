@@ -396,20 +396,6 @@ export class LLVMStringUsageAnalyzer
                 } as Located & ImportDeclaration);
         }
 
-        const uint8ArrayModulePath = runtimeUrl('uint8array.tsn');
-        const alreadyImportsUint8Array = node.statements.some((statement) =>
-            statement.statementKind === 'import-declaration'
-            && (statement as Located & ImportDeclaration).from === uint8ArrayModulePath);
-        const alreadyDefinesUint8Array = alreadyDefinesClass('Uint8Array') || isCurrentModule(uint8ArrayModulePath);
-        if (!alreadyDefinesUint8Array && !alreadyImportsUint8Array)
-        {
-            node.statements.unshift({
-                statementKind: 'import-declaration',
-                from: uint8ArrayModulePath,
-                imports: [{ alias: '#Uint8Array', name: 'Uint8Array' }]
-            } as Located & ImportDeclaration);
-        }
-
         // const contextWithHelper = context as { __ecmascriptStringHelperDeclared?: boolean };
         // if (summary.usesStringLiteralHelper && !contextWithHelper.__ecmascriptStringHelperDeclared)
         // {

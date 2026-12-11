@@ -28,6 +28,30 @@ export native class TypedArray<T>
         free(this as ptr);
     }
 
+    /** where the elements are (to tell whether two arrays are over the same elements) */
+    address(): ptr
+    {
+        return this.data as ptr;
+    }
+
+    /** this (empty) array made a view over `length` elements that are somewhere else (a string's bytes): they are shared, not copied */
+    over(data: ptr, length: u32): TypedArray<T>
+    {
+        if (!this.isView)
+            free(this.data as ptr);
+        this.length = length;
+        this.data = data as Pointer<T>;
+        this.isView = true;
+        return this;
+    }
+
+    /** a view over the first `length` elements (which may reach past this array's own length: a block filled up to `length` later) */
+    view(length: u32): TypedArray<T>
+    {
+        const shared = new TypedArray<T>(0 as u32);
+        return shared.over(this.data as ptr, length);
+    }
+
     fill(value: T): TypedArray<T>
     {
         for (let i = 0 as u32; i < this.length; i++)

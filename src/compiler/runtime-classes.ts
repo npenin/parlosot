@@ -46,6 +46,8 @@ export interface ImplicitImport
     from: string;
     /** `used`: only a program that mentions `name`. `always`: every program (the compiler needs the class for its own values). */
     when: 'used' | 'always';
+    /** the runtime's own modules get it too (the string runtime, `string.ts`, is a `.ts` file that names `Uint8Array` without importing it) */
+    inRuntime?: boolean;
 }
 
 const implicitImports: ImplicitImport[] = [];

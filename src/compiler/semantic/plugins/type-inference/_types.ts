@@ -132,6 +132,8 @@ export type TernaryOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOp
 export type DelimitedOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOperator<TNativeKind, TCombine> & {
     type: 'delimited',
     associativity: 'left',
+    /** what must follow the operator's last delimiter for it to apply (`TypedArray<u8>;` is an instantiation, `a < b && c > d` is not) */
+    after?: RegExp,
     // combine<T extends TCombine>(...args: T[]): T,
 }
 export type SuffixOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOperator<TNativeKind, TCombine> & {
@@ -420,78 +422,6 @@ TypedArrayClassType.instanceType.properties.set('subarray', {
     }
 })
 
-export const Uint8ArrayClassType = {
-    kind: 'class',
-    constructors: [{
-        kind: 'function',
-        parameters: [{ name: 'length', optional: true, rest: false, type: { kind: 'native', native: u32Type } }],
-        returnType: { kind: 'typeRef', name: 'Uint8Array' }
-    }],
-    superClass: undefined,
-    instanceType: {
-        properties: new Map<string, PropertyDescriptor<LLVMIRType>>([
-            ['length', { type: { kind: 'native', native: u32Type }, optional: false, readonly: false }],
-            ['subarray', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'start', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                        { name: 'end', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            ['slice', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'start', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                        { name: 'end', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            // (the bytes themselves, and another array over them: a string grows in place, see string.ts)
-            ['address', { type: { kind: 'function', parameters: [], returnType: { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } } } }, optional: false, readonly: false }],
-            ['view', {
-                type: {
-                    kind: 'function',
-                    parameters: [{ name: 'length', optional: false, rest: false, type: { kind: 'native', native: u32Type } }],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            // (this empty array made to cover bytes elsewhere: a string's, see `ECMAScriptString.buffer`)
-            ['over', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'data', optional: false, rest: false, type: { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } } } },
-                        { name: 'length', optional: false, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }]
-        ]),
-        callSignatures: [],
-        indexSignature: {
-            keyType: numberType,
-            valueType: { kind: 'native', native: u8Type }
-        },
-        kind: 'object',
-    },
-    interfaces: [],
-    name: 'Uint8Array',
-    staticType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: undefined },
-    typeParams: []
-} satisfies ClassType<LLVMIRType>;
 
 export const StringClassType = {
     kind: "class",
@@ -961,7 +891,6 @@ export const BuiltInTypes = {
     ReadonlySet: SetClassType,
     ReadonlyArray: ArrayClassType,
     '##Mandatory': MandatoryType,
-    Uint8Array: Uint8ArrayClassType,
     Pointer: PointerClassType,
     Error: ErrorClassType,
     RegExp: RegExpClassType,

@@ -12,7 +12,7 @@ declare module globalThis
     export type u32 = number & { readonly __brand: "u32" };
     export type u64 = bigint & { readonly __brand: "u64" };
 }
-// the runtime's `Uint8Array` (uint8array.tsn) has two methods the library type lacks
+// the runtime's `Uint8Array` (`TypedArray<u8>`, typed-array.tsn) has three methods the library type lacks
 interface Uint8Array
 {
     address(): ptr;

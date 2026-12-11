@@ -28,6 +28,16 @@ export class VariableDeclarationEmitPlugin
         if (typeof decl.name !== 'string')
             return context.reportRecoverableError('Destructuring variable declarations are not supported by the LLVM generator');
 
+        // `const Uint8Array = TypedArray<u8>`: a name for a native class, which has no value at run time (`new Uint8Array(n)` makes the class's instance)
+        const aliased = decl.initializer as { type?: unknown, name?: unknown } | undefined;
+        if (!decl.mutable && aliased?.type === ExpressionType.ParameterExpression && typeof aliased.name === 'string')
+        {
+            const semantic = context.executedPhases.inferType as { getType?(node: unknown): { kind?: string, name?: unknown, native?: unknown } | undefined } | undefined;
+            const aliasedType = semantic?.getType?.(decl.initializer);
+            if (aliasedType?.kind === 'class' && aliasedType.native && aliasedType.name === aliased.name)
+                return context.pass(undefined as never);
+        }
+
         const existingVariable = context.lookupVariable(decl.name);
         const type = variableLLVMType(decl, context, existingVariable?.type.kind === 'native' ? existingVariable.type.native : undefined);
         const block = context.currentBlock!;

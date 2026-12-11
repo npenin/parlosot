@@ -34,10 +34,10 @@ export class NumberRuntime
                 const negative = value < 0 ? (1 as u32) : (0 as u32);
                 const whole = new Uint8Array(found + negative);
                 if (negative > (0 as u32))
-                    whole.set(0 as u32, 45 as u8);
+                    whole[0 as u32] = 45 as u8;
                 for (let at = found + negative; at > negative; at--)
                 {
-                    whole.set(at - (1 as u32), ((48 as u32) + rest % (10 as u32)) as u8);
+                    whole[at - (1 as u32)] = ((48 as u32) + rest % (10 as u32)) as u8;
                     rest = rest / (10 as u32);
                 }
                 return new ECMAScriptString(whole, found + negative);
@@ -142,7 +142,7 @@ export class NumberRuntime
 
         const buffer = new Uint8Array(size);
         for (let i = 0 as u32; i < size; i++)
-            buffer.set(i as u32, text[i] as u8);
+            buffer[i as u32] = text[i] as u8;
         return new ECMAScriptString(buffer, size);
     }
 

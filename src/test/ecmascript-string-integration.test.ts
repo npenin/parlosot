@@ -74,11 +74,10 @@ function main(): i32 {
 `;
 
         const llvm = compileToLLVM(source);
-        // string.ts / uint8array.ts are compiled as modules; their class layouts show up in the IR
+        // string.ts is compiled as a module; its class layout shows up in the IR
         assert(llvm.includes('%class.ECMAScriptString = type'),
             'Should declare the ECMAScriptString class from string.ts');
-        assert(llvm.includes('%class.Uint8Array = type'),
-            'Should declare the Uint8Array class from uint8array.ts');
+        // (no `Uint8Array` any more: it is `TypedArray<u8>`, copied only into a module that uses it, and a string holds its bytes as a `ptr`)
     });
 
     it('should resolve the lazily injected string module during llvm type inference', () =>

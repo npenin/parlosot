@@ -26,7 +26,7 @@ function repeat(text: string, count: number): string
 function byteString(byte: u32): string
 {
     const buffer = new Uint8Array(1 as u32);
-    buffer.set(0 as u32, byte as u8);
+    buffer[0 as u32] = byte as u8;
     return new ECMAScriptString(buffer, 1 as u32) as unknown as string;
 }
 
@@ -39,7 +39,7 @@ function span(text: string, from: u32, to: u32): string
     for (let i = from; i < to; i++)
     {
         const byte = bytes[i] as u32;
-        buffer.set((i - from) as u32, byte as u8);
+        buffer[(i - from) as u32] = byte as u8;
         if (byte < 128 || byte >= 192)
             characters++;
     }

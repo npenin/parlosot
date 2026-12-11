@@ -25,7 +25,6 @@ import { slotType, toSlot } from '../slots.js';
 import { valuePointer } from '../value-emit.js';
 import type { ASTNode, ASTNoPhaseSupport, Located, LocatedASTNode, PipelineContext, PipelineRunResult } from '../../../../index.js';
 import { anyType, type FunctionType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { Uint8ArrayClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { expandFunctionAlias } from '../../../semantic/plugins/type-inference/call.js';
 import { typesEqual } from '../../../semantic/plugins/type-inference/_type-match.js';
@@ -628,8 +627,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 const constructorName = `${className}.constructor`;
                 const constructor = context.module.functions.find(func => func.name === constructorName);
                 const semanticContext = context.executedPhases.inferType as TypeInferenceContext<LLVMIRType> | undefined;
-                const classInfo = semanticContext?.lookupVariable(className)?.type
-                    ?? (className === 'Uint8Array' ? Uint8ArrayClassType : undefined);
+                const classInfo = semanticContext?.lookupVariable(className)?.type;
                 const constructorInfo = classInfo?.kind === 'class' ? classInfo.constructors[0] : undefined;
                 if (!constructor && !constructorInfo)
                     return context.reportRecoverableError(`No constructor signature found for '${className}'`, expression.loc);

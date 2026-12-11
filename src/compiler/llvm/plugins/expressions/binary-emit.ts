@@ -594,31 +594,7 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                     });
                     dataPointer = { kind: 'ssa', name: castResult, type: { kind: 'ptr', to: elementType } };
                 }
-                if (pointee.kind === 'struct' && pointee.name === 'class.Uint8Array')
-                {
-                    const dataField = context.nextSSA();
-                    const dataType = { kind: 'ptr', to: { kind: 'i8' } } as const;
-                    context.currentBlock!.instructions.push({
-                        kind: 'gep',
-                        result: dataField,
-                        type: pointee,
-                        ptr: sourceResult.output,
-                        indices: [
-                            { kind: 'const-int', value: 0, type: { kind: 'i32' } },
-                            { kind: 'const-int', value: context.getFieldIndex(pointee, 'data'), type: { kind: 'i32' } },
-                        ],
-                    });
-                    const dataValue = context.nextSSA();
-                    context.currentBlock!.instructions.push({
-                        kind: 'load',
-                        result: dataValue,
-                        type: dataType,
-                        ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataType } },
-                    });
-                    dataPointer = { kind: 'ssa', name: dataValue, type: dataType };
-                    elementType = { kind: 'u8' };
-                }
-                else if (isTypedArrayStruct(pointee) && context.getType(expression.left))
+                if (isTypedArrayStruct(pointee) && context.getType(expression.left))
                 {
                     elementType = context.getType(expression.left)!;
                     dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType);

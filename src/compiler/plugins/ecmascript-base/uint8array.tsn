@@ -2,72 +2,7 @@
 
 'use native';
 
-import { calloc } from 'std:libc';
+import { TypedArray } from './typed-array.js';
 
-export native class Uint8Array
-{
-    public length: u32;
-    private data: ptr;
-
-    constructor(length: u32 = 0 as u32)
-    {
-        this.length = length;
-        this.data = calloc(length, 1 as u32);
-    }
-
-    /** where the bytes are (to tell whether two arrays are over the same bytes) */
-    address(): ptr
-    {
-        return this.data;
-    }
-
-    /** this (empty) array made to cover bytes that are somewhere else (a string's): they are shared, not copied */
-    over(data: ptr, length: u32): Uint8Array
-    {
-        this.length = length;
-        this.data = data;
-        return this;
-    }
-
-    /** another array over the same bytes, `length` of them */
-    view(length: u32): Uint8Array
-    {
-        const shared = new Uint8Array(0 as u32);
-        shared.length = length;
-        shared.data = this.data;
-        return shared;
-    }
-
-    get(index: u32): u8
-    {
-        if (index >= this.length)
-            return 0 as u8;
-        return this.data[index] as u8;
-    }
-
-    set(index: u32, value: u8): void
-    {
-        if (index >= this.length)
-            return;
-        this.data[index] = value;
-    }
-
-    subarray(start: u32 = 0 as u32, end?: u32): Uint8Array
-    {
-        const from = start < this.length ? start : this.length;
-        const requestedEnd = end ?? this.length;
-        const to = requestedEnd < this.length ? requestedEnd : this.length;
-        const resultLength = (to > from ? to - from : 0) as u32;
-        const result = new Uint8Array(resultLength);
-        for (let index = 0 as u32; index < resultLength; index++)
-        {
-            result.set(index as u32, this.get((from + index) as u32));
-        }
-        return result;
-    }
-
-    slice(start: u32 = 0 as u32, end?: u32): Uint8Array
-    {
-        return this.subarray(start, end);
-    }
-}
+// `Uint8Array` is `TypedArray<u8>` under its ECMAScript name: the same class, the same elements (raw bytes), the same checked indexes.
+export const Uint8Array = TypedArray<u8>;

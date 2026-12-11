@@ -53,6 +53,7 @@ export class DelimitedPlugin<TNative = string> extends CachedParserPlugin<Matchi
                     operator.parameters.length - 1,
                     operator.parameters.slice(1).map(parameter => parameter.rest === true),
                     parser,
+                    operator.after,
                 )
             )
         })).filter(group => group.operators.length > 0);
@@ -94,7 +95,12 @@ export class DelimitedPlugin<TNative = string> extends CachedParserPlugin<Matchi
         if (!matchingOperator)
             return context.reportUnrecoverableError('Could not parse delimited operator', source.getPosition());
 
-        const operator = matchingOperator.operators.length === 1 ? matchingOperator.operators[0] : undefined;
+        // (several left after their ends were looked for: the one with the most delimiters says the most, `f<T>(x)` before `f<T>`)
+        let operator = matchingOperator.operators.length === 1 ? matchingOperator.operators[0] : undefined;
+        if (!operator)
+            for (const candidate of matchingOperator.operators)
+                if (!operator || candidate.parameters.length > operator.parameters.length)
+                    operator = candidate;
         if (!operator?.parse)
             return context.reportUnrecoverableError(`Delimited operators ${matchingOperator.operators.map(o => o.operator).join(', ')} require a combine implementation`, source.getPosition());
 
