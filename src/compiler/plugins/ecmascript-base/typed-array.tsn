@@ -67,19 +67,17 @@ export native class TypedArray<T>
         const from = index < 0 ? (this.length as number) + index : index;
         if (from < 0 || from >= (this.length as number))
         {
-            TypedArrayRange.outOfRange(from < 0 ? (0 as u32) - ((0 - from) as u32) : from as u32, this.length);
+            TypedArrayRange.outOfRange(from as i64, this.length);
             return this.data[0 as u32];
         }
         return this.data[from as u32];
     }
 
     /** a copy of the elements from `start` up to `end` (excluded); a negative bound counts from the end, a bound past the end stops at it */
-    // (`end` has a default, not `end?: number`: an optional number is a `Value` in a program's module and a `double` in the runtime's, and every
-    // module that uses `TypedArray<T>` emits its own copy of the method, so the two would disagree)
-    slice(start: number = 0, end: number = 4294967296): TypedArray<T>
+    slice(start: number = 0, end?: number): TypedArray<T>
     {
         const from = TypedArrayRange.relative(start, this.length);
-        const to = TypedArrayRange.relative(end, this.length);
+        const to = end === undefined ? this.length : TypedArrayRange.relative(end, this.length);
         const count = to > from ? to - from : 0 as u32;
         const result = new TypedArray<T>(count);
         for (let i = 0 as u32; i < count; i++)
@@ -88,10 +86,10 @@ export native class TypedArray<T>
     }
 
     /** the elements from `start` up to `end` (excluded), bounds as `slice`, not copied: a view over the same elements, whose indexes are checked against its own length */
-    subarray(start: number = 0, end: number = 4294967296): TypedArray<T>
+    subarray(start: number = 0, end?: number): TypedArray<T>
     {
         const from = TypedArrayRange.relative(start, this.length);
-        const to = TypedArrayRange.relative(end, this.length);
+        const to = end === undefined ? this.length : TypedArrayRange.relative(end, this.length);
         const view = new TypedArray<T>(0 as u32);
         free(view.data as ptr);
         view.length = to > from ? to - from : 0 as u32;
@@ -104,7 +102,7 @@ export native class TypedArray<T>
     set(source: TypedArray<T>, offset: u32 = 0 as u32): void
     {
         if (offset > this.length || source.length > this.length - offset)
-            TypedArrayRange.outOfRange(offset + source.length - (1 as u32), this.length);
+            TypedArrayRange.outOfRange((offset + source.length - (1 as u32)) as i64, this.length);
         for (let i = 0 as u32; i < source.length; i++)
             this.data[offset + i] = source.data[i];
     }
@@ -161,9 +159,9 @@ export native class TypedArray<T>
 // `IndexOutOfRangeException` would in C#). The emitter checks every indexed access of a `TypedArray` and calls this when it fails.
 export native class TypedArrayRange
 {
-    static outOfRange(index: u32, length: u32): void
+    static outOfRange(index: i64, length: u32): void
     {
-        printf("TypedArray: index %u out of range (length %u)\n", index, length);
+        printf("TypedArray: index %lld out of range (length %u)\n", index, length);
         exit(1 as u32);
     }
 

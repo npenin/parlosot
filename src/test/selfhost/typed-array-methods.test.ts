@@ -207,7 +207,7 @@ export function main(): i32
     return 0 as i32;
 }
 `);
-            assert.match(output, /TypedArray: index \d+ out of range \(length 3\)/);
+            assert.match(output, /TypedArray: index -?\d+ out of range \(length 3\)/);
             assert.doesNotMatch(output, /after/);
         });
 });

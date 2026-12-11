@@ -72,6 +72,21 @@ export function main(): i32
         assert.strictEqual(out.trim(), 'i32\nshared\nu8 count');
     });
 
+    it('a Pointer<T> is indexed by u8, u16, u32 or number like a native array: a signed integer is a compile error', () =>
+    {
+        const output = compileFails(`
+import { calloc } from 'std:libc';
+export function main(): i32
+{
+    const words = calloc(4 as u32, 4 as u32) as Pointer<i32>;
+    const signed = 1 as i32;
+    const x = words[signed];
+    return 0 as i32;
+}
+`);
+        assert.match(output, /a native array is indexed by u8, u16, u32 or number, not .*i32/);
+    });
+
     it('TypedArray<T> holds a fixed number of raw elements', () =>
     {
         const out = runProgram(`
@@ -342,8 +357,11 @@ export function main(): i32
         const write = ends(`a[index(3 as u32)] = 9 as u32;`);
         assert.match(write, /TypedArray: index 3 out of range \(length 3\)/);
         assert.doesNotMatch(write, /after/);
-        // a negative number is outside too (compared as unsigned)
+        // a negative number is outside too, and the message says which (not its unsigned value)
         const negative = ends(`const n: number = -1; a[n] = 9 as u32;`);
-        assert.match(negative, /TypedArray: index \d+ out of range \(length 3\)/);
+        assert.match(negative, /TypedArray: index -1 out of range \(length 3\)/);
+        // a number above 2^31 is a large index, not a negative one
+        const large = ends(`const n: number = 3000000000; const x = a[n];`);
+        assert.match(large, /TypedArray: index 3000000000 out of range \(length 3\)/);
     });
 });

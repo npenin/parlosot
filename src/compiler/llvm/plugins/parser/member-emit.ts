@@ -465,7 +465,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             const rawIndex = boxingEnabled(context) && isValuePointer(indexResult.output.type)
                 ? callValueFunction(context, 'toNumber', [indexResult.output], f64Type)
                 : indexResult.output;
-            const indexValue = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float'
+            let indexValue = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float'
                 ? coerceNumeric(rawIndex, i32Type, context) ?? rawIndex
                 : unsignedIndex(context, rawIndex);
 
@@ -535,6 +535,9 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             else if (isTypedArrayStruct(pointee) && context.getType(expression)?.kind !== undefined)
             {
                 elementType = context.getType(expression)!;
+                // (a `number` index as 64 bits: above 2^31 it is a large index, not a negative one)
+                const wideIndex = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float' ? coerceNumeric(rawIndex, { kind: 'i64' }, context) ?? indexValue : indexValue;
+                indexValue = wideIndex;
                 dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType, indexValue);
             }
             else if (pointee.kind === 'struct')

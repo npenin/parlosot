@@ -655,7 +655,8 @@ export function checkTypedArrayIndex(context: LLVMCodeGenContext, source: LLVMIR
     const declaration = declareRuntimeFunction(context, outOfRangeFunction);
     if (!declaration)
         throw new Error(`Runtime function ${outOfRangeFunction} is not available`);
-    const args: LLVMIRValue[] = [cast(context, 'trunc', wideIndex, { kind: 'u32' }), lengthValue];
+    // (the index as it was, sign included: a negative one is reported as such)
+    const args: LLVMIRValue[] = [wideIndex, lengthValue];
     instructions().push({
         kind: 'call',
         func: { kind: 'var', name: `@${outOfRangeFunction}`, type: { kind: 'function', returnType: { kind: 'void' }, parameters: args.map((arg, i) => ({ name: `arg${i}`, type: arg.type })) } },

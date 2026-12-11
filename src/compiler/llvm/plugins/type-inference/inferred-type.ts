@@ -288,7 +288,9 @@ export function lowerSemanticType(
         const source = (context?.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName;
         // (a type argument, `Map<string, number | undefined>`, may still name them by reference)
         const named = present as { kind: string; name?: string; base?: unknown };
-        if ((named.kind === 'primitive' || named.kind === 'typeRef' && !named.base) && (named.name === 'number' || named.name === 'boolean') && !(source && isRuntimeSource(source)))
+        // (a copy of a runtime class keeps the runtime's representation in any module: `runtimeScalar`, `_monomorphize.ts`)
+        if ((named.kind === 'primitive' || named.kind === 'typeRef' && !named.base) && (named.name === 'number' || named.name === 'boolean') && !(source && isRuntimeSource(source))
+            && !(named as { runtimeScalar?: boolean }).runtimeScalar)
             return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: 'class.Value', fields: new Map() } } };
         return lowerSemanticType(optionalMember, context);
     }

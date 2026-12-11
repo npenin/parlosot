@@ -1,3 +1,4 @@
+import { isRuntimeSource } from '../../../../shared/source-root.js';
 /**
  * Monomorphization of generic native classes, and of the generic functions / methods that cannot be erased.
  *
@@ -464,6 +465,10 @@ export class Monomorphizer
             clone.name = mangled;
             clone.types = undefined;
             const origin = this.adopted.get(name)!;
+            // a copy of a runtime class (native code) keeps the runtime's representations wherever it is made: every module emits its own
+            // copy of the same symbol, so an optional `number` must be what the runtime's copy has (a raw `double`), not a boxed value
+            if (isRuntimeSource(origin.module.path))
+                markRuntimeScalars(clone, typeArgs);
             // other modules can make the same clone, and call its template methods on a value they are given
             if (origin.shared)
                 Object.assign(clone, { sharedLinkage: true, monomorphicOrigin: { template: origin, typeArgs } });
@@ -597,6 +602,46 @@ export class Monomorphizer
         };
         visit(root);
     }
+}
+
+/**
+ * marks the `number` and `boolean` types written in a copy of a runtime class (not those of its type arguments): optional ones stay raw
+ * (`inferred-type.ts`). Each is replaced by a marked copy: a leaf type is shared (with the template, other copies, the built-in types).
+ */
+function markRuntimeScalars(root: unknown, typeArgs: unknown[]): void
+{
+    const isScalar = (value: unknown): boolean => isObject(value) && (value.kind === 'primitive' || value.kind === 'typeRef' && !value.base)
+        && (value.name === 'number' || value.name === 'boolean');
+    // (the type arguments are the program's own types, held by the copy as they are: they keep the program's representation)
+    const program = new Set<object>();
+    const collect = (value: unknown): void =>
+    {
+        if (!isObject(value) || program.has(value))
+            return;
+        program.add(value);
+        for (const child of Object.values(value))
+            collect(child);
+    };
+    collect(typeArgs);
+    const seen = new Set<object>();
+    const visit = (value: unknown): void =>
+    {
+        if (!isObject(value) || seen.has(value) || program.has(value))
+            return;
+        seen.add(value);
+        const container = value as Record<string, unknown>;
+        for (const key of Object.keys(container))
+        {
+            if (key === 'loc')
+                continue;
+            const child = container[key];
+            if (isScalar(child) && !program.has(child as object))
+                container[key] = { ...(child as object), runtimeScalar: true };
+            else
+                visit(child);
+        }
+    };
+    visit(root);
 }
 
 /** one per module program: a module inferred again (an import cycle) finds its templates already taken out */

@@ -621,8 +621,9 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                 const rawAssignIndex = boxingEnabled(context) && isValuePointer(indexResult.output.type)
                     ? callValueFunction(context, 'toNumber', [indexResult.output], f64Type)
                     : indexResult.output;
+                // (a `number` index of a native array as 64 bits: above 2^31 it is a large index, not a negative one)
                 const assignIndex = rawAssignIndex.type.kind === 'double' || rawAssignIndex.type.kind === 'float'
-                    ? coerceNumeric(rawAssignIndex, { kind: 'i32' }, context) ?? rawAssignIndex
+                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray ? 'i64' : 'i32' }, context) ?? rawAssignIndex
                     : unsignedIndex(context, rawAssignIndex);
                 if (checkedArray)
                     checkTypedArrayIndex(context, checkedArray.source, checkedArray.structType, assignIndex);

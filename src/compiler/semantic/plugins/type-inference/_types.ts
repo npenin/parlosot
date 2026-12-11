@@ -371,6 +371,8 @@ ArrayClassType.instanceType.properties.set('push', {
 export const PointerClassType = {
     kind: 'class',
     name: 'Pointer',
+    // (a native class indexed by number: its indexes follow the native array rules)
+    native: true,
     typeParams: [{ kind: 'typeParam', name: 'T' }],
     superClass: undefined,
     interfaces: [],
