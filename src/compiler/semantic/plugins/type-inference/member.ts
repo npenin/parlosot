@@ -68,8 +68,8 @@ function isNativeIndex(type: Type<any> | undefined): boolean
     return isAssignableTo(type, numberType);
 }
 
-/** the class (`type` or one of its bases) that declares `member` private, if one does */
-function privateOwner(context: TypeInferenceContext<Type<any>>, type: ClassType<any>, member: string): ClassType<any> | undefined
+/** the class (`type` or one of its bases) that declares `member` private (`restricted` = 'private') or protected, if one does */
+function restrictedOwner(context: TypeInferenceContext<Type<any>>, type: ClassType<any>, member: string, restricted: string): ClassType<any> | undefined
 {
     let current: Type<any> | undefined = type;
     while (current)
@@ -77,21 +77,59 @@ function privateOwner(context: TypeInferenceContext<Type<any>>, type: ClassType<
         const cls: ClassType<any> | undefined = resolveClassType(context, current);
         if (!cls)
             return undefined;
-        if (cls.privateMembers?.has(member))
+        const names = restricted === 'private' ? cls.privateMembers : cls.protectedMembers;
+        if (names?.has(member))
             return cls;
         current = cls.superClass;
     }
     return undefined;
 }
 
-/** whether the code being inferred is in a method (static or not) or the constructor of `owner` (or of a copy made of it for a type argument: `TypedArray$u32` for `TypedArray`) */
-function insideClass(context: TypeInferenceContext<Type<any>>, owner: ClassType<any>): boolean
+/** whether `type` is the class named `name` (or a copy made of it for a type argument: `TypedArray$u32` for `TypedArray`), or derives from it */
+function derivesFrom(context: TypeInferenceContext<Type<any>>, type: Type<any> | undefined, name: string): boolean
+{
+    let current: Type<any> | undefined = type;
+    while (current)
+    {
+        const cls: ClassType<any> | undefined = resolveClassType(context, current);
+        const currentName = cls ? cls.name : current.kind === 'typeRef' ? current.name : undefined;
+        if (currentName !== undefined && templateOf(currentName) === templateOf(name))
+            return true;
+        current = cls?.superClass;
+    }
+    return false;
+}
+
+/** the class whose method (static or not) or constructor the code being inferred is in */
+function enclosingClass(context: TypeInferenceContext<Type<any>>): Type<any> | undefined
 {
     // (the copy made of a generic method for its type arguments is a function whose first parameter is `this`, typed by the class name)
-    const declared = context.lookupVariable(enclosingClassVariable)?.type ?? context.lookupVariable('this')?.type;
+    return context.lookupVariable(enclosingClassVariable)?.type ?? context.lookupVariable('this')?.type;
+}
+
+/** whether the code being inferred is in a method (static or not) or the constructor of `owner` itself */
+function insideClass(context: TypeInferenceContext<Type<any>>, owner: ClassType<any>): boolean
+{
+    const declared = enclosingClass(context);
     const self = resolveClassType(context, declared);
     const name = self ? self.name : declared?.kind === 'typeRef' ? declared.name : undefined;
     return name !== undefined && templateOf(name) === templateOf(owner.name);
+}
+
+/**
+ * whether the code being inferred may use a member `owner` declares protected, on `receiver`: it is in `owner` or a class derived from it,
+ * and an instance member is reached through `super` or an instance of that class (or of one derived from it), as TypeScript has it
+ */
+function mayUseProtected(context: TypeInferenceContext<Type<any>>, owner: ClassType<any>, receiver: ClassType<any>, anyReceiver: boolean): boolean
+{
+    const declared = enclosingClass(context);
+    if (!derivesFrom(context, declared, owner.name))
+        return false;
+    if (anyReceiver)
+        return true;
+    const self = resolveClassType(context, declared);
+    const name = self ? self.name : declared?.kind === 'typeRef' ? declared.name : undefined;
+    return name !== undefined && derivesFrom(context, receiver, name);
 }
 
 function indexedValue(signature: { valueType: Type<any>; keyPrefix?: string } | undefined, member: string | number | symbol | Symbol): Type<any> | undefined
@@ -211,6 +249,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         context,
                         expression.loc,
                         isStaticAccess,
+                        sourceName === 'super',
                     );
                     if (expMemberType)
                         context.setType(expression, expMemberType)
@@ -470,6 +509,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
         context: TypeInferenceContext<Type<any>>,
         loc: SourceSpan,
         isStaticAccess = false,
+        throughSuper = false,
     ): Type<any> | undefined
     {
         if (!sourceType)
@@ -541,10 +581,16 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         return indexedElement(sourceType)!;
                     if (typeof member === 'string')
                     {
-                        const owner = privateOwner(context, sourceType, member);
+                        const owner = restrictedOwner(context, sourceType, member, 'private');
                         if (owner && !insideClass(context, owner))
                         {
                             context.reportRecoverableError(`'${member}' is private to ${templateOf(owner.name)}`, loc);
+                            return undefined as unknown as Type<any>;
+                        }
+                        const protectedOwner = restrictedOwner(context, sourceType, member, 'protected');
+                        if (protectedOwner && !mayUseProtected(context, protectedOwner, sourceType, isStaticAccess || throughSuper))
+                        {
+                            context.reportRecoverableError(`'${member}' is protected in ${templateOf(protectedOwner.name)}`, loc);
                             return undefined as unknown as Type<any>;
                         }
                     }
@@ -776,9 +822,10 @@ export function namespaceMember(source: ExpressionLite | undefined, member: Expr
 }
 
 /** `getMember` for the walker callback above: the class is not defined yet where that callback is written, so it goes through a function */
-export function memberTypeOf(sourceType: Type<any> | undefined, member: string | number | Symbol, context: TypeInferenceContext<Type<any>>, loc: SourceSpan, isStaticAccess: boolean): Type<any> | undefined
+/** `throughSuper`: the receiver is `super` (a protected member of a base class is then used without the receiver rule) */
+export function memberTypeOf(sourceType: Type<any> | undefined, member: string | number | Symbol, context: TypeInferenceContext<Type<any>>, loc: SourceSpan, isStaticAccess: boolean, throughSuper = false): Type<any> | undefined
 {
-    return TypeInferenceMemberExpressionWalkerPlugin.getMember(sourceType, member, context, loc, isStaticAccess);
+    return TypeInferenceMemberExpressionWalkerPlugin.getMember(sourceType, member, context, loc, isStaticAccess, throughSuper);
 }
 
 /** `context.resolveGeneric(base, ...typeArgs)` as a call without spread */

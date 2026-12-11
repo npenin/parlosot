@@ -712,6 +712,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     context,
                     expression.loc,
                     isStaticAccess,
+                    sourceName === 'super',
                 );
                 // a member typed by a generic alias of a function type (`walk: SupportedWalk<A, B>`): the alias expanded with its arguments
                 if (member?.kind === 'typeRef' && (member.name ?? (member.base as { name?: string } | undefined)?.name))

@@ -214,6 +214,8 @@ export interface ClassType<TNative>
     staticFields?: Set<string>;
     /** names of the members this class declares `private` (fields, methods, accessors, constructor parameter properties, static ones too): only the class itself uses them */
     privateMembers?: Set<string>;
+    /** names of the members this class declares `protected`: only the class and the classes derived from it use them */
+    protectedMembers?: Set<string>;
     /**
      * Virtual dispatch table layout (method names, base slots first). Present on every class of an
      * inheritance hierarchy; instances then carry the table pointer in their first field (`__vtable`).
@@ -1005,17 +1007,17 @@ export function isNativeElementType(type: { kind: string; name?: string; base?: 
 /** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */
 export const enclosingClassVariable = '#class';
 
-/** the names a class declaration makes `private`: the members of `groups` (its fields, methods and accessors, static or not) and its constructor parameter properties */
-export function privateMemberNames(groups: { name: unknown; visibility?: string }[][], parameters: { name: unknown; propertyModifiers?: { visibility?: string } }[] | undefined): Set<string>
+/** the names a class declaration makes `visibility` (`private` or `protected`): the members of `groups` (its fields, methods and accessors, static or not) and its constructor parameter properties */
+export function memberNamesWithVisibility(visibility: string, groups: { name: unknown; visibility?: string }[][], parameters: { name: unknown; propertyModifiers?: { visibility?: string } }[] | undefined): Set<string>
 {
     const names = new Set<string>();
     for (const group of groups)
         for (const member of group)
-            if (member.visibility === 'private' && typeof member.name === 'string')
+            if (member.visibility === visibility && typeof member.name === 'string')
                 names.add(member.name as string);
     if (parameters)
         for (const parameter of parameters)
-            if (parameter.propertyModifiers?.visibility === 'private' && typeof parameter.name === 'string')
+            if (parameter.propertyModifiers?.visibility === visibility && typeof parameter.name === 'string')
                 names.add(parameter.name as string);
     return names;
 }

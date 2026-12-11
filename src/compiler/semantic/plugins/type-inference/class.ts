@@ -17,7 +17,7 @@ import type { ClassAccessor, ClassDeclaration, ClassMethod, ClassProperty, State
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { enclosingClassVariable, privateMemberNames, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
+import { enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
@@ -104,7 +104,8 @@ export class TypeInferenceClassDeclarationPlugin
                 native: isNative,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
-                privateMembers: privateMemberNames([classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
+                privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
+                protectedMembers: memberNamesWithVisibility('protected', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 typeParams: (classDecl.types ?? []) as any,
                 ...monomorphicOriginOf(classDecl)
             }

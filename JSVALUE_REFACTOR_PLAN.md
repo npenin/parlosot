@@ -335,8 +335,13 @@ negative `number` is outside too). Outside the range nothing is read or written 
 
 **`private` is enforced (2026-12-10, user):** a member declared `private` (field, method, accessor, static, constructor parameter property) is used only from inside its class:
 its methods, static ones included, and its constructor, on `this` or on another instance. Elsewhere, a subclass included, it is a compile error `'<name>' is private to <Class>`.
-The class type lists the names (`privateMembers`, from `privateMemberNames` in `_types.ts`); every method and the constructor see their class under a hidden variable
+The class type lists the names (`privateMembers`, from `memberNamesWithVisibility` in `_types.ts`); every method and the constructor see their class under a hidden variable
 (`enclosingClassVariable`, registered in `class.ts`), which `member.ts` compares with the owner of the member (by template name: a copy `TypedArray$u32` is `TypedArray`).
 A generic method's copy (`_generic-calls.ts`) is a function whose first parameter is `this`: the check falls back to it. A static generic method has neither,
 so it cannot use private members yet. So `TypedArray`'s `data` (its `Pointer<T>`) cannot be reached from outside. `Lend`'s `value` is refused here now, before the
-ownership phase's `A Lend is opaque` (two tests of `ownership-lend.test.ts` and one of `ownership-map.test.ts`, `OwnedMap`'s `values`, expect the new message). Tests: `private-members.test.ts`. `protected` is still not checked.
+ownership phase's `A Lend is opaque` (two tests of `ownership-lend.test.ts` and one of `ownership-map.test.ts`, `OwnedMap`'s `values`, expect the new message). Tests: `private-members.test.ts`.
+
+**`protected` is enforced (2026-12-11, user):** a member declared `protected` (same kinds) is used only from a method or constructor of its class or of a class
+derived from it (`protectedMembers` on the class type); an instance member must also be reached through `super` or an instance of that class or of one derived from it,
+as TypeScript has it (`Square` cannot read `sides` on a plain `Shape`). Elsewhere it is a compile error `'<name>' is protected in <Class>`. Same gap as `private`:
+a static generic method sees neither `this` nor its class. Tests: `protected-members.test.ts`.
