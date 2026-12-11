@@ -1,6 +1,8 @@
 # Refactoring plan: the JSValue says what a value is
 
-Status: **decided** (2026-12-02), steps 1 and 2 done, step 3 tried and not committed. Branch: `shapes`. Builds on DYNAMIC_CALL_PLAN.md (two worlds, JSC-like words).
+Status (2026-12-11): steps 1 to 4 done, 5 and 6 partly done, 7 not started. Native arrays are `TypedArray<T>`, with checked indexes and private storage.
+**Where we stand** and **Task list** follow the decisions; everything after them is the log, oldest first.
+Builds on DYNAMIC_CALL_PLAN.md (two worlds, JSC-like words).
 
 ## Decisions
 
@@ -16,6 +18,96 @@ Status: **decided** (2026-12-02), steps 1 and 2 done, step 3 tried and not commi
   (`traits[kind] -> typeof, truthy, equals, toString, get, set`). Shapes play that role one level below, for objects.
 
 Unchanged words: `0` undefined, `2` null, `6` / `7` false / true, top 16 bits >= 2 a number (double + 2^49).
+
+Later decisions (the user's; details in the log):
+
+- **Generics (2026-12-07, 12-09):** what does not depend on `T` exists once; what does follows C#: one copy per value type, one shared copy for
+  all reference types. A string put into a slot is boxed in a `JSValue`, so strings are a reference type.
+- **Iteration (2026-12-07):** `for..of` and spread go through `Iterable` (`[Symbol.iterator]()`), not through class names.
+- **Native arrays (2026-12-09):** `T[]` of a native `T` (`i8`..`u64`, `f32`, `f64`) is `TypedArray<T>`: fixed length, raw elements, no `push`.
+  `number[]` and `boolean[]` stay `ECMAScriptArray`. A growable array of native values is written `ECMAScriptArray<T>`.
+  `const a: u32[] = [1, 2]` is a `TypedArray<u32>`, with no casts.
+- **`any` is a JSValue (2026-12-10):** a `TypedArray` held in one is indexed only after an explicit cast, `(v as i32[])[1]`.
+- **Indexes (2026-12-10):** a `TypedArray` takes `u8`, `u16`, `u32` or `number` (unboxed to an integer). A signed index is a compile error; it needs
+  a cast to an unsigned type.
+- **Bounds (2026-12-10):** every `TypedArray` index is checked. Out of range, the program prints a message and exits with 1, like an uncaught C#
+  `IndexOutOfRangeException`.
+- **`Pointer<T>` (2026-12-10):** avoid it. Memory holding `T`s is a `TypedArray<T>`. `Pointer<T>` lives only as `TypedArray`'s private `data`.
+- **Visibility (2026-12-10, 12-11):** `private` and `protected` are enforced by the compiler.
+- **Third-party source (2026-12-10):** it comes in as a git submodule (`vendor/bdwgc`), never as a copy.
+
+## Where we stand (2026-12-11)
+
+| Step | State |
+|---|---|
+| 1. Tag strings | done (40c058c) |
+| 2. Find the leaks | done (dcc7574) |
+| 3. Remove the string header | done (011c57d). The log entry "tried, not committed" was overtaken the same day |
+| 4. Drop the `Uint8Array` wrapper | done (4bad930) |
+| 5. Strict ECMAScript slots | partly done. Numbers, plain objects, functions, arrays and strings carry no slot code. Native integers, booleans and `Map` / `Set` / `RegExp` elements still do |
+| 6. Native storage | `Set` / `Map`: one shared copy for reference types, clones only for value types (4107baa). Arrays: native `T[]` is `TypedArray<T>`, with literals, index rules, bounds checks and private `data` (up to 27cc016) |
+| 7. Traits | not started, not designed |
+
+What changed since the last summary in this file:
+- `private` is enforced (27cc016).
+- `protected` is written but **not committed**. Its code and its test, `src/test/selfhost/protected-members.test.ts` (9 tests, all pass), are in
+  worktree `clever-davinci-d093ab`. Its full suite and native IR comparison are running in another session.
+- The last full suite (before `protected`) had 1140 tests: all pass but 7 `todo`. Native IR equals Node's on `gt sc p1 pu mini u1 mm`.
+
+## Task list
+
+In order. **(decision)** marks a task that needs the user's choice before any code.
+
+Finish what is in flight:
+1. Land `protected`: its full suite and native comparison are running in another session (worktree `clever-davinci-d093ab`). Commit it there
+   once they pass, then merge it here.
+2. A static generic method sees neither `this` nor its class (`#class`), so it cannot use `private` or `protected` members. Register the class in
+   the copy made for its type arguments (`_generic-calls.ts`).
+
+Native arrays (step 6, arrays):
+
+3. Indexing a variable declared `ECMAScriptArray<i32>` or `Array<i32>` reads the element as `T`, because the type arguments are lost before
+   `member.ts`. This blocks the growable native array; `array-slots-self-describing.test.ts` is `todo` for it.
+4. `ptr[]` is still an `ECMAScriptArray`. Rewrite the runtime's growing lists of raw pointers (`keys`, `names`, `open` in `inspect.tsn`, the
+   `zeroedSlots` / `cachedShapes` caches) as `TypedArray<ptr>` or `ECMAScriptArray<ptr>`, then make `ptr` a native element type.
+5. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
+6. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
+   (TODO in `class.ts`).
+7. Small ones:
+   - a negative index shows as its unsigned value in the out-of-range message;
+   - a `number` index above 2^31 needs `as u32`;
+   - `Pointer<T>` still takes signed indexes.
+
+Strict slots (step 5), then the cleanup:
+
+8. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers once tasks 3 and 4 have moved the runtime's raw tables away.
+9. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
+10. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
+    as native ones.
+11. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 8 to 10).
+12. Functions and arrays: move their kind from the header into the `JSValue` tag (after 11).
+
+Generics:
+
+13. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
+    `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
+14. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
+15. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
+    duck-typed. The choices (studied 2026-12-08):
+    - (1) share only pass-through members;
+    - (2) the C# rule: members of `T` only through `extends`;
+    - (3) keep one copy per type.
+
+Native compiler parity:
+
+16. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
+    (`infix-plugin.ts`, `_type-match.ts`).
+
+Step 7:
+
+17. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
+
+## Log
 
 ## Why more than boxing changes
 
@@ -63,7 +155,7 @@ the whole compiler natively).
   box (`PhaseHolder.constructor`, `walker`). A `string` cast to `JSObject*` is tagged, which covers strings; the mismatched
   declarations themselves are not fixed.
 
-## Step 3: tried, not committed (2026-12-06)
+## Step 3: tried, not committed (2026-12-06); committed later that day (011c57d)
 
 Done in the working tree (1082 tests pass, the natively built `self.tsn` writes IR equal to Node's for `gt`, `sc`, `p1`, `pu`,
 `mini`, `u1` and `mm`): `ECMAScriptString { strLength, buffer }` without header (`string.ts`, `string-emit.ts`, `object-header.ts`),
@@ -149,7 +241,7 @@ methods of a string held as `any`.
 
 Next: `Map`, then the array class. The hidden `kind` / `shape` arguments and `keyShape` stay until then (clones still use them).
 
-## Step 6: `Map` works under Node only, not committed (2026-12-07)
+## Step 6: `Map` works under Node only, not committed (2026-12-07); done 2026-12-09 (5b1c539, 4107baa)
 
 `Map` is a template like `Set`. `get` returns `V | undefined`; `keys` / `values` / `entries` return the slots as they are.
 A module that only meets a clone declares it with the erased class's layout (`collectionLayout`, `member-emit.ts`). A type argument that
@@ -339,4 +431,9 @@ The class type lists the names (`privateMembers`, from `privateMemberNames` in `
 (`enclosingClassVariable`, registered in `class.ts`), which `member.ts` compares with the owner of the member (by template name: a copy `TypedArray$u32` is `TypedArray`).
 A generic method's copy (`_generic-calls.ts`) is a function whose first parameter is `this`: the check falls back to it. A static generic method has neither,
 so it cannot use private members yet. So `TypedArray`'s `data` (its `Pointer<T>`) cannot be reached from outside. `Lend`'s `value` is refused here now, before the
-ownership phase's `A Lend is opaque` (two tests of `ownership-lend.test.ts` and one of `ownership-map.test.ts`, `OwnedMap`'s `values`, expect the new message). Tests: `private-members.test.ts`. `protected` is still not checked.
+ownership phase's `A Lend is opaque` (two tests of `ownership-lend.test.ts` and one of `ownership-map.test.ts`, `OwnedMap`'s `values`, expect the new message). Tests: `private-members.test.ts`.
+
+**`protected` (2026-12-11, user), written, not committed (worktree `clever-davinci-d093ab`):** a member declared `protected` is used only from a method or the constructor of
+its class or of a class derived from it (`protectedMembers` on the class type, from `memberNamesWithVisibility`). An instance member must also be reached through an instance of
+that class or of one derived from it, as in TypeScript: `Square` cannot read `sides` on a plain `Shape`. Elsewhere it is a compile error, `'<name>' is protected in <Class>`.
+It has the same gap as `private`: a static generic method sees neither `this` nor its class. Tests: `protected-members.test.ts`.
