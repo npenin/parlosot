@@ -4,5 +4,12 @@
 
 import { TypedArray } from './typed-array.js';
 
-// `Uint8Array` is `TypedArray<u8>` under its ECMAScript name: the same class, the same elements (raw bytes), the same checked indexes.
+// The ECMAScript typed arrays are `TypedArray<T>` under their names: the same class, views over an `ArrayBuffer`, the same checked indexes.
+export const Int8Array = TypedArray<i8>;
 export const Uint8Array = TypedArray<u8>;
+export const Int16Array = TypedArray<i16>;
+export const Uint16Array = TypedArray<u16>;
+export const Int32Array = TypedArray<i32>;
+export const Uint32Array = TypedArray<u32>;
+export const Float32Array = TypedArray<f32>;
+export const Float64Array = TypedArray<f64>;

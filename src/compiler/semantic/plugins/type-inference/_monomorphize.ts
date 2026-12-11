@@ -355,7 +355,8 @@ export class Monomorphizer
             if (from === template.module.path || from.startsWith('.'))
             {
                 const target = from === template.module.path ? from : template.module.host?.load(template.module.path, from)?.path ?? from;
-                const path = relative(dirname(this.path), target).replace(/\.(tsn|ts|js)$/, '');
+                // (written as the runtime's modules write theirs, `./name.js`: it resolves from a `.ts` module too)
+                const path = relative(dirname(this.path), target).replace(/\.(tsn|ts|js)$/, '.js');
                 source = path.startsWith('.') ? path : `./${path}`;
             }
             const bound = [...statements, ...this.pendingImports].find(statement => statement.statementKind === 'import-declaration'

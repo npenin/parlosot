@@ -1,6 +1,6 @@
 # Plan: no pointers in the language, memory blocks and views instead
 
-Status (2026-12-11): step 1 (value types) done; the memory model was settled after it (ECMAScript's `ArrayBuffer` and views); step 2 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
+Status (2026-12-11): steps 1 (value types) and 2 (`ArrayBuffer` and views) done; step 3 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
 
 ## Decisions (the user's, 2026-12-11)
 
@@ -56,11 +56,21 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
    Open: `a.b.c.x = 1` (three levels) and a struct field of an ECMAScript object written in place (`h.where.x = 1`) write to a copy;
    `null` / `undefined` for a struct are not refused yet; nothing stops a struct from being compared with `===` (it compares nothing
    meaningful); passing a struct to a C function is not designed.
-2. **`ArrayBuffer` and views.** `ArrayBuffer` (the block: its bytes, `byteLength`, `slice`); `TypedArray<T>` becomes a view: `buffer`,
-   `byteOffset`, `length`, with `new TypedArray<T>(n)`, `new TypedArray<T>(buffer, byteOffset?, length?)` (aligned, in range). Indexing
-   reads at `byteOffset + i * sizeof(T)` of the buffer, checked as today. `subarray` is a view on the same buffer (`Pointer<T> + n` goes);
-   `Uint8Array`'s `view` / `over` (a string's bytes) become views too, so a string's bytes are an `ArrayBuffer` or a view over one.
-   Literals (`const a: u32[] = [1, 2]`) build a buffer and a view.
+2. **`ArrayBuffer` and views.** Done (2026-12-11), in `typed-array.tsn`:
+   - `ArrayBuffer`: `byteLength`, its bytes (zeroed), `slice`, `release`; `ArrayBuffer.over(bytes, n)` shows bytes that are somewhere else (a
+     string's) without owning them.
+   - `TypedArray<T>` is a view: `buffer`, `byteOffset`, `length`, `byteLength`. `new TypedArray<T>(n)` makes a buffer of `n * sizeof(T)`
+     bytes; `new TypedArray<T>(buffer, byteOffset?, length?)` views one (overloaded constructor: the implementation takes `u32 | ArrayBuffer`,
+     boxed, and tells them apart with `typeof`). A misaligned offset or a view that does not fit ends the program with a `RangeError` message.
+   - Indexing is unchanged: the view keeps where its element 0 is (`data`, worked out once it is known to fit), checked against `length`.
+   - `subarray` and `view` are views on the same buffer (`Pointer<T> + n` is no longer used by the runtime); `over` makes the array a view
+     over a borrowed buffer; `slice` copies. `release` frees the buffer only when the array made it.
+   - The ECMAScript names: `Int8Array` .. `Float64Array` (`uint8array.tsn`), `ArrayBuffer`, implicit imports like `Uint8Array`.
+   - A literal (`const a: u32[] = [1, 2]`) is made by `TypedArray.ofLength(n)`, then filled through `data` (`array-emit.ts`).
+   - Found on the way: a module of an import cycle that is not compiled yet (`string.ts` and `typed-array.tsn` use each other) gives its
+     native classes' layout from their declaration, written types lowered and `export`ed classes included (`class-declaration-emit.ts`).
+   - Tests: `array-buffer.test.ts`.
+   Open: `DataView`; a `number` (not only `u32`) for the lengths and offsets of the constructors; `BigInt64Array` / `BigUint64Array`.
 3. **C declarations**: opaque handle types, typed arrays for buffers, strings for `char*`. `calloc` / `free` / `memcpy` leave the user's reach.
 4. **C strings**: property names and the other `char*` uses become `Uint8Array` views.
 5. **Identity hash and function references**: `addressOf` and the `fn` / `env` fields.

@@ -346,27 +346,27 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                 return emitted.success ? context.reportRecoverableError('Array element did not produce a value', expression.loc) : emitted;
             values.push(coerceElement(context, emitted.output, element.native));
         }
-        const instance = emitCall(context, 'calloc', bytePointer, [
-            { kind: 'const-int', value: 1, type: i32Type },
-            { kind: 'const-int', value: 16, type: i32Type },
-        ]);
-        const typedInstance: LLVMIRValue = { ...instance, type: lowered.native };
-        const data = emitCall(context, 'calloc', bytePointer, [
-            { kind: 'const-int', value: Math.max(values.length, 1), type: i32Type },
-            { kind: 'const-int', value: width, type: i32Type },
-        ]);
-        const fieldPointer = (name: string, type: LLVMIRType): LLVMIRValue =>
-        {
-            const result = context.nextSSA();
-            context.currentBlock!.instructions.push({
-                kind: 'gep', result, type: structType, ptr: typedInstance,
-                indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, name), type: i32Type }],
-            });
-            return { kind: 'ssa', name: result, type: { kind: 'ptr', to: type } };
-        };
-        context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: values.length, type: { kind: 'u32' } }, ptr: fieldPointer('length', { kind: 'u32' }) });
-        const typedData = emitCast(context, data, { kind: 'ptr', to: element.native });
-        context.currentBlock!.instructions.push({ kind: 'store', value: typedData, ptr: fieldPointer('data', { kind: 'ptr', to: element.native }) });
+        // the array (and its buffer) is made by the class itself, `TypedArray.ofLength(n)`; the elements are then stored through its `data`
+        const factory = `${String(structType.name).replace(/^%?class\./, '')}.ofLength`;
+        const lengthType: LLVMIRType = { kind: 'u32' };
+        if (!context.module.functions.some(func => func.name === factory))
+            context.module.functions.push({ kind: 'function', name: factory, returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }], blocks: [], linkage: 'external' });
+        const made = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'call', result: made, type: lowered.native,
+            func: { kind: 'var', name: factory, type: { kind: 'function', returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }] } },
+            args: [{ kind: 'const-int', value: values.length, type: lengthType }],
+        });
+        const typedInstance: LLVMIRValue = { kind: 'ssa', name: made, type: lowered.native };
+        const dataField = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'gep', result: dataField, type: structType, ptr: typedInstance,
+            indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, 'data'), type: i32Type }],
+        });
+        const dataPointerType: LLVMIRType = { kind: 'ptr', to: element.native };
+        const loadedData = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'load', result: loadedData, type: dataPointerType, ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataPointerType } } });
+        const typedData: LLVMIRValue = { kind: 'ssa', name: loadedData, type: dataPointerType };
         values.forEach((value, index) =>
         {
             const address = context.nextSSA();

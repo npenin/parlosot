@@ -233,6 +233,9 @@ registerImplicitImport({ name: 'JSON', from: runtimeSource('json.tsn'), when: 'u
 registerImplicitImport({ name: 'TypedArray', from: runtimeSource('typed-array.tsn'), when: 'always' });
 // (`Uint8Array` is `TypedArray<u8>` under its ECMAScript name)
 registerImplicitImport({ name: 'Uint8Array', from: runtimeSource('uint8array.tsn'), when: 'used', inRuntime: true });
+registerImplicitImport({ name: 'ArrayBuffer', from: runtimeSource('typed-array.tsn'), when: 'used' });
+for (const name of ['Int8Array', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array'])
+    registerImplicitImport({ name, from: runtimeSource('uint8array.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'WeakMap', exportName: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
