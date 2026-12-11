@@ -52,6 +52,7 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- Indexing a variable declared `ECMAScriptArray<i32>` or `Array<i32>` reads an `i32`, with a constant or a variable index.
 - The last full suite had 1152 tests: all pass but 7 `todo`. Native IR equals Node's on `gt sc p1 pu mini u1 mm`.
 
 ## Task list
@@ -60,33 +61,31 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. Indexing a variable declared `ECMAScriptArray<i32>` or `Array<i32>` reads the element as `T`, because the type arguments are lost before
-   `member.ts`. This blocks the growable native array; `array-slots-self-describing.test.ts` is `todo` for it.
-2. `ptr[]` is still an `ECMAScriptArray`. Rewrite the runtime's growing lists of raw pointers (`keys`, `names`, `open` in `inspect.tsn`, the
+1. `ptr[]` is still an `ECMAScriptArray`. Rewrite the runtime's growing lists of raw pointers (`keys`, `names`, `open` in `inspect.tsn`, the
    `zeroedSlots` / `cachedShapes` caches) as `TypedArray<ptr>` or `ECMAScriptArray<ptr>`, then make `ptr` a native element type.
-3. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
-4. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
+2. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
+3. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
    (TODO in `class.ts`).
-5. Small ones:
+4. Small ones:
    - a negative index shows as its unsigned value in the out-of-range message;
    - a `number` index above 2^31 needs `as u32`;
    - `Pointer<T>` still takes signed indexes.
 
 Strict slots (step 5), then the cleanup:
 
-6. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers once tasks 1 and 2 have moved the runtime's raw tables away.
-7. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
-8. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
+5. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers once task 1 has moved the runtime's raw tables away.
+6. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
+7. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
     as native ones.
-9. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 6 to 8).
-10. Functions and arrays: move their kind from the header into the `JSValue` tag (after 9).
+8. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 5 to 7).
+9. Functions and arrays: move their kind from the header into the `JSValue` tag (after 8).
 
 Generics:
 
-11. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
+10. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
     `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
-12. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
-13. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
+11. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
+12. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
     duck-typed. The choices (studied 2026-12-08):
     - (1) share only pass-through members;
     - (2) the C# rule: members of `T` only through `extends`;
@@ -94,12 +93,12 @@ Generics:
 
 Native compiler parity:
 
-14. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
+13. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
     (`infix-plugin.ts`, `_type-match.ts`).
 
 Step 7:
 
-15. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
+14. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
 
 ## Log
 
@@ -396,6 +395,9 @@ by themselves; with `T` a `u32` they are not (raw in the slot, as today). The `p
 (plain number literals, no `as u32`).
 Found, not fixed: indexing a variable declared `Array<i32>` / `ECMAScriptArray<i32>` reads the element as `T` (`ints[2] === (30 as i32)` fails to find an overload):
 `member.ts` is right for the typeRef shape it handles, but the node never reaches it (the bare class is used, its type arguments lost). `array-slots-self-describing.test.ts` is `todo` for this.
+Fixed 2026-12-11: the array class is not copied per element type, so `declaredArrayElement` (`member.ts`) reads `T` off the declared reference, whose base may be the class or
+a still unresolved `typeRef` named `ECMAScriptArray`. A constant index went through `getMember` and failed ("cannot access 2 on ECMAScriptArray"); a variable index
+read `any` and the emitter unboxed a raw `i32` slot as a `Value`. The `todo` is gone; a new test pushes, writes, sums with a variable index, and reads an `Array<u8>`.
 
 **Literals (2026-12-09):** `const a: u32[] = [1, 2, 300]`, `[]` and `u8[]` build a `TypedArray` in place (`emitTypedArrayLiteral`, `array-emit.ts`: `length`, `data` of `n * stride`,
 elements stored raw; plain number literals are converted to the element type). The class is found by `lookupRegisteredClass(<clone name>)`. Tested for a typed variable only

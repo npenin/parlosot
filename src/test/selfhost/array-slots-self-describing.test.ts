@@ -5,7 +5,7 @@ import { runProgram } from './run-program.js';
 describe('the slots of an array say what they hold', () =>
 {
     // (a growable array of native integers is `ECMAScriptArray<i32>`: `i32[]` is a fixed length `TypedECMAScriptArray<i32>`)
-    it('reads integers, booleans, strings and nested arrays of a typed array seen as any', { todo: 'indexing an explicit ECMAScriptArray<i32> / Array<i32> reads T (the element type is lost)' }, () =>
+    it('reads integers, booleans, strings and nested arrays of a typed array seen as any', () =>
     {
         const out = runProgram(`
 import { puts } from 'std:libc';
@@ -34,6 +34,31 @@ export function main(): i32
 }
 `);
         assert.strictEqual(out.trim(), 'int\nbyte\nflags\nb\ngrid\ntyped');
+    });
+
+    it('a growable array of native integers is read, written and pushed with its element type', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const ints: ECMAScriptArray<i32> = [10 as i32];
+    ints.push(-20 as i32);
+    ints.push(30 as i32);
+    ints[0] = 11 as i32;
+    let sum = 0 as i32;
+    for (let i = 0; i < ints.length; i++)
+        sum = sum + ints[i];
+    const second: i32 = ints[1];
+    if (sum === (21 as i32) && second === (-20 as i32)) puts('ecmascript');
+    const bytes: Array<u8> = [200 as u8];
+    bytes.push(7 as u8);
+    const first: u8 = bytes[0];
+    if (first === (200 as u8) && bytes[1] === (7 as u8) && bytes.length === 2) puts('array');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'ecmascript\narray');
     });
 
     it('reads a string array filled by push, splice, concat and map, seen as any', () =>

@@ -49,6 +49,15 @@ function typedArrayElement(type: Type<any>): Type<any> | undefined
 }
 
 /** what indexing gives on a `TypedArray<T>`, or on the runtime class behind `Array` written out with its element (`ECMAScriptArray<u32>`) */
+/** the element type of `Array<T>` / `ECMAScriptArray<T>` as declared (the array class is not copied per element type: its type argument is read off the reference) */
+function declaredArrayElement(type: Type<any>): Type<any> | undefined
+{
+    if (type.kind !== 'typeRef' || type.typeArgs?.length !== 1)
+        return undefined;
+    const name = type.base ? (type.base as { name?: unknown }).name : type.name;
+    return name === 'Array' || name === arrayClassName() ? builtin(type.typeArgs[0]!) : undefined;
+}
+
 function indexedElement(type: Type<any>): Type<any> | undefined
 {
     if (type.kind === 'class' && templateOf(type.name as string) === arrayClassName())
@@ -289,10 +298,11 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         context.setType(expression, sourceType.indexSignature?.valueType ?? anyType);
                         break;
                     }
-                    // `Array<T>` named without a base (result of `filter` / `map`): the element type
-                    if (sourceType.kind === 'typeRef' && !sourceType.base && sourceType.name === 'Array' && sourceType.typeArgs?.length === 1)
+                    // `Array<T>` / `ECMAScriptArray<T>`, with or without a base (`filter` / `map` give one without): the element type
+                    const declaredElement = declaredArrayElement(sourceType);
+                    if (declaredElement)
                     {
-                        context.setType(expression, builtin(sourceType.typeArgs[0]!));
+                        context.setType(expression, declaredElement);
                         break;
                     }
                     // a specialized array class (`Array<number>` from a generic method) remembers its element type
@@ -719,6 +729,10 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(boundByName, member, context, loc, isStaticAccess);
                 if (sourceType.base)
                 {
+                    // `ints[2]` on an `ECMAScriptArray<i32>`
+                    const element = typeof member === 'number' ? declaredArrayElement(sourceType) : undefined;
+                    if (element)
+                        return element;
                     const resolvedType = resolveGenericOf(context, sourceType.base!, sourceType.typeArgs);
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(resolvedType, member, context, loc, isStaticAccess);
                 }
