@@ -64,6 +64,9 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             if (!context.functionStack)
                 context.functionStack = [];
             const functionStack = context.functionStack;
+            // a generator method needs its receiver in the state machine: not supported yet
+            if (statement.isGenerator && 'static' in statement)
+                return context.reportRecoverableError("A generator method ('*name() {}') is not supported yet", statement.loc) as never;
             // its class has to be a declaration of the module
             if (statement.isGenerator && functionStack.length)
                 return context.reportRecoverableError("A 'function*' is only supported at the top level of a module", statement.loc) as never;

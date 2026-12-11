@@ -61,11 +61,12 @@ export class ClassMethodPlugin<TNative = string> implements ParserWalkerPlugin<L
         const lookAheadModifiers = parseModifiers(view, context, { visibility: true, customModifiers: parser.modifiersByScope.get('class-method') });
 
         view.skipWhitespaceAndComments(context.tokens);
-
-
+        // `*name() {}`: a generator method
+        if (view.read('*'))
+            view.skipWhitespaceAndComments(context.tokens);
 
         // Try to read an identifier
-        let identifier = readMemberName(parser, view);
+        let identifier = readMemberName(parser, view, context.clone());
         if (!identifier)
         {
             if (view.read('['))
@@ -118,8 +119,12 @@ export class ClassMethodPlugin<TNative = string> implements ParserWalkerPlugin<L
         // Parse visibility and static modifiers
         const modifiers = parseModifiers(source, context, { visibility: true, customModifiers: parser.modifiersByScope.get('class-method') });
 
+        const isGenerator = source.read('*');
+        if (isGenerator)
+            source.skipWhitespaceAndComments(context.tokens);
+
         let nameStart = source.offset;
-        let name = readMemberName(parser, source);
+        let name = readMemberName(parser, source, context);
         if (!name)
         {
             if (source.read('['))
@@ -231,6 +236,7 @@ export class ClassMethodPlugin<TNative = string> implements ParserWalkerPlugin<L
             body: body,
             visibility: modifiers.visibility ?? 'public',
             static: modifiers.isStatic ?? false,
+            ...(isGenerator ? { isGenerator: true } : {}),
             loc: { start, end: source.getPosition() }
         };
 

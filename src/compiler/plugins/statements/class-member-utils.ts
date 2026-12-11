@@ -27,14 +27,95 @@ export const AwaitToken = new Token('await');
  * A member name, `#private` ones included. Privacy is not enforced at run time, so `#name` is an ordinary
  * member whose name cannot be mistaken for a public one.
  */
-export function readMemberName<TType>(parser: Parser<TType>, source: StringCursor): string | undefined
+export function readMemberName<TType>(parser: Parser<TType>, source: StringCursor, context?: ParseContext): string | undefined
 {
     // `[Symbol.iterator]` is the dialect's iteration protocol method
     if (source.exec(/\[\s*Symbol\.iterator\s*\]/))
         return '__iterator';
     const hash = source.read('#');
     const name = parser.readIdentifier(source);
-    return name && hash ? `__private_${name}` : name;
+    if (name || hash)
+        return name && hash ? `__private_${name}` : name;
+    return readLiteralMemberName(source) ?? (context ? readComputedMemberName(parser, source, context) : undefined);
+}
+
+/** `'name'() {}`, `0x10 = 1`: a string literal names the member as written, a number by its text (`"16"`) */
+export function readLiteralMemberName(source: StringCursor): string | undefined
+{
+    const text = source.exec(/(['"])((?:[^\\]|\\[\s\S])*?)\1/);
+    if (text)
+        return unescapeString(text[2]!);
+    const number = source.exec(/(?:0[xX][\da-fA-F_]+|0[oO][0-7_]+|0[bB][01_]+|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d+)?)(?![\w$])/);
+    return number ? String(Number(number[0].replace(/_/g, ''))) : undefined;
+}
+
+function unescapeString(text: string): string
+{
+    return text.replace(/\\(?:x([\da-fA-F]{2})|u\{([\da-fA-F]+)\}|u([\da-fA-F]{4})|(\r\n|[\s\S]))/g, (whole, hex: string | undefined, codePoint: string | undefined, unit: string | undefined, other: string | undefined) =>
+    {
+        if (hex || unit)
+            return String.fromCharCode(parseInt((hex ?? unit)!, 16));
+        if (codePoint)
+            return String.fromCodePoint(parseInt(codePoint, 16));
+        switch (other)
+        {
+            case 'n': return '\n';
+            case 't': return '\t';
+            case 'r': return '\r';
+            case 'b': return '\b';
+            case 'f': return '\f';
+            case 'v': return '\v';
+            case '0': return '\0';
+            case '\n': case '\r\n': case ' ': case ' ': return '';
+            default: return other!;
+        }
+    });
+}
+
+/**
+ * `[expression]`: a computed member name, when the expression is a constant (`['a' + 1]`, `[0x10]`). A name only known
+ * at run time cannot name a member of a class whose shape is static.
+ */
+export function readComputedMemberName<TType>(parser: Parser<TType>, source: StringCursor, context: ParseContext): string | undefined
+{
+    const view = source.freeze();
+    if (!view.read('['))
+        return undefined;
+    const inner = context.clone();
+    inner.enterMode('expressions');
+    const expression = parser.parseExpression(view, inner, 0);
+    inner.exitMode('expressions');
+    view.skipWhitespaceAndComments(inner.tokens);
+    if (!expression.success || !expression.output || !view.read(']'))
+        return undefined;
+    const value = constantKeyOf(expression.output);
+    if (value === undefined)
+        return undefined;
+    source.offset = view.offset;
+    return value;
+}
+
+/** the property key a constant expression names (`'a' + 1` → `"a1"`), as `ToPropertyKey` would give it */
+export function constantKeyOf(expression: unknown): string | undefined
+{
+    const value = constantValueOf(expression);
+    return value === undefined ? undefined : String(value);
+}
+
+function constantValueOf(expression: unknown): string | number | boolean | null | undefined
+{
+    const node = expression as { type?: string; value?: unknown; operator?: string; left?: unknown; right?: unknown } | undefined;
+    if (node?.type === 'const')
+        return typeof node.value === 'string' || typeof node.value === 'number' || typeof node.value === 'boolean' || node.value === null ? node.value : undefined;
+    if (node?.type === 'binary' && node.operator === '+')
+    {
+        const left = constantValueOf(node.left);
+        const right = constantValueOf(node.right);
+        if (left === undefined || right === undefined)
+            return undefined;
+        return typeof left === 'string' || typeof right === 'string' ? String(left) + String(right) : Number(left) + Number(right);
+    }
+    return undefined;
 }
 
 /**

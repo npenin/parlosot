@@ -42,6 +42,8 @@ export interface ClassMethod<TNative> extends ExpressionLite
     readonly isAsync: boolean;
     readonly visibility: MemberVisibility;
     readonly static: boolean;
+    /** `*name() {}` */
+    readonly isGenerator?: boolean;
     readonly body?: Located & BlockStatement | undefined;
 }
 

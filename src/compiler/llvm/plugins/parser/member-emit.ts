@@ -146,7 +146,23 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const inferred = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
         const cls = lookupRegisteredClass(String(source.name).replace(/^#/, '')) ?? (inferred?.kind === 'class' ? inferred : undefined);
         const descriptor = cls?.staticType.kind === 'object' ? cls.staticType.properties.get(fieldName) : undefined;
-        if (!cls || !descriptor || cls.accessors?.get(fieldName)?.static)
+        // `static get x()`: a call of the static method `Class.__get_x`
+        const accessor = cls?.accessors?.get(fieldName);
+        if (cls && accessor?.static && accessor.get)
+        {
+            const getter = ensureFunctionDeclared(context, `${cls.name}.__get_${fieldName}`);
+            if (!getter)
+                return context.reportRecoverableError(`Unable to find the static getter '${cls.name}.${fieldName}'`, expression.loc);
+            const result = context.nextSSA();
+            context.currentBlock!.instructions.push({
+                kind: 'call', result,
+                func: { kind: 'var', name: getter.name, type: { kind: 'function', returnType: getter.returnType, parameters: getter.parameters } },
+                args: [], type: getter.returnType,
+            });
+            const expected = context.getType(expression) ?? getter.returnType;
+            return context.pass(convertResult(context, { kind: 'ssa', name: result, type: getter.returnType }, expected));
+        }
+        if (!cls || !descriptor || accessor?.static)
             return undefined;
         // (a static method is its function, also in a plain class: the closure on the constructor object expects a receiver)
         if (descriptor.type.kind === 'function' && !cls.staticFields?.has(fieldName))

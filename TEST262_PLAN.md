@@ -144,6 +144,11 @@ Still to do:
 
 ### Phase B — the ECMAScript object model (~5 000 `propertyHelper` tests plus most of `built-ins/`)
 
+> **Owned elsewhere (2026-12-11):** property attributes, accessor properties (accessor slots replacing the
+> `__get_x` / `__set_x` names), descriptor validation and the `Object.*` functions are being built in another session
+> ("j8 …", worktree off `shapes`). Don't redo them here: object-literal `get`/`set` only parse and report
+> "not supported yet" until that lands, then they define accessor properties through it.
+
 - Property descriptors (writable / enumerable / configurable, accessors), `[[Prototype]]` chains, own-key order
   (integer keys, strings, symbols), `delete`, `in`, non-extensible / sealed / frozen objects.
 - Functions are objects: properties on functions, `length` / `name` / `prototype`, constructors as values,

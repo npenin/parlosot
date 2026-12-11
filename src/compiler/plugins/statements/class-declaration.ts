@@ -15,7 +15,9 @@ import type { ClassProperty, ClassMethod, ClassAccessor } from '../../../parser/
 import type { Located, MaybeLocated } from '../../../shared/extensions.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 import { augmentResults } from '../../../pipeline/runner.js';
-import { ExpressionType, ParameterExpression } from '../../../parser/expressions/index.js';
+import { CallExpression, ConstantExpression, ExpressionType, ParameterExpression } from '../../../parser/expressions/index.js';
+import { BraceBlockStatementPlugin } from './block-statement.js';
+import type { BlockStatement } from '../../../parser/statements/index.js';
 import { parseInModifierScope } from '../../../shared/modifier-scope.js';
 
 
@@ -242,12 +244,41 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         const methods: (Located & ClassMethod<TNative>)[] = [];
         const accessors: (Located & ClassAccessor<Type<TNative>>)[] = [];
         let constructor: (Located & ClassMethod<TNative>) | undefined;
+        let staticBlocks = 0;
 
         while (!source.eof && source.char !== '}')
         {
             source.skipWhitespaceAndComments(context.tokens);
 
             if (source.char === '}') break;
+            // `;` alone is an empty class element
+            if (source.read(';'))
+                continue;
+
+            // `static { .. }`: a static method run once, in order with the static fields (it initializes one)
+            const blockStart = source.getPosition();
+            if (name && source.exec(/static\s*(?=\{)/))
+            {
+                context.tokens.push({ start: blockStart.offset, end: blockStart.offset + 'static'.length, type: 'keyword' });
+                const body = new BraceBlockStatementPlugin<TNative>().parse(source, context, parser);
+                if (!body.success || !body.output)
+                    return context;
+                const loc = { start: blockStart, end: source.getPosition() };
+                const block = body.output as Located & BlockStatement;
+                const blockName = `__static_block${staticBlocks++}`;
+                // (it gives a value, so that the field it initializes has a type)
+                (block.statements as unknown[]).push({ statementKind: 'return', value: Object.assign(new ConstantExpression(0), { loc }), loc });
+                methods.push({
+                    type: 'function-declaration', name: blockName, isAsync: false, isOwned: false, parameters: [], returnType: undefined, generic: undefined,
+                    body: block, visibility: 'private', static: true, loc,
+                } as unknown as Located & ClassMethod<TNative>);
+                const call = Object.assign(new CallExpression(
+                    Object.assign(new ParameterExpression(name), { loc }) as any,
+                    Object.assign(new ConstantExpression(blockName), { loc }) as any, [], false), { loc });
+                properties.push({ statementKind: 'class-property', name: `${blockName}$done`, optional: false, visibility: 'private', static: true, readonly: false, initializer: call, loc } as unknown as ClassProperty<Type<TNative>>);
+                source.skipWhitespaceAndComments(context.tokens);
+                continue;
+            }
 
             // Parse a class member using the plugins
             const member = parseInModifierScope(parser, modifiers, () => parser.parse<Located & (ClassProperty<Type<TNative>> | ClassMethod<TNative> | ClassAccessor<Type<TNative>>)>(source, context, parser));

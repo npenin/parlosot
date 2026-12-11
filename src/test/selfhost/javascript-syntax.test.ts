@@ -127,4 +127,49 @@ export function main(): i32
 `);
         assert.equal(out, '11 21\n');
     });
+
+    it('parses static blocks, static getters, string, number and computed member names', () =>
+    {
+        const out = runProgram(`
+class A
+{
+    static x = 3;
+    static m() { return 4; }
+    static { A.x = A.x + A.m(); }
+    ;
+    'quoted'() { return 1; }
+    [1 + 1]() { return 2; }
+    ['k' + 1] = 6;
+    static get s() { return 8; }
+}
+
+export function main(): i32
+{
+    const a = new A();
+    console.log(A.x, A.s, a.quoted(), a['2'](), a.k1);
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '7 8 1 2 6\n');
+    });
+
+    it('parses object literal computed keys and computed method names', () =>
+    {
+        const out = runProgram(`
+const o = {
+    a: 1,
+    [1 + 1]: 2,
+    'q'() { return 3; },
+    ['m' + 'n']() { return 4; },
+};
+
+export function main(): i32
+{
+    o.a = 2;
+    console.log(o.a, o['2'], o.q(), o.mn());
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '2 2 3 4\n');
+    });
 });
