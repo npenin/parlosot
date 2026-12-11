@@ -24,6 +24,7 @@ import { emitTruthiness } from '../../truthiness.js';
 import { closurePointer, emitFunctionValue } from '../statements/closure.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { cast, fromSlot, slotType } from '../slots.js';
+import { isStructValue, structAddress } from '../value-types.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange, strideOf, isTypedArrayStruct, typedArrayData, unsignedIndex } from './array-emit.js';
 import { pointeeOf, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -401,7 +402,12 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         }
 
         // a string literal is typed `i64` while inferring and becomes an `ECMAScriptString` when emitted (`'abc'.length`): the emitted value decides
-        const inferredSourceType = context.getType(expression.source);
+        // a field of a struct value is read where the value is: its variable, or a copy (`this` of a struct's method is already its address)
+        if (isValue(sourceResult.output) && isStructValue(sourceResult.output.type))
+            sourceResult.output = structAddress(context, expression.source, sourceResult.output);
+        let inferredSourceType = context.getType(expression.source);
+        if (isStructValue(inferredSourceType) && isValue(sourceResult.output) && isPointer(sourceResult.output.type))
+            inferredSourceType = sourceResult.output.type;
         const sourceType = expression.source.type === ExpressionType.ConstantExpression && typeof (expression.source as ConstantExpression<unknown>).value === 'string'
             && isValue(sourceResult.output) && isPointer(sourceResult.output.type) ? sourceResult.output.type : inferredSourceType;
         // `s[i]` on a string: `s.charAt(i)`

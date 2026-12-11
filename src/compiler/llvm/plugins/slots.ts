@@ -1,4 +1,5 @@
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
+import { boxStruct, unboxStruct } from './value-types.js';
 import { f64Type, i64Type, isBytePointer, jsValueType, type LLVMIRType, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 
 /**
@@ -110,6 +111,9 @@ export function toSlot(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMIRV
         return { ...value, type: slotType };
     if (type.kind === 'ptr' || type.kind === 'cstring')
         return cast(context, 'bitcast', value, slotType);
+    // a struct held by value: a copy of it on the heap
+    if (type.kind === 'struct')
+        return boxStruct(context, value);
     if (type.kind === 'float')
         return toSlot(context, cast(context, 'fpext', value, f64Type));
     if (type.kind === 'double')
@@ -133,6 +137,8 @@ export function fromSlot(context: LLVMCodeGenContext, slot: LLVMIRValue, target:
         return untagSlot(context, slot, target);
     if (target.kind === 'ptr' || target.kind === 'cstring')
         return cast(context, 'bitcast', slot, target);
+    if (target.kind === 'struct')
+        return unboxStruct(context, slot, target);
     const bits = cast(context, 'ptrtoint', slot, i64Type);
     if (target.kind === 'double')
         return cast(context, 'bitcast', integerOp(context, 'sub', bits, numberOffset), f64Type);

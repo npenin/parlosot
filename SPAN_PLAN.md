@@ -1,6 +1,6 @@
 # Plan: no pointers in the language, memory spans instead
 
-Status (2026-12-11): decided, not started. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
+Status (2026-12-11): step 1 (value types) done in its first form; step 2 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
 
 ## Decisions (the user's, 2026-12-11)
 
@@ -31,8 +31,20 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
 
 ## Steps (each: tests first, build, full suite, native IR comparison, commit)
 
-1. **Value types.** A `struct` (C#-like) declaration: fields stored inline, copied on assignment and when passed or returned, no identity,
-   no `null`. Design to settle at this step: the syntax, whether a struct may hold references, and how it is passed to C.
+1. **Value types.** Done (2026-12-11, user's choices: the `struct` keyword, references allowed in fields, a boxed copy where any value goes):
+   - `struct Point { .. }` parses as a native class marked `isValue` (`class-declaration.ts`); its class type is `valueType`.
+   - It lowers to its LLVM struct itself, not a pointer (`inferred-type.ts`): loads, stores, arguments and returns copy it.
+   - `new Point(..)` builds it in a slot and hands the value over, no allocation (`instantiate-emit.ts`); the slot starts zeroed.
+   - Its fields and methods are reached through an address (`value-types.ts`, `structAddress`): the variable that holds it, a field of a
+     native object or of such a variable (`frame.at.x = 1` writes in place), else a copy. `this` in its methods is that address. A struct
+     parameter gets a slot of its own (`parameters.ts`), so a method that changes it changes the callee's copy only.
+   - Where any value goes (an ECMAScript object's property, an array slot, `any`): a copy on the heap boxed like a native object
+     (`boxValue`, `toSlot`), copied out when read (`convertResult`, `fromSlot`).
+   - `struct` is not reserved: followed by a name it starts a declaration, elsewhere it is a name (the compiler's own sources use it).
+   - Tests: `value-types.test.ts`.
+   Open: `a.b.c.x = 1` (three levels) and a struct field of an ECMAScript object written in place (`h.where.x = 1`) write to a copy;
+   `null` / `undefined` for a struct are not refused yet; nothing stops a struct from being compared with `===` (it compares nothing
+   meaningful); passing a struct to a C function is not designed.
 2. **`Span<T>`**, a value type in the runtime: where its elements are (internal, not nameable), `length`, checked indexes, `slice`.
    `TypedArray<T>` keeps its elements in one (its `data` and `Pointer<T> + n` go); `subarray` and `Uint8Array`'s `view` / `over` become spans
    or arrays over one.

@@ -358,6 +358,9 @@ export function lowerSemanticType(
     if (resolvedType.kind === 'class' && resolvedType.name === 'Array')
         return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: arrayStructName(), fields: new Map() } } };
 
+    // a value type (`struct`) is its struct itself, held by value; any other class is a pointer to its struct
+    if (resolvedType.kind === 'class' && resolvedType.valueType)
+        return { kind: 'native', native: { kind: 'struct', name: classStructName(resolvedType.name), fields: new Map() } };
     if (resolvedType.kind === 'class')
         return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: classStructName(resolvedType.name), fields: new Map() } } };
 

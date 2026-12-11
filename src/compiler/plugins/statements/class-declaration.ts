@@ -20,6 +20,16 @@ import { parseInModifierScope } from '../../../shared/modifier-scope.js';
 
 
 const ClassToken = new Token('class');
+// `struct`: a value type, declared like a native class
+const StructToken = new Token('struct');
+const structDeclarationStart = /struct\s+[A-Za-z_$][A-Za-z0-9_$]*\s*[<{]/;
+
+/** whether `struct Name {` (or `struct Name<`) is next: a declaration, not the name `struct` */
+function startsStruct(source: StringCursor): boolean
+{
+    const view = source.freeze() as StringCursor;
+    return !!view.exec(structDeclarationStart);
+}
 const AbstractToken = new Token('abstract');
 const implementsToken = new Token('implements');
 const extendsToken = new Token('extends');
@@ -52,6 +62,8 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
     initializeParser(parser: Parser<TNative>): void
     {
         ClassToken.registerKeyword(parser);
+        // (`struct` is not reserved: `struct` followed by a name starts a declaration, elsewhere it is a name like any other)
+        StructToken.registerKeyword(parser, true);
         AbstractToken.registerKeyword(parser);
         // ExportToken.registerKeyword(parser);
         initializeClassMemberTokens(parser);
@@ -71,13 +83,13 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             return false;
 
 
-        if (ClassToken.can_parse(source))
+        if (ClassToken.can_parse(source) || startsStruct(source))
             return true;
 
-        // `abstract` and any extension-registered modifiers must be followed by `class`
+        // `abstract` and any extension-registered modifiers must be followed by `class` (or `struct`)
         const view = source.freeze();
         ClassDeclarationPlugin.parseClassModifiers(view, context, parser);
-        return ClassToken.can_parse(view);
+        return ClassToken.can_parse(view) || startsStruct(view);
 
         // const exportView = ExportToken.peek(source, /\s/);
         // if (!exportView)
@@ -112,11 +124,15 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         }
         source.skipWhitespaceAndComments(context.tokens);
 
-        if (!ClassToken.parse(source))
+        const isStruct = StructToken.parse(source);
+        if (!isStruct && !ClassToken.parse(source))
         {
             return context.reportRecoverableError(`Expected 'class' keyword`, source.getPosition());
         }
-        context.tokens.push({ start: source.offset - ClassToken.value.length, end: source.offset, type: 'keyword' });
+        context.tokens.push({ start: source.offset - (isStruct ? StructToken : ClassToken).value.length, end: source.offset, type: 'keyword' });
+        // a struct is a native class held by value
+        if (isStruct)
+            Object.assign(modifiers, { isNative: true, isValue: true });
 
 
         source.skipWhitespaceAndComments(context.tokens);

@@ -1,4 +1,5 @@
 import { emitPresence, guardedByChain } from './optional-chain.js';
+import { isStructValue, structAddress } from '../value-types.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMEmitPlugin } from '../../emit-plugin.js';
 import { bytePointer } from '../statements/closure-types.js';
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
@@ -473,6 +474,9 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             if (!isValue(sourceResult.output))
                 return context.reportRecoverableError('Call source did not produce a value', expression.loc);
             sourceValue = sourceResult.output;
+            // a method of a struct value is called with its address (`this`): the variable that holds it, so a method that changes it changes the variable
+            if (isStructValue(sourceValue.type))
+                sourceValue = structAddress(context, expression.source, sourceValue);
         }
 
         if (!expression.source)
@@ -562,9 +566,11 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         {
             // a string literal receiver (`"a/b".split("/")`) is an ECMAScriptString object like any string value
             const literalReceiver = sourceSemanticType?.kind === 'literal' && sourceSemanticType.parent.kind === 'primitive' && sourceSemanticType.parent.name === 'string';
+            // (a struct value is called through its address, `sourceValue`)
+            const inferredReceiver = context.getType(expression.source);
             const receiverType = literalReceiver
                 ? { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } } as LLVMIRType
-                : context.getType(expression.source);
+                : isStructValue(inferredReceiver) ? sourceValue.type : inferredReceiver;
             if (!staticClassName && receiverType?.kind === 'ptr' && receiverType.to.kind === 'struct')
             {
                 let className = String(receiverType.to.name).replace(/^%?class\./, '');

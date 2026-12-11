@@ -149,7 +149,16 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
 
         const plainClass = isPlainClass(semanticClass(context, className));
         let instanceValue: LLVMIRValue;
-        if (plainClass)
+        // a struct is built in a slot of its own and handed over by value (no allocation)
+        const isValueType = !!(semanticClass(context, className) as { valueType?: boolean } | undefined)?.valueType;
+        if (isValueType)
+        {
+            const slot = context.nextSSA();
+            context.currentBlock!.instructions.push({ kind: 'alloca', result: slot, type: structType });
+            instanceValue = { kind: 'ssa', name: slot, type: structPtrType };
+            context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-null', type: structType }, ptr: instanceValue });
+        }
+        else if (plainClass)
         {
             // a plain class instance is a JSObject whose prototype is `Class.prototype`
             instanceValue = emitNewObject(context, className);
@@ -268,7 +277,7 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
                 args: argValues,
                 type: llvmVoidType,
             });
-            return context.pass(instanceValue);
+            return context.pass(isValueType ? loadStruct(context, instanceValue, structType) : instanceValue);
         }
         // A class defined in another module: declare its constructor so this module links against it.
         if (!context.module.functions.some(func => func.name === constructorName))
@@ -289,7 +298,15 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
             type: llvmVoidType
         });
 
-        return context.pass(instanceValue);
+        return context.pass(isValueType ? loadStruct(context, instanceValue, structType) : instanceValue);
     }
 
+}
+
+/** the struct value stored at `address` */
+function loadStruct(context: LLVMCodeGenContext, address: LLVMIRValue, structType: LLVMIRType): LLVMIRValue
+{
+    const value = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'load', result: value, type: structType, ptr: address });
+    return { kind: 'ssa', name: value, type: structType };
 }

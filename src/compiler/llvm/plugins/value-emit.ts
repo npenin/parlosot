@@ -1,3 +1,4 @@
+import { boxStruct } from './value-types.js';
 import { f64Type, i1Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { coercePlain } from '../numeric-convert.js';
@@ -114,6 +115,9 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
         return { kind: 'const-null', type: valuePointer };
     if (value.type.kind === 'opaque')
         return undefined;
+    // a struct held by value: a copy of it on the heap, boxed like a native object (C#'s boxing)
+    if (value.type.kind === 'struct')
+        return boxValue(context, cast(context, 'bitcast', boxStruct(context, value), { kind: 'ptr', to: value.type }));
     if (value.type.kind === 'i1')
         return callValue(context, 'fromBoolean', [value], valuePointer);
     // a slot (`T`, a property) holds a value already: a number or boolean boxed, an object as its bare pointer

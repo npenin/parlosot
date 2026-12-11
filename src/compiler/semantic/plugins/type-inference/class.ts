@@ -102,6 +102,7 @@ export class TypeInferenceClassDeclarationPlugin
                 },
                 superClass: base?.type,
                 native: isNative,
+                valueType: !!(classDecl.modifiers as { isValue?: boolean } | undefined)?.isValue,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
                 privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),

@@ -6,6 +6,7 @@ import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData, unsignedIndex, checkTypedArrayIndex } from '../parser/array-emit.js';
 import { emitTruthiness } from '../../truthiness.js';
+import { isStructValue, structAddress } from '../value-types.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { emitNumberBitOp, emitPower, isBitOperator } from '../../int32.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
@@ -559,12 +560,17 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         }
         else if (expression.left instanceof MemberExpression)
         {
-            const sourceType = context.getType(expression.left.source);
+            let sourceType = context.getType(expression.left.source);
             const sourceResult = walker.emit(expression.left.source, context, walker);
             if (!sourceResult.success)
                 return sourceResult;
             if (!isValue(sourceResult.output))
                 return context.reportRecoverableError('Assignment target source did not produce a value', expression.left.loc);
+            // a field of a struct value: written where the value is (its variable); `this` of a struct's method is already its address
+            if (isStructValue(sourceResult.output.type))
+                sourceResult.output = structAddress(context, expression.left.source, sourceResult.output);
+            if (isStructValue(sourceType) && isPointer(sourceResult.output.type))
+                sourceType = sourceResult.output.type;
 
             const assignedMember = expression.left.member as unknown as { type: unknown; value?: unknown };
             const isIndexAccess = assignedMember.type !== ExpressionType.ConstantExpression

@@ -248,6 +248,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
         kind: 'class',
         name: declaration.name,
         native: !!declaration.modifiers?.isNative,
+        valueType: !!(declaration.modifiers as { isValue?: boolean } | undefined)?.isValue,
         typeParams: (declaration.types ?? []) as never,
         superClass: undefined,
         interfaces: [],

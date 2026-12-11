@@ -232,6 +232,8 @@ export interface ClassType<TNative>
      * (`JSObject` with a prototype chain). Undefined for built-in classes without a declaration.
      */
     native?: boolean;
+    /** a value type (`struct`): held by value, copied on assignment and when passed or returned */
+    valueType?: boolean;
 }
 
 export const ArrayClassType = {
