@@ -103,8 +103,8 @@ function derivesFrom(context: TypeInferenceContext<Type<any>>, type: Type<any> |
 /** the class whose method (static or not) or constructor the code being inferred is in */
 function enclosingClass(context: TypeInferenceContext<Type<any>>): Type<any> | undefined
 {
-    // (the copy made of a generic method for its type arguments is a function whose first parameter is `this`, typed by the class name)
-    return context.lookupVariable(enclosingClassVariable)?.type ?? context.lookupVariable('this')?.type;
+    // (the copy made of a generic method for its type arguments is a function that registers it too, typed by the class name)
+    return context.lookupVariable(enclosingClassVariable)?.type;
 }
 
 /** whether the code being inferred is in a method (static or not) or the constructor of `owner` itself */

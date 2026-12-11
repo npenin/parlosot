@@ -106,6 +106,27 @@ export function main(): i32 { return 0 as i32; }
         assert.match(output, /'sides' is protected in Shape/);
     });
 
+    it('a static generic method of a subclass uses them (each copy made for a type argument is still in the class)', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+native class Base
+{
+    protected static made: number = 2;
+}
+native class Derived extends Base
+{
+    static apply<T>(f: (n: number) => T): T { return f(Base.made); }
+}
+export function main(): i32
+{
+    if (Derived.apply<number>(n => n * 10) === 20) puts('static generic');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'static generic');
+    });
+
     it('a subclass reaches them only through its own instances, not through a base one', () =>
     {
         const output = compileFails(shapes + `

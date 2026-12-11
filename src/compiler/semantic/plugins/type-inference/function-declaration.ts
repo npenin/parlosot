@@ -16,7 +16,7 @@ import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../..
 import { typesEqual } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
-import { anyType, undefinedType, unknownType, voidType, type Type } from './_types.js';
+import { anyType, enclosingClassVariable, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 export class TypeInferenceFunctionDeclarationWalkerPlugin
@@ -84,6 +84,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             context.enterScope(statement);
             try
             {
+                // a generic method's clone (a free function) still sees the class it comes from
+                const enclosingClass = (statement as { enclosingClass?: unknown }).enclosingClass;
+                if (typeof enclosingClass === 'string')
+                    context.registerVariable({ name: enclosingClassVariable, type: { kind: 'typeRef', name: enclosingClass, typeArgs: [] } as Type<any>, mutable: false, exported: false });
                 for (const param of statement.parameters ?? [])
                 {
                     if (param?.name)

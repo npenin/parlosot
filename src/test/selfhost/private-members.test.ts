@@ -96,6 +96,25 @@ export function main(): i32 { return 0 as i32; }
         assert.match(output, /'count' is private to Counter/);
     });
 
+    it('a static generic method uses them (each copy made for a type argument is still in the class)', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+native class Bag
+{
+    private static count: number = 0;
+    static apply<T>(f: (n: number) => T): T { Bag.count = Bag.count + 1; return f(Bag.count); }
+}
+export function main(): i32
+{
+    Bag.apply<number>(n => n);
+    if (Bag.apply<number>(n => n * 10) === 20) puts('static generic');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'static generic');
+    });
+
     it("the data of a TypedArray is private", () =>
     {
         const output = compileFails(`

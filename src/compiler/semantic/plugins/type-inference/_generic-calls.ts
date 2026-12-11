@@ -34,6 +34,8 @@ interface TemplateCall
     classBindings: Map<string, unknown>;
     /** the receiver of an instance method, already inferred: passed as `this` */
     receiver?: { expression: ExpressionLite; className: string };
+    /** the class a static method belongs to (an instance method belongs to its receiver's): its clones may use the class's private and protected members */
+    owner?: string;
 }
 
 function monomorphizer(context: Context): Monomorphizer | undefined
@@ -199,6 +201,10 @@ function inferTemplateCall(target: TemplateCall, expression: Call, context: Cont
     const clone = mono.specializeFunction(mangled, target.template, target.declaration, new Map([...outer, ...bindings]));
     if (clone)
     {
+        // (a clone is a free function: it says which class's body it comes from, for the members only that class, or its subclasses, may use)
+        const owner = target.owner ?? target.receiver?.className;
+        if (owner)
+            (clone as { enclosingClass?: string }).enclosingClass = owner;
         if (target.receiver)
             (clone.parameters as unknown[]).unshift({
                 name: 'this', type: 'parameter-declaration', declaredType: { kind: 'typeRef', name: target.receiver.className, typeArgs: [] },
@@ -271,7 +277,7 @@ export function inferFunctionTemplateCall(expression: Call, context: Context, wa
     const named: unknown = reference?.kind === 'typeRef' ? reference.base?.name ?? reference.name : undefined;
     if (!found?.isStatic || bound && bound.kind !== 'class' && !(named && mono.templateName(named as string) === className))
         return undefined;
-    return inferTemplateCall({ template: `${className}.${method}`, name: `${className}$$${method}`, declaration: found.node, classBindings: new Map() }, expression, context, walker, mono);
+    return inferTemplateCall({ template: `${className}.${method}`, name: `${className}$$${method}`, declaration: found.node, classBindings: new Map(), owner: className }, expression, context, walker, mono);
 }
 
 /** a call of a generic instance method that is a template, on an already inferred receiver; else `undefined` */
