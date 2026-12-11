@@ -252,7 +252,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
         superClass: undefined,
         interfaces: [],
         constructors: [],
-        instanceType: { kind: 'object', properties, callSignatures: [], indexSignature: undefined },
+        instanceType: { kind: 'object', properties, callSignatures: [], indexSignature: declaration.indexSignature ? { keyType: declaration.indexSignature.keyType, valueType: declaration.indexSignature.valueType } : undefined },
         staticType: { kind: 'object', properties: staticProperties, callSignatures: [], indexSignature: undefined },
         // (the methods accessors become are named too: a module of an import cycle calls them before the class is inferred)
         ownMethods: new Set<string>([...declaration.methods.filter(method => !method.static).map(method => method.name),

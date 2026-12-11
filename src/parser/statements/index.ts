@@ -251,6 +251,8 @@ export interface ClassDeclaration<TNative> extends Statement
     readonly types?: TypeParam<TNative>[] | undefined;
     readonly extends?: ExpressionLite | undefined;
     readonly implements?: Type<TNative>[] | undefined;
+    /** `[index: number]: T;` in the body: what indexing an instance gives */
+    readonly indexSignature?: { keyType: Type<TNative>; valueType: Type<TNative> } | undefined;
 }
 
 export interface InterfaceDeclaration<TNative> extends Statement

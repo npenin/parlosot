@@ -236,6 +236,7 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         const methods: (Located & ClassMethod<TNative>)[] = [];
         const accessors: (Located & ClassAccessor<Type<TNative>>)[] = [];
         let constructor: (Located & ClassMethod<TNative>) | undefined;
+        let indexSignature: { keyType: Type<TNative>; valueType: Type<TNative> } | undefined;
 
         while (!source.eof && source.char !== '}')
         {
@@ -252,7 +253,7 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             }
 
             // Categorize the member based on its statementKind
-            const kind = member.output && 'statementKind' in member.output ? member.output?.statementKind : member.output?.type;
+            const kind: string | undefined = member.output && 'statementKind' in member.output ? member.output?.statementKind : member.output?.type;
 
             switch (kind)
             {
@@ -272,6 +273,15 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
                     accessors.push(member.output as Located & ClassAccessor<Type<TNative>>);
                     source.skipWhitespaceAndComments(context.tokens);
                     parser.tryReadEndOfStatement(source);
+                    break;
+
+                case 'class-index-signature':
+                    {
+                        const signature = member.output as unknown as { keyType: Type<TNative>; valueType: Type<TNative> };
+                        indexSignature = { keyType: signature.keyType, valueType: signature.valueType };
+                        source.skipWhitespaceAndComments(context.tokens);
+                        parser.tryReadEndOfStatement(source);
+                    }
                     break;
             }
 
@@ -297,6 +307,7 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             constructor,
             extends: bases[0],
             implements: ifaces.length > 0 ? ifaces : undefined,
+            indexSignature,
             types: gen?.output?.kind === 'generic' ? gen?.output?.typeParams : undefined,
             loc: { start, end: source.getPosition() }
         };

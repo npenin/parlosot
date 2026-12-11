@@ -40,12 +40,31 @@ function builtin(type: Type<any>): Type<any>
     return type;
 }
 
-/** the element type of a `TypedArray<T>` (or of the copy made for a `T`): what indexing it gives */
+/**
+ * what indexing a native class gives, when it declares a numeric index (`[index: number]: T;`, `TypedArray<T>`): a native array, whose index
+ * is an unsigned integer or a number and which cannot grow. A copy made for a `T` has its argument written in; the generic class applied to
+ * its arguments (`TypedArray<u8>` before it is copied) reads it from them.
+ */
 function typedArrayElement(type: Type<any>): Type<any> | undefined
 {
-    if (type.kind !== 'class' || templateOf(type.name as string) !== 'TypedArray')
+    if (type.kind !== 'class' || !(type as { native?: unknown }).native || type.instanceType.kind !== 'object')
         return undefined;
-    return ((type as { cloneTypeArgs?: Type<any>[] }).cloneTypeArgs ?? type.appliedTypeArgs)?.[0];
+    const signature = type.instanceType.indexSignature;
+    if (!signature || !isNumericKey(signature.keyType))
+        return undefined;
+    const value = signature.valueType;
+    const parameterName = value.kind === 'typeParam' ? value.name : value.kind === 'typeRef' && !value.base && !value.typeArgs?.length ? value.name : undefined;
+    const parameters = (type.typeParams ?? []) as { name: string }[];
+    const position = parameterName === undefined ? -1 : parameters.findIndex(parameter => parameter.name === parameterName);
+    if (position >= 0)
+        return ((type as { cloneTypeArgs?: Type<any>[] }).cloneTypeArgs ?? type.appliedTypeArgs)?.[position];
+    return builtin(value);
+}
+
+/** whether an index signature's key is a number (`[index: number]`) */
+function isNumericKey(key: Type<any>): boolean
+{
+    return key.kind === 'primitive' && key.name === 'number' || key.kind === 'typeRef' && key.name === 'number';
 }
 
 /** what indexing gives on a `TypedArray<T>`, or on the runtime class behind `Array` written out with its element (`ECMAScriptArray<u32>`) */

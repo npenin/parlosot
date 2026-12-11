@@ -8,6 +8,8 @@ import { calloc, free, printf, exit } from 'std:libc';
 // Not an `ECMAScriptArray`: it cannot grow (no `push`), is not `Array.isArray`, and holds no `JSValue`. A copy is made for each native `T`.
 export native class TypedArray<T>
 {
+    // what indexing gives: an element, read and written raw through `data`, the index checked against `length`
+    [index: number]: T;
     length: u32;
     private data: Pointer<T>;
     // a view (`subarray`) over another array's elements: they belong to that array (zero, false, for an array that has its own)

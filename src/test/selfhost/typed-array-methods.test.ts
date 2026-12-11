@@ -165,6 +165,29 @@ export function main(): i32
         assert.strictEqual(out.trim(), 'alias\ncomparison');
     });
 
+    it('a class body declares what indexing gives (`[index: number]: T`); a native class indexed that way follows the native array rules', () =>
+    {
+        const output = ends(`
+native class Bytes
+{
+    [index: number]: u8;
+    readonly length: u32 = 0 as u32;
+}
+class Table
+{
+    [key: string]: number;
+}
+export function main(): i32
+{
+    const b = new Bytes();
+    const signed = 1 as i32;
+    const x = b[signed];
+    return 0 as i32;
+}
+`);
+        assert.match(output, /a native array is indexed by u8, u16, u32 or number, not .*i32/);
+    });
+
     for (const [what, access] of [
         ['at past the end', 'a.at(3)'],
         ['at before the start', 'a.at(-4)'],

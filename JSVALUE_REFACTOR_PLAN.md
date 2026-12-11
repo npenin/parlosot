@@ -52,6 +52,9 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- A class body declares what indexing gives, `[index: number]: T;` as in TypeScript (`class-index-signature.ts`). `TypedArray` declares
+  it, and inference reads it instead of the class name (`typedArrayElement`, `member.ts`): a native class with a numeric index follows the
+  native array rules. Still by name: the emitters recognise the `TypedArray` struct (`isTypedArrayStruct`) and its literal (`array-emit.ts`).
 - `Uint8Array` is `TypedArray<u8>` under its ECMAScript name (decided 2026-12-11, user): `uint8array.tsn` is
   `export const Uint8Array = TypedArray<u8>`, an instantiation expression as TypeScript writes it. Byte arrays follow the `TypedArray` rules
   (user's choice): the runtime's `get(i)` / `set(i, v)` became indexes, checked like any. Gone: `Uint8ArrayClassType`, the `class.Uint8Array`
@@ -83,9 +86,7 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
-   (TODO in `class.ts`).
-2. Small ones:
+1. Small ones:
    - a negative index shows as its unsigned value in the out-of-range message;
    - a `number` index above 2^31 needs `as u32`;
    - `Pointer<T>` still takes signed indexes;
@@ -95,19 +96,19 @@ Native arrays (step 6, arrays):
 
 Strict slots (step 5), then the cleanup:
 
-3. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers. What blocked it, the runtime's raw pointer lists, is now `ECMAScriptArray<ptr>`: decide whether `ptr` elements stay raw there.
-4. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
-5. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
+2. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers. What blocked it, the runtime's raw pointer lists, is now `ECMAScriptArray<ptr>`: decide whether `ptr` elements stay raw there.
+3. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
+4. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
     as native ones.
-6. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 3 to 5).
-7. Functions and arrays: move their kind from the header into the `JSValue` tag (after 6).
+5. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 2 to 4).
+6. Functions and arrays: move their kind from the header into the `JSValue` tag (after 5).
 
 Generics:
 
-8. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
+7. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
     `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
-9. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
-10. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
+8. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
+9. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
     duck-typed. The choices (studied 2026-12-08):
     - (1) share only pass-through members;
     - (2) the C# rule: members of `T` only through `extends`;
@@ -115,12 +116,12 @@ Generics:
 
 Native compiler parity:
 
-11. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
+10. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
     (`infix-plugin.ts`, `_type-match.ts`).
 
 Step 7:
 
-12. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
+11. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
 
 ## Log
 

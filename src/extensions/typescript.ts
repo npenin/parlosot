@@ -60,6 +60,7 @@ import { ConstantExpression } from '../parser/expressions/constant-expression.js
 // Statement plugins
 import { ClassDeclarationPlugin } from '../compiler/plugins/statements/class-declaration.js';
 import { ClassPropertyPlugin } from '../compiler/plugins/statements/class-property.js';
+import { ClassIndexSignaturePlugin } from '../compiler/plugins/statements/class-index-signature.js';
 import { ClassMethodPlugin } from '../compiler/plugins/statements/class-method.js';
 import { ClassAccessorPlugin } from '../compiler/plugins/statements/class-accessor.js';
 import { InterfaceDeclarationPlugin } from '../compiler/plugins/ecmascript/interface-declaration.js';
@@ -840,6 +841,7 @@ export const TypeScriptExtension: Extension<any> = {
         // new InstanceofOperatorPlugin(),
         // TypeScript statements
         new ClassDeclarationPlugin(),
+        new ClassIndexSignaturePlugin(),
         new ClassPropertyPlugin(),
         new ClassMethodPlugin(),
         new ClassAccessorPlugin(),

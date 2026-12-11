@@ -143,6 +143,9 @@ export class TypeInferenceClassDeclarationPlugin
                     (self.staticType as { properties: Map<string, any> }).properties.set(name, descriptor);
             }
 
+            // `[index: number]: T;` in the body (a copy made for a `T` has it with its argument written in)
+            if (classDecl.indexSignature && self.instanceType.kind === 'object')
+                self.instanceType.indexSignature = { keyType: classDecl.indexSignature.keyType as Type<any>, valueType: classDecl.indexSignature.valueType as Type<any> };
             // declaration merging: `interface Foo extends Bar {}` next to `class Foo` adds the interface's members to the class
             const merged = context.lookupVariable(classDecl.name)?.type;
             if (merged?.kind === 'object' && self.instanceType.kind === 'object')
