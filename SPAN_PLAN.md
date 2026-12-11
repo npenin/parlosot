@@ -1,18 +1,29 @@
-# Plan: no pointers in the language, memory spans instead
+# Plan: no pointers in the language, memory blocks and views instead
 
-Status (2026-12-11): step 1 (value types) done in its first form; step 2 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
+Status (2026-12-11): step 1 (value types) done; the memory model was settled after it (ECMAScript's `ArrayBuffer` and views); step 2 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
 
 ## Decisions (the user's, 2026-12-11)
 
 - **No raw pointers anywhere**: not in user code and not in the runtime. `ptr` and `Pointer<T>` go away. Each thing the runtime does with
   a pointer today gets a typed construct of its own.
-- **`Span<T>` is a value type**, as in C# (`ref struct Span<T>`): two words (where the elements are, how many) passed by value, no
-  allocation. Indexes are checked against its length; `slice` gives a narrower span; there is no arithmetic on it. This needs value types
-  in the language first.
-- **C functions take handles and spans**: a pointer that user code only passes back (`FILE*`, a `void*` result) is an opaque handle type;
-  a buffer is a `Span<u8>`; a `char*` takes a string or a `Span<u8>`. Allocation (`calloc` / `free`) is no longer reachable as such.
+- **Memory is ECMAScript's (2026-12-11, user: "stick to ecmascript/javascript conventions")**, which is also how WASM works: a program
+  asks for a block of memory of a given size and puts what it wants in it.
+  - **`ArrayBuffer`** is the only owner of memory: `new ArrayBuffer(byteLength)`, a fixed number of zeroed bytes. It holds bytes only,
+    never references (objects and strings stay in ECMAScript arrays and objects).
+  - **A typed array is a view** over a buffer: `new Uint32Array(buffer, byteOffset, length)`, and `TypedArray<T>` for any native `T`.
+    Element `i` is the `T` at byte `byteOffset + i * sizeof(T)` of its buffer; the index is checked against the view's `length`, and the
+    view lies inside its buffer, so no access leaves the block. `byteOffset` must be a multiple of `sizeof(T)` (a `RangeError` otherwise,
+    as in ECMAScript). `new Uint32Array(n)` makes a buffer of `n * 4` bytes and a view over all of it. `buffer`, `byteOffset`,
+    `byteLength` are there as in ECMAScript.
+  - `subarray` is another view over the same buffer; `slice` copies into a new one.
+  - **`DataView`** reads and writes any native type at any byte offset (unaligned, either byte order), later.
+  - No address is ever a value: where something is in memory is always a buffer and an integer offset.
+- **C functions take handles and views**: a pointer that user code only passes back (`FILE*`, a `void*` result) is an opaque handle type;
+  a buffer is a typed array (`Uint8Array`), whose address the compiler hands to C; a `char*` takes a string or a `Uint8Array`.
+  Allocation (`calloc` / `free`) is no longer reachable as such: memory comes from `new ArrayBuffer(n)`.
 
-`TypedArray<T>` stays the owner of its elements (C#'s `T[]`); its elements are a `Span<T>`.
+Superseded the same day: a `Span<T>` value type, like C#'s. The user's model is C#'s `Memory<T>` at most, and in ECMAScript's terms a
+typed array over an `ArrayBuffer`. Value types (step 1) stay: a view can be one later, as an optimisation.
 
 ## What `ptr` does today (measured 2026-12-11)
 
@@ -22,12 +33,12 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
 | Use | Where | Replacement (proposed, to confirm step by step) |
 |---|---|---|
 | A reference read as a machine word, or a word as a reference (`x as ptr as Value`, ~110 casts) | `value.tsn` (the `JSValue` word: tags in the low bits), `js-object.tsn`, `any-members.tsn` | `JSValue` operations the compiler provides: build a value from a reference and a tag, read the tag, read the reference back as a given class. No word is ever a pointer the code can follow |
-| Raw memory from `calloc` / `free` | `TypedArray` (`data`), hash buckets, slot tables (`zeroedSlots`, `cached*`) | `TypedArray<T>` and `Span<T>`; the allocator is the runtime's, reached only through `new TypedArray<T>(n)` |
-| C strings (property names compared with `strcmp`) | `js-object.tsn`, `object-runtime.tsn`, `inspect.tsn` | `Span<u8>` (NUL-terminated where C needs it), compared by content |
+| Raw memory from `calloc` / `free` | `TypedArray` (`data`), hash buckets, slot tables (`zeroedSlots`, `cached*`) | an `ArrayBuffer` and typed arrays over it; the allocator is the runtime's, reached only through `new ArrayBuffer(n)` (and `new Uint32Array(n)`, which makes one) |
+| C strings (property names compared with `strcmp`) | `js-object.tsn`, `object-runtime.tsn`, `inspect.tsn` | `Uint8Array` views (NUL-terminated where C needs it), compared by content |
 | An address as a number (hashing) | `js-object.tsn` (`addressOf`) | an identity hash the compiler provides (`identityHash(obj): u32`) |
 | Function and closure pointers (`fn`, `env`) | `js-object.tsn` (the function object), closures | a function reference type (callable, not readable) and the environment as an object |
-| Lists of raw pointers (`ECMAScriptArray<ptr>`) | `js-object.tsn`, `inspect.tsn`, `proxy.tsn` | lists of what they really hold: names (`Span<u8>`), shapes (`PropertyShape`), objects |
-| C declarations | `stdlib-handler.ts` (34) | handles and spans (decision above) |
+| Lists of raw pointers (`ECMAScriptArray<ptr>`) | `js-object.tsn`, `inspect.tsn`, `proxy.tsn` | lists of what they really hold: names (`Uint8Array`), shapes (`PropertyShape`), objects |
+| C declarations | `stdlib-handler.ts` (34) | handles and views (decision above) |
 
 ## Steps (each: tests first, build, full suite, native IR comparison, commit)
 
@@ -45,11 +56,13 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
    Open: `a.b.c.x = 1` (three levels) and a struct field of an ECMAScript object written in place (`h.where.x = 1`) write to a copy;
    `null` / `undefined` for a struct are not refused yet; nothing stops a struct from being compared with `===` (it compares nothing
    meaningful); passing a struct to a C function is not designed.
-2. **`Span<T>`**, a value type in the runtime: where its elements are (internal, not nameable), `length`, checked indexes, `slice`.
-   `TypedArray<T>` keeps its elements in one (its `data` and `Pointer<T> + n` go); `subarray` and `Uint8Array`'s `view` / `over` become spans
-   or arrays over one.
-3. **C declarations**: opaque handle types, `Span<u8>` buffers, strings for `char*`. `calloc` / `free` / `memcpy` leave the user's reach.
-4. **C strings**: property names and the other `char*` uses become `Span<u8>`.
+2. **`ArrayBuffer` and views.** `ArrayBuffer` (the block: its bytes, `byteLength`, `slice`); `TypedArray<T>` becomes a view: `buffer`,
+   `byteOffset`, `length`, with `new TypedArray<T>(n)`, `new TypedArray<T>(buffer, byteOffset?, length?)` (aligned, in range). Indexing
+   reads at `byteOffset + i * sizeof(T)` of the buffer, checked as today. `subarray` is a view on the same buffer (`Pointer<T> + n` goes);
+   `Uint8Array`'s `view` / `over` (a string's bytes) become views too, so a string's bytes are an `ArrayBuffer` or a view over one.
+   Literals (`const a: u32[] = [1, 2]`) build a buffer and a view.
+3. **C declarations**: opaque handle types, typed arrays for buffers, strings for `char*`. `calloc` / `free` / `memcpy` leave the user's reach.
+4. **C strings**: property names and the other `char*` uses become `Uint8Array` views.
 5. **Identity hash and function references**: `addressOf` and the `fn` / `env` fields.
 6. **`JSValue` without pointers**: the word operations of `value.tsn` (`wordsOf`, `bitsOf`, `fromPointer`, ...) become compiler-provided
    operations on typed values.

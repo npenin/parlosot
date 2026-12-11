@@ -33,8 +33,8 @@ Later decisions (the user's; details in the log):
 - **Bounds (2026-12-10):** every `TypedArray` index is checked. Out of range, the program prints a message and exits with 1, like an uncaught C#
   `IndexOutOfRangeException`.
 - **`Pointer<T>` (2026-12-10):** avoid it. Memory holding `T`s is a `TypedArray<T>`. `Pointer<T>` lives only as `TypedArray`'s private `data`.
-- **No pointers (2026-12-11):** `ptr` and `Pointer<T>` leave the language, the runtime included; memory is reached through a
-  `Span<T>` value type, C functions through handles and spans. Its own plan: SPAN_PLAN.md.
+- **No pointers (2026-12-11):** `ptr` and `Pointer<T>` leave the language, the runtime included; memory follows ECMAScript: an
+  `ArrayBuffer` owns it, typed arrays are views over one; C functions take handles and typed arrays. Its own plan: SPAN_PLAN.md.
 - **Visibility (2026-12-10, 12-11):** `private` and `protected` are enforced by the compiler.
 - **Third-party source (2026-12-10):** it comes in as a git submodule (`vendor/bdwgc`), never as a copy.
 
