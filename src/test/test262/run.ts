@@ -167,22 +167,42 @@ function adapt(source: string): string
 
 interface Program
 {
-    source: string;
-    /** [first line, last line] of each test's code in the program, 1-based */
+    /** the files of the program, by name in its directory: `main.tsn`, `harness.tsn` and one `tN.js` per test */
+    files: Map<string, string>;
+    /** [first line, last line] of each test's runner in `main.tsn`, 1-based */
     spans: [number, number][];
 }
 
+/** the stand-in harness as a module: its top-level declarations are exported, so the tests can import them */
+function harnessModule(): { source: string; names: string[] }
+{
+    const names: string[] = [];
+    const source = fs.readFileSync(harnessSource, 'utf8').replace(/^(class|function) ([\w$]+)/gm, (whole, keyword: string, name: string) =>
+    {
+        names.push(name);
+        return `export ${keyword} ${name}`;
+    });
+    return { source, names };
+}
+
+/**
+ * The program of a batch. Each test is a plain JavaScript module (`tN.js`, decision 2: what the inference cannot type
+ * there is `any`) whose body is the function `__tN`; `main.tsn` runs them one by one and reports each result.
+ */
 function generate(tests: TestFile[]): Program
 {
-    const lines = fs.readFileSync(harnessSource, 'utf8').split('\n');
-    lines.push(
+    const harness = harnessModule();
+    const files = new Map<string, string>([['harness.tsn', harness.source]]);
+    const lines = [
+        ...tests.map((_, i) => `import { __t${i} } from './t${i}.js';`),
         'function __describe(e: any): string { const text = String(e?.message ?? e); return text.split("\\n").join(" "); }',
-        'function __errorName(e: any): string { return String(e?.name); }');
+        'function __errorName(e: any): string { return String(e?.name); }'];
     const spans: [number, number][] = [];
     tests.forEach((test, i) =>
     {
+        files.set(`t${i}.js`, [`import { ${harness.names.join(', ')} } from './harness';`,
+            `export function __t${i}() {`, ...(test.mode === 'strict' ? ['"use strict";'] : []), ...test.body.split('\n'), '}', ''].join('\n'));
         const first = lines.length + 1;
-        lines.push(`function __t${i}(): void {`, ...(test.mode === 'strict' ? ['"use strict";'] : []), ...test.body.split('\n'), '}');
         lines.push(`function __run${i}(): void {`, `console.error("S ${i}");`);
         if (test.throws)
             lines.push(`try { __t${i}(); console.error("R ${i} fail expected ${test.throws} to be thrown"); }`,
@@ -195,7 +215,8 @@ function generate(tests: TestFile[]): Program
     lines.push('export function main(): i32 {', 'const start = Number(process.argv[2] ?? "0");');
     tests.forEach((_, i) => lines.push(`if (start <= ${i}) __run${i}();`));
     lines.push('return 0 as i32;', '}', '');
-    return { source: lines.join('\n'), spans };
+    files.set('main.tsn', lines.join('\n'));
+    return { files, spans };
 }
 
 // ---------------------------------------------------------------------------------------------------------- processes
@@ -218,7 +239,7 @@ function errorLines(log: string, file: string): number[]
 function firstError(log: string): string
 {
     const line = log.split('\n').find(l => /error|could not|unable|cannot|expected|failed|no plugin/i.test(l) && !l.startsWith('starting phase'));
-    return (line ?? log.trim().split('\n').pop() ?? '').replace(/\s*\S*tmp-test262-\w+\/main\.tsn:\d+:\d+/g, '').trim().slice(0, 300);
+    return (line ?? log.trim().split('\n').pop() ?? '').replace(/\s*\S*tmp-test262-\w+\/(?:main\.tsn|t\d+\.js|harness\.tsn):\d+:\d+/g, '').trim().slice(0, 300);
 }
 
 class Runner
@@ -240,7 +261,8 @@ class Runner
             const source = path.join(dir, 'main.tsn');
             const executable = path.join(dir, 'program');
             const program = generate(remaining);
-            fs.writeFileSync(source, program.source);
+            for (const [name, text] of program.files)
+                fs.writeFileSync(path.join(dir, name), text);
             this.compiles++;
             const build = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '--arch', this.arch, '-o', executable,
                 '-c', path.join(repoRoot, 'compiler.config.json')], dir, 600_000);
@@ -250,7 +272,8 @@ class Runner
             fs.rmSync(dir, { recursive: true, force: true });
             const log = `${build.stdout}\n${build.stderr}`;
             const lines = errorLines(log, source);
-            const culprits = remaining.filter((_, i) => lines.some(line => line >= program.spans[i]![0] && line <= program.spans[i]![1]));
+            const culprits = remaining.filter((_, i) => lines.some(line => line >= program.spans[i]![0] && line <= program.spans[i]![1])
+                || errorLines(log, path.join(dir, `t${i}.js`)).length > 0);
             if (culprits.length)
             {
                 for (const test of culprits)

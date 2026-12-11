@@ -17,6 +17,7 @@ import { typesEqual } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
 import { anyType, undefinedType, unknownType, voidType, type Type } from './_types.js';
+import { isJavaScriptModule } from './_javascript.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 export class TypeInferenceFunctionDeclarationWalkerPlugin
@@ -136,6 +137,9 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                         // `(seen: Set<string> = new Set())`
                         if (param.initializer && paramType)
                             contextualizeObjectLiteral(param.initializer as never, paramType, context as never);
+                        // plain JavaScript: a parameter nothing gives a type to holds any value
+                        if (!paramType && isJavaScriptModule(context))
+                            paramType = anyType;
                         if (typeof param.name !== 'string')
                             return context.reportUnrecoverableError('Destructured parameters are not yet supported')
                         context.registerVariable({

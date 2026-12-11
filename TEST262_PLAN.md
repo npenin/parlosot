@@ -128,6 +128,17 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
 - [x] Script mode for a `.js` entry file (its top-level statements are the program); the runner does not use it yet.
 - First smoke run after `var`, `+`, `function(`, number keys, class expressions: 125 / 4 073 pass (3.1 %, baseline
   share 1.2 %), 0 regressions, 72 newly passing.
+- [x] Class members: `static {}` blocks, `;` elements, bare fields, string / number / constant computed names;
+  static fields that use their own class are inferred after its methods; `static get` on a known class.
+- [x] Object literals: constant computed keys and computed method names. `get`/`set` and `*` parse but report
+  "not supported yet" (accessors wait for the object-model work of the other session; generator methods for phase E).
+- [x] Function declarations inside functions and blocks (`function-hoisting.ts`, a parsed-module hook): each becomes a
+  `const` closure at the start of its statement list, callees first.
+- [x] In `.js` modules a parameter or variable the inference cannot type is `any` (`_javascript.ts`); `.tsn` still errors.
+- [x] The runner writes each test as its own `tN.js` module importing the stand-in harness (`harness.tsn`, exported);
+  `main.tsn` runs them. Tests still run inside a function, not at script top level.
+- Smoke after these: 142 / 4 073 (3.5 %), 0 regressions; the baseline (`passing.txt`) holds 1 261 ids.
+- Known, pre-existing: a function without a return annotation looks `void` to a module that imports it (todo test).
 
 Still to do:
 
@@ -138,7 +149,9 @@ Still to do:
   template literals, line terminators and the Unicode white space set.
 - Top-level statements are the program's entry point (no `main` needed); the runner then runs tests at script top
   level, one script per test, so `var` / function declarations / `this` are global.
-- Inference: in `.js` input, anything not inferable is `any` (decision 2); `.tsn` still reports the error.
+- `this` in plain functions (needs a receiver in the calling convention; with phase B's function objects).
+- Unknown globals: `Symbol`, `Function`, `ArrayBuffer`, `isNaN`, `eval` (phase F), `Temporal`/`Intl` (phase I); the
+  error constructors (`TypeError`, `RangeError`, …) are being reworked in `error.tsn` by the other session.
 - Goal: `assert.js`, `sta.js`, `compareArray.js`, `propertyHelper.js`, `isConstructor.js`, `fnGlobalObject.js`,
   `nativeErrors.js` compile unmodified, and the runner includes them as test262 ships them.
 

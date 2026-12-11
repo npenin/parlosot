@@ -31,6 +31,7 @@ import type { AssignmentExpression } from '../parser/expressions/assignment-expr
 import { ExpressionType } from '../parser/expressions/expression-type.js';
 import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { hoistVarDeclarations } from '../compiler/plugins/statements/var-hoisting.js';
+import { hoistNestedFunctions } from '../compiler/plugins/statements/function-hoisting.js';
 
 /**
  * Core statements extension - fundamental statement types.
@@ -65,3 +66,5 @@ export const CoreStatementsExtension: Extension<any> = {
 
 // `var` is function-scoped and hoisted: see var-hoisting.ts
 ModuleScheduler.registerParsedHook((modulePath, program) => hoistVarDeclarations(program));
+// (after the `var`s: a hoisted function captures them)
+ModuleScheduler.registerParsedHook((modulePath, program) => hoistNestedFunctions(program));

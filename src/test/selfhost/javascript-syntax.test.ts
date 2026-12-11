@@ -172,4 +172,62 @@ export function main(): i32
 `);
         assert.equal(out, '2 2 3 4\n');
     });
+
+    it('a function declared in a function is hoisted: it may be called before its declaration, call a later one, recurse and capture', () =>
+    {
+        const out = runProgram(`
+function outer(k: number): number
+{
+    var base = 100;
+    const early = twice(3);
+    function twice(n: number): number { return add(n, n) + k + base; }
+    function add(a: number, b: number): number { return a + b; }
+    function fact(n: number): number { return n > 1 ? n * fact(n - 1) : 1; }
+    return early + fact(4);
+}
+
+export function main(): i32
+{
+    console.log(outer(1));
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '131\n');
+    });
+
+    it('in a .js module, a value the inference cannot type is any', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    function above(val, idx, obj) { return val > 10; }
+    var total;
+    total = [12, 11, 9].filter(above).length;
+    console.log(String(total) + " " + String([12, 13].every(above)));
+}
+`});
+        assert.equal(out, '2 true\n');
+    });
+
+    it('a function without a return annotation gives its value to the module that imports it', { todo: 'the importer sees the hoisted `void` signature: nothing is printed' }, () =>
+    {
+        const out = runProgram(`
+import { above } from './lib.tsn';
+
+export function main(): i32
+{
+    console.log(above(12));
+    return 0 as i32;
+}
+`, { 'lib.tsn': `export function above(v: number) { return v > 10; }\n` });
+        assert.equal(out, 'true\n');
+    });
 });
