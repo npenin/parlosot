@@ -230,4 +230,26 @@ export function main(): i32
 `, { 'lib.tsn': `export function above(v: number) { return v > 10; }\n` });
         assert.equal(out, 'true\n');
     });
+
+    it('isNaN and isFinite take any value and convert it with ToNumber, as arithmetic on any does', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    var o = {};
+    var s = "3";
+    console.log(isNaN(NaN), isNaN(1), isNaN("x"), isNaN(" 12 "), isNaN(undefined), isNaN(null), isNaN(true), isNaN(o));
+    console.log(isFinite(1), isFinite(Infinity), isFinite("1e3"), isFinite(null), isFinite(NaN), s * 2);
+}
+`});
+        assert.equal(out, 'true false true false true false false true\ntrue false true true false 6\n');
+    });
 });

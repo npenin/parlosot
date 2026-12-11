@@ -272,11 +272,13 @@ export class Value
         return 6;
     }
 
-    /** like `toNumber`, for a `number` slot: an absent value is NaN there, which `??` and `=== undefined` read as absent */
+    /**
+     * A value as a double, for a `number` slot: ECMAScript ToNumber of a primitive (`undefined` NaN, which `??` and
+     * `=== undefined` read as absent there; `null` 0; a string parsed; an object NaN for now).
+     */
     static toDouble(value: Value): number
     {
-        const zero = 0;
-        return Value.tagOf(value) === 0 ? zero / zero : Value.toNumber(value);
+        return Value.toNumberValue(value);
     }
 
     /** the number inside a boxed number / boolean (0 for anything else) */
@@ -433,7 +435,7 @@ export class Value
         return "undefined";
     }
 
-    /** ToNumber of a primitive value: `undefined` is NaN, `null` 0, a boolean 0 or 1 (a string or an object: NaN for now) */
+    /** ToNumber of a primitive value: `undefined` is NaN, `null` 0, a boolean 0 or 1, a string its numeric literal (an object: NaN for now) */
     static toNumberValue(value: Value): number
     {
         const tag = Value.tagOf(value);
@@ -441,8 +443,24 @@ export class Value
             return Value.toNumber(value);
         if (tag === 9)
             return 0;
+        if (tag === 3)
+            return NumberRuntime.toNumber(Value.toString(value) as ECMAScriptString);
         const zero = 0;
         return zero / zero;
+    }
+
+    /** the global `isNaN(value)`: NaN once converted to a number */
+    static isNaNOf(value: Value): boolean
+    {
+        const number = Value.toNumberValue(value);
+        return number !== number;
+    }
+
+    /** the global `isFinite(value)`: neither NaN nor an infinity once converted to a number */
+    static isFiniteOf(value: Value): boolean
+    {
+        const number = Value.toNumberValue(value);
+        return number === number && number - number === 0;
     }
 
     /** is a value of this tag text for `+` (a string, or an object, which reads as its `toString`)? */

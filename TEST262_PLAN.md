@@ -139,6 +139,8 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
   `main.tsn` runs them. Tests still run inside a function, not at script top level.
 - Smoke after these: 142 / 4 073 (3.5 %), 0 regressions; the baseline (`passing.txt`) holds 1 261 ids.
 - Known, pre-existing: a function without a return annotation looks `void` to a module that imports it (todo test).
+- [x] `isNaN` / `isFinite` take any value (ToNumber at run time, `Value.isNaNOf` / `isFiniteOf`); a built-in global called
+  by name calls the runtime function its type names. Unboxing an `any` to a number is ToNumber (`"3" * 2` is 6).
 
 Still to do:
 
@@ -150,7 +152,8 @@ Still to do:
 - Top-level statements are the program's entry point (no `main` needed); the runner then runs tests at script top
   level, one script per test, so `var` / function declarations / `this` are global.
 - `this` in plain functions (needs a receiver in the calling convention; with phase B's function objects).
-- Unknown globals: `Symbol`, `Function`, `ArrayBuffer`, `isNaN`, `eval` (phase F), `Temporal`/`Intl` (phase I); the
+- Arithmetic on a string-typed operand (`"4" - 1`: no overload yet).
+- Unknown globals: `Symbol` (needs a value kind: design decision), `Function`, `ArrayBuffer`, `globalThis` (realm), `eval` (phase F), `Temporal`/`Intl` (phase I); the
   error constructors (`TypeError`, `RangeError`, …) are being reworked in `error.tsn` by the other session.
 - Goal: `assert.js`, `sta.js`, `compareArray.js`, `propertyHelper.js`, `isConstructor.js`, `fnGlobalObject.js`,
   `nativeErrors.js` compile unmodified, and the runner includes them as test262 ships them.

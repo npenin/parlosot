@@ -973,7 +973,9 @@ export const BuiltInTypes = {
     __toNumber: parseTextType,
     true: { kind: 'literal', parent: booleanType, value: true, tokenType: 'constant' },
     false: { kind: 'literal', parent: booleanType, value: false, tokenType: 'constant' },
-    isFinite: { kind: 'function', parameters: [{ name: 'input', optional: false, rest: false, type: numberType }], returnType: booleanType },
+    // (any value: converted to a number by ToNumber at run time)
+    isFinite: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isFiniteOf' } as FunctionType<PrimitiveKind>,
+    isNaN: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isNaNOf' } as FunctionType<PrimitiveKind>,
 } satisfies Record<string, Type<any>>;
 /** the element type of an array type: `Array<T>` as a reference, or a specialized array class (which remembers its type arguments) */
 export function arrayElementOf<Kind>(type: Type<Kind> | undefined): Type<Kind> | undefined
