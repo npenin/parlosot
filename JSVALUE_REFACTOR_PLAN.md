@@ -52,6 +52,8 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- `TypedArray` has `at`, `slice`, `set`, `map`, `forEach`, `indexOf`, `includes` and `reverse`, besides `fill` (`typed-array-methods.test.ts`).
+  `at` and `set` outside the array end the program like an index. `slice` bounds follow ECMAScript: negative ones count from the end.
 - `ptr[]` is a `TypedArray<ptr>` like the other native element types. The runtime's growing lists of raw pointers (`keys`, `names`, `open`,
   the `zeroedSlots` / `cached*` caches, in `js-object.tsn`, `inspect.tsn`, `proxy.tsn`) are written `ECMAScriptArray<ptr>`.
 - Indexing a variable declared `ECMAScriptArray<i32>` or `Array<i32>` reads an `i32`, with a constant or a variable index.
@@ -63,13 +65,18 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
+1. **(decision)** `subarray`, then `Uint8Array` as a named instance of `TypedArray<u8>`. A `subarray` is a view over the same elements, and so are
+   `Uint8Array`'s `view` / `over` (a string's bytes). `Pointer<T>` has no offset (and `u64` no arithmetic), so a view needs either a
+   `Pointer<T> + u32` operator (offset by elements) or a `start` field added to every index. A view must not `release()` its elements.
 2. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
    (TODO in `class.ts`).
 3. Small ones:
    - a negative index shows as its unsigned value in the out-of-range message;
    - a `number` index above 2^31 needs `as u32`;
-   - `Pointer<T>` still takes signed indexes.
+   - `Pointer<T>` still takes signed indexes;
+   - an optional `number` parameter (`end?: number`) of a template method is a `Value` in a program's module and a `double` in the runtime's.
+     Each module emits its own `linkonce_odr` copy of the method, so the linker keeps one and the other callers pass the wrong kind of value
+     (found writing `TypedArray.slice`, which now takes `end: number = 2 ** 32`).
 
 Strict slots (step 5), then the cleanup:
 

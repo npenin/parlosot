@@ -31,6 +31,88 @@ export native class TypedArray<T>
             this.data[i] = value;
         return this;
     }
+
+    /** the element at `index`, or for a negative one at `length + index`; outside the array, the program ends (as an index does) */
+    at(index: number): T
+    {
+        const from = index < 0 ? (this.length as number) + index : index;
+        if (from < 0 || from >= (this.length as number))
+        {
+            TypedArrayRange.outOfRange(from < 0 ? (0 as u32) - ((0 - from) as u32) : from as u32, this.length);
+            return this.data[0 as u32];
+        }
+        return this.data[from as u32];
+    }
+
+    /** a copy of the elements from `start` up to `end` (excluded); a negative bound counts from the end, a bound past the end stops at it */
+    // (`end` has a default, not `end?: number`: an optional number is a `Value` in a program's module and a `double` in the runtime's, and every
+    // module that uses `TypedArray<T>` emits its own copy of the method, so the two would disagree)
+    slice(start: number = 0, end: number = 4294967296): TypedArray<T>
+    {
+        const from = TypedArrayRange.relative(start, this.length);
+        const to = TypedArrayRange.relative(end, this.length);
+        const count = to > from ? to - from : 0 as u32;
+        const result = new TypedArray<T>(count);
+        for (let i = 0 as u32; i < count; i++)
+            result.data[i] = this.data[from + i];
+        return result;
+    }
+
+    /** copies the elements of `source` into this array, from `offset` on; past the end, the program ends */
+    set(source: TypedArray<T>, offset: u32 = 0 as u32): void
+    {
+        if (offset > this.length || source.length > this.length - offset)
+            TypedArrayRange.outOfRange(offset + source.length - (1 as u32), this.length);
+        for (let i = 0 as u32; i < source.length; i++)
+            this.data[offset + i] = source.data[i];
+    }
+
+    /** a new array of what `fn` makes of each element */
+    map(fn: (value: T, index: number) => T): TypedArray<T>
+    {
+        const result = new TypedArray<T>(this.length);
+        for (let i = 0 as u32; i < this.length; i++)
+            result.data[i] = fn(this.data[i], i as number);
+        return result;
+    }
+
+    forEach(fn: (value: T, index: number) => void): void
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            fn(this.data[i], i as number);
+    }
+
+    /** the position of the first element equal to `value`, or -1 */
+    indexOf(value: T): number
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            if (this.data[i] === value)
+                return i as number;
+        return -1;
+    }
+
+    includes(value: T): boolean
+    {
+        return this.indexOf(value) >= 0;
+    }
+
+    /** reverses the elements in place */
+    reverse(): TypedArray<T>
+    {
+        if (this.length < (2 as u32))
+            return this;
+        let low = 0 as u32;
+        let high = this.length - (1 as u32);
+        while (low < high)
+        {
+            const kept = this.data[low];
+            this.data[low] = this.data[high];
+            this.data[high] = kept;
+            low++;
+            high--;
+        }
+        return this;
+    }
 }
 
 // What an index outside `0 .. length - 1` does: it reads and writes nothing, says so and ends the program (as an uncaught
@@ -41,5 +123,18 @@ export native class TypedArrayRange
     {
         printf("TypedArray: index %u out of range (length %u)\n", index, length);
         exit(1 as u32);
+    }
+
+    /** a bound of `slice`: a negative one counts from the end, and it stays within `0 .. length` (NaN is 0, a fraction is cut) */
+    static relative(bound: number, length: u32): u32
+    {
+        if (bound !== bound)
+            return 0 as u32;
+        if (bound < 0)
+        {
+            const fromEnd = (length as number) - (((0 - bound) as u32) as number);
+            return fromEnd <= 0 ? 0 as u32 : fromEnd as u32;
+        }
+        return bound >= (length as number) ? length : bound as u32;
     }
 }

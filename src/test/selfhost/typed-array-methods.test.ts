@@ -1,0 +1,119 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert';
+import { runProgram } from './run-program.js';
+
+/** the message of the program `source`, which must end with an error */
+function ends(source: string): string
+{
+    try
+    {
+        runProgram(source);
+    }
+    catch (error)
+    {
+        return (error as Error).message;
+    }
+    assert.fail('the program should have ended');
+}
+
+describe('the methods of a TypedArray', () =>
+{
+    it('at reads from the start or, for a negative index, from the end', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: u32[] = [1, 2, 3, 4, 5];
+    if (a.at(0) === (1 as u32) && a.at(4) === (5 as u32)) puts('start');
+    if (a.at(-1) === (5 as u32) && a.at(-5) === (1 as u32)) puts('end');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'start\nend');
+    });
+
+    it('slice copies a range (negative bounds count from the end, bounds past the end stop at it)', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: u32[] = [1, 2, 3, 4, 5];
+    const middle = a.slice(1, -1);
+    if (middle.length === (3 as u32) && middle[0] === (2 as u32) && middle[2] === (4 as u32)) puts('middle');
+    middle[0] = 20 as u32;
+    if (a[1] === (2 as u32)) puts('copied');
+    const all = a.slice();
+    if (all.length === (5 as u32) && all[4] === (5 as u32)) puts('all');
+    const tail = a.slice(-2);
+    if (tail.length === (2 as u32) && tail[0] === (4 as u32)) puts('tail');
+    if (a.slice(10).length === (0 as u32) && a.slice(3, 1).length === (0 as u32) && a.slice(-10, 1).length === (1 as u32)) puts('clamped');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'middle\ncopied\nall\ntail\nclamped');
+    });
+
+    it('set copies another array in, at an offset', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: u8[] = [7, 8, 9];
+    const b = new TypedArray<u8>(5 as u32);
+    b.set(a, 2 as u32);
+    if (b[0] === (0 as u8) && b[2] === (7 as u8) && b[4] === (9 as u8)) puts('offset');
+    b.set(a);
+    if (b[0] === (7 as u8) && b[3] === (8 as u8)) puts('start');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'offset\nstart');
+    });
+
+    it('map, forEach, indexOf, includes and reverse', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: i32[] = [3, -1, 4];
+    const doubled = a.map((value, index) => value * (2 as i32));
+    if (doubled.length === (3 as u32) && doubled[1] === (-2 as i32) && doubled[2] === (8 as i32) && a[2] === (4 as i32)) puts('map');
+    let sum = 0 as i32;
+    let last = 0;
+    a.forEach((value, index) => { sum = sum + value; last = index; });
+    if (sum === (6 as i32) && last === 2) puts('forEach');
+    if (a.indexOf(4 as i32) === 2 && a.indexOf(9 as i32) === -1) puts('indexOf');
+    if (a.includes(-1 as i32) && !a.includes(0 as i32)) puts('includes');
+    const same = a.reverse();
+    if (a[0] === (4 as i32) && a[2] === (3 as i32) && same[1] === (-1 as i32)) puts('reverse');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'map\nforEach\nindexOf\nincludes\nreverse');
+    });
+
+    for (const [what, access] of [
+        ['at past the end', 'a.at(3)'],
+        ['at before the start', 'a.at(-4)'],
+        ['set past the end', 'a.set(new TypedArray<u32>(2 as u32), 2 as u32)'],
+    ] as const)
+        it(`${what} ends the program with a message`, () =>
+        {
+            const output = ends(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: u32[] = [1, 2, 3];
+    ${access};
+    puts('after');
+    return 0 as i32;
+}
+`);
+            assert.match(output, /TypedArray: index \d+ out of range \(length 3\)/);
+            assert.doesNotMatch(output, /after/);
+        });
+});
