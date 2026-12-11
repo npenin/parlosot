@@ -96,10 +96,34 @@ export function main(): i32
         assert.strictEqual(out.trim(), 'map\nforEach\nindexOf\nincludes\nreverse');
     });
 
+    it('subarray is a view over the same elements (bounds as slice); a view is checked against its own length', () =>
+    {
+        const out = runProgram(`
+import { puts } from 'std:libc';
+export function main(): i32
+{
+    const a: u32[] = [1, 2, 3, 4, 5];
+    const middle = a.subarray(1, -1);
+    if (middle.length === (3 as u32) && middle[0] === (2 as u32) && middle[2] === (4 as u32)) puts('view');
+    middle[0] = 20 as u32;
+    a[3] = 40 as u32;
+    if (a[1] === (20 as u32) && middle[2] === (40 as u32)) puts('shared');
+    const tail = a.subarray(-2);
+    if (tail.length === (2 as u32) && tail[1] === (5 as u32)) puts('tail');
+    const inner = middle.subarray(1);
+    if (inner.length === (2 as u32) && inner[0] === (3 as u32)) puts('view of a view');
+    if (a.subarray(4, 2).length === (0 as u32)) puts('empty');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'view\nshared\ntail\nview of a view\nempty');
+    });
+
     for (const [what, access] of [
         ['at past the end', 'a.at(3)'],
         ['at before the start', 'a.at(-4)'],
         ['set past the end', 'a.set(new TypedArray<u32>(2 as u32), 2 as u32)'],
+        ['an index past the end of a view', 'new TypedArray<u32>(5 as u32).subarray(1, 4)[3]'],
     ] as const)
         it(`${what} ends the program with a message`, () =>
         {

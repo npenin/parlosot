@@ -52,6 +52,11 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- `Pointer<T> + n` (`n` a `u8`, `u16` or `u32`) is the pointer `n` elements further (decided 2026-12-11, user): an operator declaration
+  (`pointerOffsetOperators`, `ptr.ts`) whose `emit` hook makes the `getelementptr`. Binary operators can now carry an `emit` hook as unary ones do
+  (`binary-emit.ts`) and a `resultIsLeft` flag (the result has the left operand's own type, `binary.ts`). Overload matching binds `Pointer<T>`
+  against a reference that names its class only through its base (`_type-match.ts`).
+- `subarray` is a view over the same elements (`isView`: `release()` leaves them to their owner); its indexes are checked against its own length.
 - `TypedArray` has `at`, `slice`, `set`, `map`, `forEach`, `indexOf`, `includes` and `reverse`, besides `fill` (`typed-array-methods.test.ts`).
   `at` and `set` outside the array end the program like an index. `slice` bounds follow ECMAScript: negative ones count from the end.
 - `ptr[]` is a `TypedArray<ptr>` like the other native element types. The runtime's growing lists of raw pointers (`keys`, `names`, `open`,
@@ -65,9 +70,9 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. **(decision)** `subarray`, then `Uint8Array` as a named instance of `TypedArray<u8>`. A `subarray` is a view over the same elements, and so are
-   `Uint8Array`'s `view` / `over` (a string's bytes). `Pointer<T>` has no offset (and `u64` no arithmetic), so a view needs either a
-   `Pointer<T> + u32` operator (offset by elements) or a `start` field added to every index. A view must not `release()` its elements.
+1. `Uint8Array` as a named instance of `TypedArray<u8>`. Its `view` / `over` (a string's bytes) are views like `subarray`; the string runtime
+   (`string.ts`) and the emitters that special-case `class.Uint8Array` (`member-emit.ts`, `binary-emit.ts`, `call-emit.ts`, `ternary-emit.ts`,
+   `string-usage.ts`) have to follow.
 2. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
    (TODO in `class.ts`).
 3. Small ones:

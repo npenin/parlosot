@@ -10,6 +10,8 @@ export native class TypedArray<T>
 {
     length: u32;
     private data: Pointer<T>;
+    // a view (`subarray`) over another array's elements: they belong to that array (zero, false, for an array that has its own)
+    private isView: boolean;
 
     constructor(length: u32 = 0 as u32)
     {
@@ -21,7 +23,8 @@ export native class TypedArray<T>
     /** frees the elements and the array itself (for native code that manages its memory: nothing may use the array afterwards) */
     release(): void
     {
-        free(this.data as ptr);
+        if (!this.isView)
+            free(this.data as ptr);
         free(this as ptr);
     }
 
@@ -56,6 +59,19 @@ export native class TypedArray<T>
         for (let i = 0 as u32; i < count; i++)
             result.data[i] = this.data[from + i];
         return result;
+    }
+
+    /** the elements from `start` up to `end` (excluded), bounds as `slice`, not copied: a view over the same elements, whose indexes are checked against its own length */
+    subarray(start: number = 0, end: number = 4294967296): TypedArray<T>
+    {
+        const from = TypedArrayRange.relative(start, this.length);
+        const to = TypedArrayRange.relative(end, this.length);
+        const view = new TypedArray<T>(0 as u32);
+        free(view.data as ptr);
+        view.length = to > from ? to - from : 0 as u32;
+        view.data = this.data + from;
+        view.isView = true;
+        return view;
     }
 
     /** copies the elements of `source` into this array, from `offset` on; past the end, the program ends */

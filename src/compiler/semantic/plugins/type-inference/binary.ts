@@ -198,7 +198,9 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 else
                 {
                     // `x && f(x)` / `x || y` with an operand that is not a boolean: the value of one of the operands (what `x && f(x)` holds when `x` is falsy is its absence)
-                    const valueType = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right)) : undefined;
+                    // (an operator declared `resultIsLeft`, `pointer + count`: its result is of the type of its left operand)
+                    const valueType = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right))
+                        : (inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined;
                     context.setType(expression, wrapNarrow(valueType ?? inferredType.returnType, allFacts) ?? valueType ?? inferredType.returnType);
                 }
 

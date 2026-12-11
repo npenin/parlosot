@@ -122,7 +122,7 @@ import { u32Operators as u32Operators } from "../compiler/plugins/ecmascript-bas
 import { i1Operators as i1Operators } from "../compiler/plugins/ecmascript-base/i1.js";
 import { u8Operators as u8Operators } from "../compiler/plugins/ecmascript-base/u8.operators.js";
 import { i32Operators as i32Operators } from "../compiler/plugins/ecmascript-base/i32.js";
-import { ptrOperators as ptrOperators, identityOperators } from "../compiler/plugins/ecmascript-base/ptr.js";
+import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators } from "../compiler/plugins/ecmascript-base/ptr.js";
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
@@ -278,7 +278,7 @@ function createEmitPlugins(preset: ExtensionPreset)
         withPresets(operatorPluginOf(u32Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(u8Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(i32Operators), PRESET_MINIMAL),
-        withPresets(operatorPluginOf(concatOperators(ptrOperators, identityOperators)), PRESET_MINIMAL),
+        withPresets(operatorPluginOf(concatOperators(concatOperators(ptrOperators, identityOperators), pointerOffsetOperators)), PRESET_MINIMAL),
         // withPresets(new AdditionOperatorPlugin(), PRESET_BASIC),
         // withPresets(new SubtractionOperatorPlugin(), PRESET_BASIC),
         // withPresets(new MultiplicationOperatorPlugin(), PRESET_BASIC),

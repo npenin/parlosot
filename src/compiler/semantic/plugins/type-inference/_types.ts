@@ -90,6 +90,8 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     operator: string,
     tokenType: TokenTypes,
     replace?(context: TypeInferenceContext<Type<TNativeKind>>, ...args: ExpressionLite[]): ExpressionLite,
+    /** the result is of the type of the left operand, as it was written (`pointer + count` is the pointer's own `Pointer<T>`) */
+    resultIsLeft?: boolean,
     // combine?<T extends TCombine>(...args: T[]): T,
     precedence: number,
     parsingModes: string[],

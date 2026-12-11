@@ -50,6 +50,28 @@ export function main(): i32
         assert.strictEqual(out.trim(), 'bytes\ni32\nf64\nstride');
     });
 
+    it('a Pointer<T> plus an unsigned count is the pointer that many elements further', () =>
+    {
+        const out = runProgram(`
+import { puts, calloc } from 'std:libc';
+export function main(): i32
+{
+    const words = calloc(4 as u32, 4 as u32) as Pointer<i32>;
+    words[2] = 30 as i32;
+    const later = words + (2 as u32);
+    if (later[0] === (30 as i32)) puts('i32');
+    later[1] = -4 as i32;
+    if (words[3] === (-4 as i32)) puts('shared');
+    const bytes = calloc(4 as u32, 1 as u32) as Pointer<u8>;
+    bytes[3] = 9 as u8;
+    const n = 3 as u8;
+    if ((bytes + n)[0] === (9 as u8)) puts('u8 count');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'i32\nshared\nu8 count');
+    });
+
     it('TypedArray<T> holds a fixed number of raw elements', () =>
     {
         const out = runProgram(`

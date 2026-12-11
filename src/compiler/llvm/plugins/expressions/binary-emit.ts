@@ -10,7 +10,8 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 import { emitNumberBitOp, emitPower, isBitOperator } from '../../int32.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import type { Operator, Type } from '../../../semantic/plugins/type-inference/_types.js';
+import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { convertResult } from '../erasure.js';
@@ -120,6 +121,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             return rightResult;
         if (!isValue(rightResult.output))
             return context.reportRecoverableError(`Right operand of '${expression.operator}' did not produce a value`, expression.loc);
+
+        // an operator declared with its own `emit` (`Pointer<T> + u32`): the overload the operand types select emits itself
+        const declared = (expression as { overloads?: Operator<LLVMIRType, ExpressionLite>[] }).overloads;
+        if (declared?.some(candidate => typeof candidate.emit === 'function'))
+        {
+            const semanticContext = context.executedPhases.inferType as TypeInferenceContext<LLVMIRType> | undefined;
+            const chosen = semanticContext?.findOverloadOf?.(expression, declared, [expression.left, expression.right]) as Operator<LLVMIRType, ExpressionLite> | undefined;
+            if (chosen?.emit)
+            {
+                const emitHook = chosen.emit as unknown as (context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMIRValue, expression: unknown) => LLVMIRValue;
+                return context.pass(emitHook(context, leftResult.output, rightResult.output, expression));
+            }
+        }
 
         // an `any` / `unknown` operand: both sides are boxed and compared by tag and content (`Value.strictEquals`)
         const isEquality = ['==', '===', '!=', '!=='].includes(expression.operator);

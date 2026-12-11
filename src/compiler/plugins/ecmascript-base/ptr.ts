@@ -1,6 +1,9 @@
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { ExpressionLite } from "../../../parser/expressions/expression.js";
-import { ptr, type FunctionType, type Operator } from "../../semantic/plugins/type-inference/_types.js";
+import { ptr, u8, u16, u32, type FunctionType, type Operator, type Type } from "../../semantic/plugins/type-inference/_types.js";
+import type { LLVMIRValue } from "../../../llvm-adapter/llvm-ir-ast.js";
+import type { LLVMCodeGenContext } from "../../llvm/codeGenContext.js";
+import { cast } from "../../llvm/plugins/slots.js";
 import { discriminantNarrow } from "../../semantic/plugins/type-inference/_narrowing.js";
 import { i1 } from "./i1.js";
 
@@ -52,4 +55,43 @@ export const identityOperators = ['===', '==', '!==', '!='].map((operator): Oper
     precedence: 45,
     associativity: 'left',
     parsingModes: ['expressions'],
+} as unknown as Operator<LLVMIRType, ExpressionLite>));
+
+/** `Pointer<T>`, for the operators below */
+const pointerOfT = { kind: 'typeRef', name: 'Pointer', typeArgs: [{ kind: 'typeRef', name: 'T' }] } as unknown as Type<LLVMIRType>;
+
+/**
+ * `p + n` on a `Pointer<T>` and an unsigned count (`u8`, `u16`, `u32`): the pointer `n` elements of `T` further (a `getelementptr`).
+ * What a view over part of a `TypedArray` is built from; the count is unsigned, so it never goes back before `p`.
+ */
+export const pointerOffsetOperators = [u8, u16, u32].map((count): Operator<LLVMIRType, ExpressionLite> => ({
+    kind: 'function',
+    operator: '+',
+    parameters: [
+        { name: 'pointer', rest: false, optional: false, type: pointerOfT },
+        { name: 'count', rest: false, optional: false, type: count },
+    ],
+    typeParams: [{ kind: 'typeParam', name: 'T' }],
+    returnType: pointerOfT,
+    resultIsLeft: true,
+    tokenType: 'operator',
+    type: 'infix',
+    follow: /(?!\+)/,
+    associative: false,
+    commutative: false,
+    distributive: false,
+    transitive: false,
+    precedence: 60,
+    associativity: 'left',
+    parsingModes: ['expressions'],
+    emit(context: LLVMCodeGenContext, pointer: LLVMIRValue, count: LLVMIRValue): LLVMIRValue
+    {
+        if (pointer.type.kind !== 'ptr')
+            return pointer;
+        // (a `getelementptr` reads its index as signed: the unsigned count is widened with zeros)
+        const widened = cast(context, 'zext', count, { kind: 'i64' });
+        const result = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'gep', result, type: pointer.type.to, ptr: pointer, indices: [widened] });
+        return { kind: 'ssa', name: result, type: pointer.type };
+    },
 } as unknown as Operator<LLVMIRType, ExpressionLite>));
