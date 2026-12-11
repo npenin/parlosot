@@ -141,6 +141,11 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
 - Known, pre-existing: a function without a return annotation looks `void` to a module that imports it (todo test).
 - [x] `isNaN` / `isFinite` take any value (ToNumber at run time, `Value.isNaNOf` / `isFiniteOf`); a built-in global called
   by name calls the runtime function its type names. Unboxing an `any` to a number is ToNumber (`"3" * 2` is 6).
+- [x] `Symbol` (decision of 2026-12-11): a native class in `value.tsn`, boxed with tag 12; `typeof` "symbol"; each symbol
+  names properties by a unique key text, a well-known one by the dialect's name (`Symbol.iterator` is `__iterator`, so
+  `[Symbol.iterator]` members keep working); `Symbol.for` / `keyFor`, `description`. Writes through an `any` with a
+  runtime key (`o[k] = v`) go to `AnyMembers.write` (plain objects and function properties; arrays not yet).
+  Still missing: symbol keys hidden from `Object.keys` / `for-in`, `getOwnPropertySymbols`, TypeError on `sym + ""`.
 
 Still to do:
 
@@ -153,7 +158,7 @@ Still to do:
   level, one script per test, so `var` / function declarations / `this` are global.
 - `this` in plain functions (needs a receiver in the calling convention; with phase B's function objects).
 - Arithmetic on a string-typed operand (`"4" - 1`: no overload yet).
-- Unknown globals: `Symbol` (needs a value kind: design decision), `Function`, `ArrayBuffer`, `globalThis` (realm), `eval` (phase F), `Temporal`/`Intl` (phase I); the
+- Unknown globals: `Function`, `ArrayBuffer`, `globalThis` (realm), `eval` (phase F), `Temporal`/`Intl` (phase I); the
   error constructors (`TypeError`, `RangeError`, …) are being reworked in `error.tsn` by the other session.
 - Goal: `assert.js`, `sta.js`, `compareArray.js`, `propertyHelper.js`, `isConstructor.js`, `fnGlobalObject.js`,
   `nativeErrors.js` compile unmodified, and the runner includes them as test262 ships them.

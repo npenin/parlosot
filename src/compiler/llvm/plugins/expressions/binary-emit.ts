@@ -1,6 +1,6 @@
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { toSlot } from '../slots.js';
-import { boxingEnabled, boxValue, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -306,6 +306,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         return type?.kind === 'ptr' && type.to.kind === 'struct' && type.to.name === 'class.JSObject';
     }
 
+    /** `o[key] = ...` where `o` is an `any` / `unknown` box and `key` is not a number: the property is set at run time */
+    private anyKeyTarget(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
+    {
+        const member = left.member as { type?: string; value?: unknown };
+        if (member.type === ExpressionType.ConstantExpression)
+            return false;
+        const memberType = context.getType(left.member);
+        if (!memberType || memberType.kind === 'i32' || memberType.kind === 'double' || memberType.kind === 'i64' || memberType.kind === 'i8' || memberType.kind === 'i1')
+            return false;
+        const type = context.getType(left.source);
+        return !!type && isValuePointer(type);
+    }
+
     /** `Class.field = ...` where `Class` is a plain class: the static property lives on its constructor object */
     private plainStaticClass(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): ClassType<any> | undefined
     {
@@ -540,6 +553,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             const semantic = this.semanticTypeOf(expression.right, context);
             const stored = holdsBoxes ? convertArgument(context, concreteForSlot(context, rightResult.output, semantic), valuePointer) : rightResult.output;
             writePropertyByKey(context, objectResult.output, emitDynamicKey(context, keyResult.output), stored, holdsBoxes ? undefined : semantic);
+            return context.pass(previousValue ?? rightResult.output);
+        }
+        else if (expression.left instanceof MemberExpression && this.anyKeyTarget(expression.left, context))
+        {
+            // `value[key] = v` where both are known only at run time (`var o = {}; o[k] = v` in JavaScript)
+            const objectResult = walker.emit(expression.left.source, context, walker);
+            const keyResult = walker.emit(expression.left.member as ASTNode as LocatedASTNode, context, walker);
+            if (!objectResult.success || !isValue(objectResult.output))
+                return objectResult.success ? context.reportRecoverableError('Assignment target source did not produce a value', expression.left.loc) : objectResult;
+            if (!keyResult.success || !isValue(keyResult.output))
+                return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.left.loc) : keyResult;
+            const stored = convertArgument(context, concreteForSlot(context, rightResult.output, this.semanticTypeOf(expression.right, context)), valuePointer);
+            callBoxRuntime(context, 'AnyMembers.write', [objectResult.output, emitDynamicKey(context, keyResult.output), stored], { kind: 'void' });
             return context.pass(previousValue ?? rightResult.output);
         }
         else if (expression.left instanceof MemberExpression && this.staticTarget(expression.left, context))

@@ -29,9 +29,10 @@ export const AwaitToken = new Token('await');
  */
 export function readMemberName<TType>(parser: Parser<TType>, source: StringCursor, context?: ParseContext): string | undefined
 {
-    // `[Symbol.iterator]` is the dialect's iteration protocol method
-    if (source.exec(/\[\s*Symbol\.iterator\s*\]/))
-        return '__iterator';
+    // `[Symbol.iterator]` is the dialect's iteration protocol method; every well-known symbol names its key that way (`__name`)
+    const wellKnown = source.exec(/\[\s*Symbol\.([A-Za-z]+)\s*\]/);
+    if (wellKnown)
+        return `__${wellKnown[1]}`;
     const hash = source.read('#');
     const name = parser.readIdentifier(source);
     if (name || hash)
@@ -107,6 +108,10 @@ function constantValueOf(expression: unknown): string | number | boolean | null 
     const node = expression as { type?: string; value?: unknown; operator?: string; left?: unknown; right?: unknown } | undefined;
     if (node?.type === 'const')
         return typeof node.value === 'string' || typeof node.value === 'number' || typeof node.value === 'boolean' || node.value === null ? node.value : undefined;
+    // `Symbol.iterator`: a well-known symbol is the key `__iterator`
+    const member = expression as { type?: string; source?: { type?: string; name?: unknown }; member?: { type?: string; value?: unknown } } | undefined;
+    if (member?.type === 'member' && member.source?.type === 'param' && member.source.name === 'Symbol' && member.member?.type === 'const' && typeof member.member.value === 'string')
+        return `__${member.member.value}`;
     if (node?.type === 'binary' && node.operator === '+')
     {
         const left = constantValueOf(node.left);

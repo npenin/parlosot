@@ -21,7 +21,7 @@ import { ECMAScriptArray } from './ecmascript-array.js';
 // header (`llvm/object-header.ts`): 4 plain object, 5 function, 8 array, 6 `JSNative`.
 // A native object (`Map`, a `'use native'` class) has no header: it is wrapped in a `JSNative` where it becomes a value.
 // `tagOf` reports 0 undefined, 1 boolean, 2 number, 3 string, 4 object, 5 function, 6 other, 8 array, 9 `null`,
-// 10 Map, 11 Set, 13 RegExp (classes given a tag with `registerBoxTag`).
+// 10 Map, 11 Set, 12 Symbol, 13 RegExp (classes given a tag with `registerBoxTag`).
 // Typed storage (a `string | null` variable) holds a bare null pointer for both, which boxes as `undefined`.
 // Only 32 bit halves change, so everything is `u32` arithmetic (little-endian) on a scratch cell seen three ways.
 
@@ -77,6 +77,110 @@ function wordsOf(bits: ptr): ValueWordView
 function bitsOf(words: ValueWordView): ptr
 {
     return (words as ValuePointerView).value;
+}
+
+/**
+ * ECMAScript `Symbol` (boxed with tag 12). A symbol names a property by its `key`: a text no string written in a program
+ * gives (`\u0001` and a serial number), or, for a well-known symbol, the name the dialect already uses for that
+ * protocol (`Symbol.iterator` is `__iterator`).
+ */
+export class Symbol
+{
+    description: string | undefined;
+    key: string;
+
+    constructor(description: string | undefined, key: string)
+    {
+        this.description = description;
+        this.key = key;
+    }
+
+    static serial: number = 0;
+
+    /** `Symbol(description)`: a new symbol, its description the text of the argument (none when it is `undefined`) */
+    static create(description: any): Symbol
+    {
+        Symbol.serial = Symbol.serial + 1;
+        const text = description === undefined ? undefined : Value.toString(description as Value);
+        return new Symbol(text, "\u0001Symbol(" + NumberRuntime.toString(Symbol.serial) + ")");
+    }
+
+    /** `Symbol.for(key)`: the symbol of the global registry for that text, made on first use */
+    static for(key: any): Symbol
+    {
+        const text = Value.toString(key as Value);
+        const keys = symbolRegistryKeys();
+        for (let i = 0; i < keys.length; i++)
+            if (keys[i] === text)
+                return symbolRegistry[i]!;
+        const made = Symbol.create(text);
+        keys.push(text);
+        symbolRegistry.push(made);
+        return made;
+    }
+
+    /** `Symbol.keyFor(symbol)`: its registry text, `undefined` for a symbol not made by `Symbol.for` */
+    static keyFor(symbol: Symbol): string | undefined
+    {
+        const keys = symbolRegistryKeys();
+        for (let i = 0; i < symbolRegistry.length; i++)
+            if (symbolRegistry[i] === symbol)
+                return keys[i];
+        return undefined;
+    }
+
+    /** the property key a typed symbol names */
+    static keyText(symbol: Symbol): string
+    {
+        return symbol.key;
+    }
+
+    toString(): string
+    {
+        return "Symbol(" + (this.description ?? "") + ")";
+    }
+
+    // the well-known symbols, made once
+    static get asyncIterator(): Symbol { return wellKnownSymbol(0, "asyncIterator"); }
+    static get hasInstance(): Symbol { return wellKnownSymbol(1, "hasInstance"); }
+    static get isConcatSpreadable(): Symbol { return wellKnownSymbol(2, "isConcatSpreadable"); }
+    static get iterator(): Symbol { return wellKnownSymbol(3, "iterator"); }
+    static get match(): Symbol { return wellKnownSymbol(4, "match"); }
+    static get matchAll(): Symbol { return wellKnownSymbol(5, "matchAll"); }
+    static get replace(): Symbol { return wellKnownSymbol(6, "replace"); }
+    static get search(): Symbol { return wellKnownSymbol(7, "search"); }
+    static get species(): Symbol { return wellKnownSymbol(8, "species"); }
+    static get split(): Symbol { return wellKnownSymbol(9, "split"); }
+    static get toPrimitive(): Symbol { return wellKnownSymbol(10, "toPrimitive"); }
+    static get toStringTag(): Symbol { return wellKnownSymbol(11, "toStringTag"); }
+    static get unscopables(): Symbol { return wellKnownSymbol(12, "unscopables"); }
+}
+
+// the `Symbol.for` registry and the well-known symbols, made on first use (a native class's statics are constants)
+let symbolRegistryKeyList: string[];
+let symbolRegistry: Symbol[];
+let wellKnownSymbols: Symbol[];
+
+function symbolRegistryKeys(): string[]
+{
+    if (!symbolRegistryKeyList)
+    {
+        symbolRegistryKeyList = [];
+        symbolRegistry = [];
+    }
+    return symbolRegistryKeyList;
+}
+
+/** `Symbol.<name>`: its key is the dialect's name for that protocol (`__iterator`) */
+function wellKnownSymbol(index: number, name: string): Symbol
+{
+    if (!wellKnownSymbols)
+        wellKnownSymbols = [];
+    while (wellKnownSymbols.length <= index)
+        wellKnownSymbols.push(undefined as any as Symbol);
+    if (!wellKnownSymbols[index])
+        wellKnownSymbols[index] = new Symbol("Symbol." + name, "__" + name);
+    return wellKnownSymbols[index]!;
 }
 
 export class Value
@@ -426,6 +530,8 @@ export class Value
             return "function";
         if (tag === 4 || tag === 6 || tag === 8 || tag === 13)
             return "[object Object]";
+        if (tag === 12)
+            return Value.symbolOf(value).toString();
         if (tag === 10)
             return "[object Map]";
         if (tag === 11)
@@ -482,6 +588,20 @@ export class Value
         return Value.fromNumber(Value.toNumberValue(left) + Value.toNumberValue(right));
     }
 
+    /** the symbol a value tagged 12 holds */
+    static symbolOf(value: Value): Symbol
+    {
+        return (value as ptr as JSNative).target as Symbol;
+    }
+
+    /** a value as a property key (ToPropertyKey): a symbol is its own unique key, anything else its text */
+    static propertyKeyText(value: Value): string
+    {
+        if (Value.tagOf(value) === 12)
+            return Value.symbolOf(value).key;
+        return Value.toString(value);
+    }
+
     static typeOf(value: Value): string
     {
         const tag = Value.tagOf(value);
@@ -495,6 +615,8 @@ export class Value
             return "string";
         if (tag === 5)
             return "function";
+        if (tag === 12)
+            return "symbol";
         // `typeof null` is "object" too
         return "object";
     }

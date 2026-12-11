@@ -4,6 +4,7 @@ import { i1Type, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.j
 import { boxingEnabled, callValueFunction, isValuePointer } from '../value-emit.js';
 import { closureStruct } from '../statements/closure-types.js';
 import { emitECMAScriptStringLiteral } from './string-emit.js';
+import { typeofNameOf } from '../../../runtime-classes.js';
 
 /**
  * `typeof x`: values are statically typed (no run-time tags), so the answer comes from the LLVM type of the
@@ -24,7 +25,7 @@ export function emitTypeofName(context: LLVMCodeGenContext, value: LLVMIRValue, 
     else if (type.kind === 'double' || type.kind === 'float' || /^(?:i|u)(8|16|32|64)$/.test(type.kind))
         name = 'number';
     else if (type.kind === 'ptr' && type.to.kind === 'struct')
-        name = type.to.name === 'class.ECMAScriptString' ? 'string' : type.to.name === closureStruct.name ? 'function' : 'object';
+        name = type.to.name === 'class.ECMAScriptString' ? 'string' : type.to.name === closureStruct.name ? 'function' : typeofNameOf(String(type.to.name)) ?? 'object';
     else if (type.kind === 'void')
         name = 'undefined';
     const text = emitECMAScriptStringLiteral(new ConstantExpression(name), context);

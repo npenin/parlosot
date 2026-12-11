@@ -252,4 +252,34 @@ export function run() {
 `});
         assert.equal(out, 'true false true false true false false true\ntrue false true true false 6\n');
     });
+
+    it('symbols: unique values, descriptions, typeof, property keys, the registry and well-known symbols', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    const typed = Symbol("typed");
+    console.log(typeof typed, typed.toString(), typed.description);
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    var a = Symbol("a");
+    var b = Symbol("a");
+    console.log(typeof a, a === b, String(a), String(Symbol()), a.description);
+    var o = {};
+    o[a] = 1;
+    o[b] = 2;
+    o["x"] = 3;
+    console.log(o[a], o[b], o["x"]);
+    var it = { [Symbol.iterator]() { return 5; } };
+    console.log(typeof it[Symbol.iterator], Symbol.for("k") === Symbol.for("k"), Symbol.keyFor(Symbol.for("k")), String(Symbol.iterator));
+}
+`});
+        assert.equal(out, 'symbol false Symbol(a) Symbol() a\n1 2 3\nfunction true k Symbol(Symbol.iterator)\nsymbol Symbol(typed) typed\n');
+    });
 });

@@ -1,7 +1,8 @@
+import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { utf8Bytes } from '../../../../shared/utf8.js';
 import { llvmTypesEqual } from '../type-inference/_type-match.js';
-import { boxingEnabled, boxValue, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callValueFunction, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
 import { slotType, cast } from '../slots.js';
 import { i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -236,6 +237,20 @@ export function emitDynamicKey(context: LLVMCodeGenContext, key: LLVMIRValue): L
 {
     if (isBytePointer(key.type))
         return key;
+    const text: LLVMIRType = { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } };
+    // ToPropertyKey: a symbol is its own key (`Value.propertyKeyText` / `Symbol.keyText`), anything else its text
+    if (isValuePointer(key.type))
+        key = callValueFunction(context, 'propertyKeyText', [key], text);
+    else if (key.type.kind === 'ptr' && key.type.to.kind === 'struct' && propertyKeyFunctionOf(String(key.type.to.name)))
+    {
+        const keyText = ensureFunctionDeclared(context, propertyKeyFunctionOf(String(key.type.to.name))!);
+        if (keyText)
+        {
+            const result = context.nextSSA();
+            context.currentBlock!.instructions.push({ kind: 'call', result, func: { kind: 'var', name: keyText.name, type: { kind: 'function', returnType: keyText.returnType, parameters: keyText.parameters } }, args: [key], type: keyText.returnType });
+            key = { kind: 'ssa', name: result, type: keyText.returnType };
+        }
+    }
     const converted = emitECMAScriptStringToCString(key, context, key.kind === 'var');
     if ('error' in converted)
         throw new Error(converted.error);

@@ -129,12 +129,13 @@ import { ptrOperators as ptrOperators, identityOperators } from "../compiler/plu
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerHiddenConstructorArguments, registerBoxTag, registerImplicitImport, registerRuntimeModule, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 
 // The language runtime is written in the language itself (`src/`, next to `dist/`): which module defines which class.
 const runtimeSource = (file: string): string => runtimeFile(file);
 registerRuntimeModule('JSObject', runtimeSource('js-object.tsn'));
 registerRuntimeModule('Value', runtimeSource('value.tsn'));
+registerRuntimeModule('Symbol', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
@@ -216,7 +217,10 @@ registerSingleArgumentAlias(`${arrayStructName().replace(/^class\./, '')}.push`,
 registerPairArgumentAlias('ECMAScriptString.concat', 'ECMAScriptString.concat2');
 registerBoxTag('Map', 10);
 registerBoxTag('Set', 11);
+registerBoxTag('Symbol', 12);
 registerBoxTag('RegExp', 13);
+registerTypeofName('Symbol', 'symbol');
+registerPropertyKeyFunction('Symbol', 'Symbol.keyText');
 registerImplicitImport({ name: 'OwnedMap', from: runtimeSource('owned-map.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Math', from: runtimeSource('number.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Lend', from: runtimeSource('lend.tsn'), when: 'used' });
@@ -232,6 +236,7 @@ registerImplicitImport({ name: 'WeakRef', from: runtimeSource('weak-ref.tsn'), w
 registerImplicitImport({ name: 'setTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'clearTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'JSON', from: runtimeSource('json.tsn'), when: 'used' });
+registerImplicitImport({ name: 'Symbol', from: runtimeSource('value.tsn'), when: 'used' });
 // weak collections hold their keys strongly (nothing is ever freed anyway): the same runtime classes
 registerImplicitImport({ name: 'TypedArray', from: runtimeSource('typed-array.tsn'), when: 'always' });
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
