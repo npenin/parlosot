@@ -4,6 +4,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { JSObject } from './js-object.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
 import { strlen, calloc } from 'std:libc';
 
 /** the C string of a property name (the property table of `JSObject` is keyed by C strings) */
@@ -104,7 +105,7 @@ export class Proxy<T extends Record<PropertyKey, unknown>>
     __cKeys(): ptr
     {
         const names = this.__ownKeys();
-        const out: ptr[] = [];
+        const out: ECMAScriptArray<ptr> = [];
         for (let i = 0; i < names.length; i++)
             out.push(cKey(names[i] as ECMAScriptString));
         return out as ptr;

@@ -125,7 +125,7 @@ class SetSlots
 export class Inspector
 {
     /** the objects being printed, outermost first */
-    private open: ptr[] = [];
+    private open: ECMAScriptArray<ptr> = [];
 
     static inspect(value: any): string
     {
@@ -328,7 +328,7 @@ export class Inspector
 
 export class JsonWriter
 {
-    private open: ptr[] = [];
+    private open: ECMAScriptArray<ptr> = [];
     private step: string;
 
     constructor(step: string)

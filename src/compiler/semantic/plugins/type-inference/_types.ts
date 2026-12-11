@@ -1000,8 +1000,8 @@ export function isNativeElementType(type: { kind: string; name?: string; base?: 
     if (element?.kind !== 'native' || !element.native)
         return false;
     const native = element.native;
-    // (`ptr[]` stays an `Array`: the runtime grows lists of raw pointers, and has no explicit growable form for them yet)
-    return ['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'float', 'double'].includes(native.kind);
+    // (`ptr[]` too: a growing list of raw pointers is written `ECMAScriptArray<ptr>`)
+    return ['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'float', 'double', 'ptr'].includes(native.kind);
 }
 
 /** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */

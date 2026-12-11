@@ -8,7 +8,7 @@ const program = (body: string, extra = ''): string => `import { puts } from 'std
 const box = `
 native class Box<T>
 {
-    items: ptr[];
+    items: ECMAScriptArray<ptr>;
     constructor() { this.items = []; }
     add(v: T): void { this.items.push(v as ptr); }
     each(fn: (value: T, index: number) => void): void
@@ -18,7 +18,7 @@ native class Box<T>
     }
     mapTo<U>(fn: (value: T, index: number) => U): U[]
     {
-        const out: ptr[] = [];
+        const out: ECMAScriptArray<ptr> = [];
         for (let i = 0; i < this.items.length; i++)
             out.push(fn(this.items[i] as T, i) as ptr);
         return out as ptr as U[];

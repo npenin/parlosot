@@ -52,6 +52,8 @@ What changed since the last summary in this file:
 - `private` is enforced (27cc016).
 - `protected` is enforced (3e59fa6): from the class and its subclasses, through `super` or an instance of the using class.
 - A generic method's copy sees its class, so a static generic method uses private and protected members (424e54d).
+- `ptr[]` is a `TypedArray<ptr>` like the other native element types. The runtime's growing lists of raw pointers (`keys`, `names`, `open`,
+  the `zeroedSlots` / `cached*` caches, in `js-object.tsn`, `inspect.tsn`, `proxy.tsn`) are written `ECMAScriptArray<ptr>`.
 - Indexing a variable declared `ECMAScriptArray<i32>` or `Array<i32>` reads an `i32`, with a constant or a variable index.
 - The last full suite had 1152 tests: all pass but 7 `todo`. Native IR equals Node's on `gt sc p1 pu mini u1 mm`.
 
@@ -61,31 +63,29 @@ In order. **(decision)** marks a task that needs the user's choice before any co
 
 Native arrays (step 6, arrays):
 
-1. `ptr[]` is still an `ECMAScriptArray`. Rewrite the runtime's growing lists of raw pointers (`keys`, `names`, `open` in `inspect.tsn`, the
-   `zeroedSlots` / `cachedShapes` caches) as `TypedArray<ptr>` or `ECMAScriptArray<ptr>`, then make `ptr` a native element type.
-2. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
-3. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
+1. More `TypedArray` methods (`subarray`, `slice`, `at`, `map`, `set`...), then make `Uint8Array` a named instance of it.
+2. The index signature of `TypedArray` comes from a name check (`templateOf(..) === 'TypedArray'`). Replace it with indexer syntax
    (TODO in `class.ts`).
-4. Small ones:
+3. Small ones:
    - a negative index shows as its unsigned value in the out-of-range message;
    - a `number` index above 2^31 needs `as u32`;
    - `Pointer<T>` still takes signed indexes.
 
 Strict slots (step 5), then the cleanup:
 
-5. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers once task 1 has moved the runtime's raw tables away.
-6. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
-7. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
+4. Native integers are raw in `ECMAScriptArray` slots. Box them like numbers. What blocked it, the runtime's raw pointer lists, is now `ECMAScriptArray<ptr>`: decide whether `ptr` elements stay raw there.
+5. Booleans (slot code 4) get a self-describing word. `Map` / `Set` / `RegExp` elements get a `JSNative` on store.
+6. An array of an ECMAScript class (`[new ParameterExpression(..)]`) is still stamped `opaqueSlots` (9). Read as `any`, its objects are wrapped
     as native ones.
-8. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 5 to 7).
-9. Functions and arrays: move their kind from the header into the `JSValue` tag (after 8).
+7. Delete `kind`, `stampArray` and `array-kinds.ts` (needs 4 to 6).
+8. Functions and arrays: move their kind from the header into the `JSValue` tag (after 7).
 
 Generics:
 
-10. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
+9. Iteration through `Iterable`: remove the `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `for-statement.ts`,
     `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
-11. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
-12. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
+10. Share the `T`-independent members of `Set` / `Map` (step (b)). It needs `inspect.tsn` to read their layout after the vtable word.
+11. **(decision)** One shared copy for reference types in generic classes other than the collections (`Box<T>`, `Lend<T>`), whose bodies are
     duck-typed. The choices (studied 2026-12-08):
     - (1) share only pass-through members;
     - (2) the C# rule: members of `T` only through `extends`;
@@ -93,12 +93,12 @@ Generics:
 
 Native compiler parity:
 
-13. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
+12. Bug 8 (`agent-guide/state-glossary.md`): 2 of 392 IR files of the whole compiler differ between the native and the Node build
     (`infix-plugin.ts`, `_type-match.ts`).
 
 Step 7:
 
-14. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
+13. **(decision)** Design traits: one dispatch per kind replacing the `if (tag === ..)` chains of `value.tsn`.
 
 ## Log
 

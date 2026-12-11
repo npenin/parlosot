@@ -132,6 +132,44 @@ export function main(): i32
         assert.match(output, /a native array has a fixed length: 'push' needs a growable array, ECMAScriptArray<.*u32.*>/);
     });
 
+    it('ptr[] is a TypedArray<ptr>: a literal, a new one, indexed; the growable form is ECMAScriptArray<ptr>', () =>
+    {
+        const out = runProgram(`
+import { puts, calloc } from 'std:libc';
+export function main(): i32
+{
+    const p = calloc(1 as u32, 8 as u32);
+    const q = calloc(1 as u32, 8 as u32);
+    const fixed: ptr[] = [p, q];
+    if (fixed.length === (2 as u32) && fixed[0] === p && fixed[1] === q) puts('literal');
+    const made: ptr[] = new TypedArray<ptr>(2 as u32);
+    made[1] = p;
+    if (made[1] === p && made.length === (2 as u32)) puts('new');
+    const growing: ECMAScriptArray<ptr> = [];
+    growing.push(q);
+    growing.push(p);
+    let i = 1;
+    if (growing[i] === p && growing[0] === q && growing.length === 2) puts('growable');
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out.trim(), 'literal\nnew\ngrowable');
+    });
+
+    it('push on a ptr[] is a compile error that names the growable array', () =>
+    {
+        const output = compileFails(`
+import { calloc } from 'std:libc';
+export function main(): i32
+{
+    const values: ptr[] = [];
+    values.push(calloc(1 as u32, 8 as u32));
+    return 0 as i32;
+}
+`);
+        assert.match(output, /a native array has a fixed length: 'push' needs a growable array, ECMAScriptArray<.*ptr.*>/);
+    });
+
     it('a literal stored into a native array type is a TypedArray (plain numbers, any width)', () =>
     {
         const out = runProgram(`

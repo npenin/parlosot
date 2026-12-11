@@ -4,6 +4,7 @@
 
 import { strcmp, free, calloc } from 'std:libc';
 import { TypedArray } from './typed-array.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
@@ -78,7 +79,7 @@ class PropertyIndex
         buckets.release();
     }
 
-    private fill(keys: ptr[], count: u32): void
+    private fill(keys: ECMAScriptArray<ptr>, count: u32): void
     {
         // odd, so that every byte of the hash takes part in `%`; at most a quarter full after growing
         let capacity = 31 as u32;
@@ -102,7 +103,7 @@ class PropertyIndex
     }
 
     /** whether `find` may be used now; refills a stale index once enough lookups asked for it */
-    ready(keys: ptr[], count: u32): boolean
+    ready(keys: ECMAScriptArray<ptr>, count: u32): boolean
     {
         if (!this.stale)
             return true;
@@ -113,7 +114,7 @@ class PropertyIndex
         return true;
     }
 
-    find(keys: ptr[], name: ptr): number
+    find(keys: ECMAScriptArray<ptr>, name: ptr): number
     {
         let bucket = PropertyIndex.hash(name) % this.capacity;
         while (this.buckets[bucket] !== (0 as u32))
@@ -182,9 +183,9 @@ function zeroedNumbers(count: u32): u32[]
 }
 
 /** an array of `count` zeroed slots, ready to be indexed (the slots of an array are 8 bytes whatever they hold) */
-function zeroedSlots(count: u32): ptr[]
+function zeroedSlots(count: u32): ECMAScriptArray<ptr>
 {
-    const array: ptr[] = [];
+    const array: ECMAScriptArray<ptr> = [];
     const table = array as ptr as SlotTable;
     table.data = calloc(count, 8 as u32);
     table.length = count;
@@ -195,12 +196,12 @@ const lookupCacheSize = 32768;
 
 // What `PropertyShape.slotOf` and `PropertyShape.next` answered lately, by (shape, name) pair: a shape never changes (a new name makes another shape), and a
 // name read at one place of the program comes back as the same pointer, so that most reads cost a hash of two addresses and two compares.
-let cachedShapes: ptr[];
-let cachedNames: ptr[];
+let cachedShapes: ECMAScriptArray<ptr>;
+let cachedNames: ECMAScriptArray<ptr>;
 let cachedAnswers: u32[];
-let cachedNextShapes: ptr[];
-let cachedNextNames: ptr[];
-let cachedNextAnswers: ptr[];
+let cachedNextShapes: ECMAScriptArray<ptr>;
+let cachedNextNames: ECMAScriptArray<ptr>;
+let cachedNextAnswers: ECMAScriptArray<ptr>;
 
 function startCaches(): void
 {
@@ -226,14 +227,14 @@ function cacheEntry(shape: ptr, name: ptr): u32
  */
 class PropertyShape
 {
-    keys: ptr[];
+    keys: ECMAScriptArray<ptr>;
     count: u32;
     shared: boolean;
     // only once there are more than a few names
     index: PropertyIndex;
     // the shapes reached from this one: the name added, the shape it leads to (a `PropertyShape` seen as a pointer)
-    nextKeys: ptr[];
-    nextShapes: ptr[];
+    nextKeys: ECMAScriptArray<ptr>;
+    nextShapes: ECMAScriptArray<ptr>;
     nextIndex: PropertyIndex;
 
     constructor()
@@ -426,7 +427,7 @@ export class JSObject
     onSet: (key: ptr, value: JSValue) => boolean;
     onHas: (key: ptr) => boolean;
     onDelete: (key: ptr) => boolean;
-    /** the own enumerable names, as an array of C strings (`ptr[]` seen as one pointer) */
+    /** the own enumerable names, as an array of C strings (`ECMAScriptArray<ptr>` seen as one pointer) */
     onKeys: () => ptr;
     /** the name (a C string) of the class whose prototype this is, for `console.log` */
     className: ptr;
@@ -527,17 +528,17 @@ export class JSObject
     }
 
     /** the own property names as C strings: the table of an ordinary object, the `ownKeys` result of an exotic one */
-    ownKeyList(): ptr[]
+    ownKeyList(): ECMAScriptArray<ptr>
     {
         if (!this.isPlain())
         {
-            const none: ptr[] = [];
+            const none: ECMAScriptArray<ptr> = [];
             return none;
         }
         const hook = this.onKeys;
         if (hook)
-            return hook() as ptr[];
-        const names: ptr[] = [];
+            return hook() as ECMAScriptArray<ptr>;
+        const names: ECMAScriptArray<ptr> = [];
         for (let i = 0; i < this.count; i++)
             names.push(this.shape.keys[i]);
         return names;
