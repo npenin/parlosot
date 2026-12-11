@@ -149,8 +149,13 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
 - [x] Parser: parameter patterns with defaults inside (`([a = 1, { b = 2 }] = [])`); the comma operator in parentheses,
   expression statements and `for` updates (`parser/helpers/sequence.ts`); string line continuations; a function
   declaration ends at its `}` (`function f() {}\n[1].map(..)`); a concise lambda body is an expression.
-  Smoke: 160 / 4 073, 0 regressions. Still to do: BigInt literals (needs a BigInt value type), `$262`, nested pattern
-  defaults in `let` (`let [[x] = [4]] = []` fails type checking).
+  Smoke: 160 / 4 073, 0 regressions.
+- [x] Unary `+` (ToNumber); `$` and `\u` escapes in identifiers; every numeric literal form (`0..toString()`, `.5`, `5.`,
+  `0B`/`0O`/`0X`, legacy octal); `for (k in o)` / `for ([a, b] of xs)` / `for (o.p of xs)` heads; destructuring assignment
+  as a statement (`[a, b] = [b, a];`, `({ p } = o);`, with defaults, rest and member targets). Smoke: 194 / 4 073,
+  0 regressions. Still to do: BigInt literals (needs a BigInt value type), `$262`, nested pattern
+  defaults in `let` and destructuring assignment of `[]` (`let [[x] = [4]] = []`, `[m = 4] = []` fail type checking), non-ASCII
+  letters in identifiers, `#x in o`, destructuring assignment as an expression (`a = [b] = v`).
 
 Still to do:
 

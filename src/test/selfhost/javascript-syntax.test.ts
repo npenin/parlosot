@@ -314,4 +314,37 @@ b';
 `});
         assert.equal(out, '7 3 9 9\n6 3 2 16 ab\n6\n7\n');
     });
+
+    it('parses unary plus, $ and escaped identifiers, every numeric literal form, for heads with existing targets, destructuring assignment', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': [
+                'export function run() {',
+                '  var s = "3", n = 2, $ = 1, a$b = 2;',
+                '  var obj = { \\u0065lse() { return 42; } };',
+                '  console.log(+s, +n, +Infinity, 1 + +n, $ + a$b, obj.else(), obj.\\u0065lse());',
+                '  console.log(0..toString(), .5, 5., 0x1F, 0X1f, 0b101, 0B11, 0o17, 010, 08, 1e3, 1_000);',
+                '  var k, x, a, b, o = {}, t = 0, text = "";',
+                '  for (k in { p: 1, q: 2 }) { text = text + k; }',
+                '  for (x of [1, 2, 3]) { t = t + x; }',
+                '  for ([a, b] of [[1, 2], [3, 4]]) { t = t + a * b; }',
+                '  for (o.v of [5, 6]) { }',
+                '  console.log(text, t, o.v);',
+                '  var p, q, r;',
+                '  [p, q] = [1, 2]; [p, q] = [q, p];',
+                '  ({ p, q: q } = { p: p + 10, q: q + 20 });',
+                '  [o.a, ...r] = [7, 8, 9];',
+                '  console.log(p, q, o.a, r.length);',
+                '}',
+            ].join('\n')});
+        assert.equal(out, '3 2 Infinity 3 3 42 42\n0 0.5 5 31 31 5 3 15 8 8 1000 1000\npq 20 6\n12 21 7 2\n');
+    });
 });

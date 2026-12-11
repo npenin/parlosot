@@ -21,13 +21,15 @@ const deleteOverloads = [{
 }];
 
 /**
+ * With `assign`, the pattern is the target of an assignment (`[a, o.b] = expr;`): its names and members are assigned instead of declared.
+ *
  * `const { a, b: c } = expr;` and `const [x, y, ...rest] = expr;` become plain declarations:
  *
  *     const $d0 = expr; const a = $d0.a; const c = $d0.b; ...      const x = $d0[0]; const rest = $d0.slice(2);
  *
  * Nested patterns recurse. Declarations that are not patterns come back unchanged.
  */
-export function expandDestructuring<T>(declaration: Located & VariableDeclaration<T>): (Located & VariableDeclaration<T>)[]
+export function expandDestructuring<T>(declaration: Located & VariableDeclaration<T>, assign = false): (Located & VariableDeclaration<T>)[]
 {
     if (typeof declaration.name === 'string' || !declaration.initializer)
         return [declaration];
@@ -58,7 +60,14 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
             const present = Object.assign(reference(read), { assertedPresent: true });
             value = Object.assign(new TernaryExpression(absent as never, TernaryOperator.Question, fallback as never, present as never), { loc });
         }
-        if (target.type === 'param' && typeof target.name === 'string')
+        // `[a, o.b] = value` (assign): each target is assigned, a name or a member
+        if (assign && (target.type === 'param' && typeof target.name === 'string' || target.type === 'member'))
+        {
+            // (a shorthand `{ p }` holds its name as a plain object: the assignment needs the expression itself)
+            const left = target.type === 'param' ? Object.assign(new ParameterExpression(target.name as string), { loc: (target as { loc?: unknown }).loc ?? loc }) : target;
+            result.push({ statementKind: 'expression', expression: { type: 'binary', operator: '=', left, right: value, loc }, loc } as unknown as Located & VariableDeclaration<T>);
+        }
+        else if (target.type === 'param' && typeof target.name === 'string')
             result.push({ statementKind: 'variable-declaration', name: target.name, mutable: declaration.mutable, optional: false, exported: declaration.exported, ...(declaration.isVar ? { isVar: true } : {}), declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
         else if (target.type === 'new' && (target.newType === '{' || target.newType === '['))
         {
@@ -85,7 +94,9 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
                 const copy = new NewExpression(new MemberExpression(
                     new SpreadExpression(Object.assign(new ParameterExpression(object), { loc }) as never) as never,
                     Object.assign(new ConstantExpression('...'), { loc }) as never, false) as never);
-                result.push({ statementKind: 'variable-declaration', name, mutable: declaration.mutable, optional: false, exported: declaration.exported, ...(declaration.isVar ? { isVar: true } : {}), declaredType: undefined, initializer: Object.assign(copy, { newType: '{', loc }), loc } as unknown as Located & VariableDeclaration<T>);
+                result.push(assign
+                    ? { statementKind: 'expression', expression: { type: 'binary', operator: '=', left: source.source, right: Object.assign(copy, { newType: '{', loc }), loc }, loc } as unknown as Located & VariableDeclaration<T>
+                    : { statementKind: 'variable-declaration', name, mutable: declaration.mutable, optional: false, exported: declaration.exported, ...(declaration.isVar ? { isVar: true } : {}), declaredType: undefined, initializer: Object.assign(copy, { newType: '{', loc }), loc } as unknown as Located & VariableDeclaration<T>);
                 for (const key of taken)
                 {
                     const removal = Object.assign(new UnaryExpression(memberOf(name, key) as never, 'delete' as never), { loc, overloads: deleteOverloads });

@@ -1,3 +1,4 @@
+import { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
 import { sequenceOf } from '../../../parser/helpers/sequence.js';
 import { nextInModule } from '../../../pipeline/module-counters.js';
 /**
@@ -113,10 +114,82 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
         {
             return context.pass(this.parseForInOrOf(source, context, parser, start, isForInOrOf));
         }
+        // `for (k in o)`, `for ([a, b] of xs)`, `for (o.p of xs)`: an existing target is assigned on each turn
+        const target = this.assignmentTarget(source, context, parser);
+        if (target)
+            return context.pass(this.parseForTargetInOrOf(source, context, parser, start, target));
         else
         {
             return context.pass(this.parseTraditionalFor(source, context, parser, start));
         }
+    }
+
+    /** the target of `for (target in/of ...)` that is not a declaration, read up to `in` / `of` (a left-hand side, not the `in` operator) */
+    private assignmentTarget(source: StringCursor, context: ParseContext, parser: Parser<TNative>): (Located & ExpressionLite) | undefined
+    {
+        if (constToken.can_parse(source) || letToken.can_parse(source) || varToken.can_parse(source))
+            return undefined;
+        const view = source.freeze();
+        const inner = context.clone();
+        inner.enterMode('expressions');
+        const parsed = parser.parseWithPostfix(view, inner, 99);
+        if (!parsed.success || !parsed.output)
+            return undefined;
+        view.skipWhitespaceAndComments(inner.tokens);
+        if (!inToken.can_parse(view, /[\s(\[{'"]/) && !ofToken.can_parse(view, /[\s(\[{'"]/))
+            return undefined;
+        return parsed.output as Located & ExpressionLite;
+    }
+
+    private parseForTargetInOrOf(source: StringCursor, context: ParseContext, parser: Parser<TNative>, start: SourcePosition, target: Located & ExpressionLite): PipelineRunResult<ForOfStatement>
+    {
+        // (read again on the real cursor: the look-ahead used a copy)
+        context.enterMode('expressions');
+        const parsed = parser.parseWithPostfix(source, context, 99);
+        if (!context.exitMode('expressions').success)
+            return context;
+        if (!parsed.success || !parsed.output)
+            return parsed as never;
+        target = parsed.output as Located & ExpressionLite;
+        source.skipWhitespaceAndComments(context.tokens);
+        const isForIn = inToken.parse(source);
+        if (!isForIn)
+            ofToken.parse(source);
+        source.skipWhitespaceAndComments(context.tokens);
+        const expression = parser.parseExpression(source, context);
+        if (!expression.success || !expression.output)
+            return context.reportRecoverableError(`Expected expression after '${isForIn ? 'in' : 'of'}' in for loop`, source.getPosition());
+        source.skipWhitespaceAndComments(context.tokens);
+        if (!closeParen.parse(source))
+            return context.reportRecoverableError(`Expected ')'`, source.getPosition());
+        source.skipWhitespaceAndComments(context.tokens);
+        const body = asStatement(parser.parseStatement(source, context, 1), context);
+        if (!body.success || !body.output)
+            return context.reportRecoverableError(`Expected statement after 'for in/of'`, source.getPosition());
+        const loc = expression.output.loc!;
+        const iterable = isForIn
+            ? Object.assign(new CallExpression(
+                Object.assign(new ParameterExpression('Object'), { loc }) as never,
+                Object.assign(new ConstantExpression('keys'), { loc }) as never,
+                [expression.output] as never, false), { loc })
+            : expression.output;
+        // `for (const $f of xs) { target = $f; body }`
+        const temporary = `$f${nextInModule("for-of")}`;
+        const value = Object.assign(new ParameterExpression(temporary), { loc: target.loc });
+        const isPattern = (target as { type?: string; newType?: string }).type === 'new' && ((target as { newType?: string }).newType === '[' || (target as { newType?: string }).newType === '{');
+        const assignments: Statement[] = isPattern
+            ? expandDestructuring({ statementKind: 'variable-declaration', name: target, mutable: true, optional: false, exported: false, declaredType: undefined, initializer: value, loc: target.loc } as unknown as Located & VariableDeclaration<TNative>, true) as unknown as Statement[]
+            : [{ statementKind: 'expression', expression: Object.assign(new BinaryExpression<ExpressionLite>(target, '=', value), { loc: target.loc }), loc: target.loc } as unknown as Statement];
+        const loopBody = body.output as Located & Statement;
+        return context.pass({
+            statementKind: 'for',
+            loopType: 'for-of',
+            variable: temporary,
+            mutable: false,
+            iterable,
+            body: { statementKind: 'block', statements: [...assignments, ...(loopBody.statementKind === 'block' ? (loopBody as unknown as { statements: Statement[] }).statements : [loopBody])], loc: loopBody.loc } as unknown as Located & Statement,
+            loc: { start, end: source.getPosition() }
+        } as unknown as ForOfStatement);
     }
 
     private isForInOrOfPattern(source: StringCursor, context: ParseContext, parser: Parser<TNative>): false | VariableDeclaration<TNative>
