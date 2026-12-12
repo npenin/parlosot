@@ -1,5 +1,7 @@
 # Plan: compile DialDeck with this compiler (C to TSN)
 
+> Open tasks are tracked in `ROADMAP.md` (section 8); this file keeps the details.
+
 Second goal, after the self-host (`SELF_HOST_PLAN.md`). Written 2026-11-28 against compiler `e0b50b6` (`ownership`)
 and DialDeck branch `feat/lvgl-device`. Scope and order accepted (section 8); revised 2026-11-29: ownership from the start, no
 manual `malloc` / `free`. Nothing here is implemented yet.

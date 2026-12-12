@@ -9,7 +9,8 @@ import { CallExpression } from '../../../../parser/expressions/call-expression.j
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import type { Located } from '../../../../shared/extensions.js';
 import type { TypeInferenceContext } from '../type-inference.js';
-import { findCastOperator, isAssignableTo } from './_type-match.js';
+import { findCastOperator, isAssignableTo, substituteTypeParams } from './_type-match.js';
+import { bindAliasParam, lookupTypeAliasParams } from './_inheritance.js';
 import type { Operator, Type, TypeReference } from './_types.js';
 
 export function resolveTypeReference<Kind>(
@@ -19,10 +20,21 @@ export function resolveTypeReference<Kind>(
 {
     let resolved = type;
     const seen = new Set<Type<Kind>>();
+    // `Emit<string>` with `type Emit<X> = Support<'emit', X, X>`: the reference steps to `Emit` by name, which has no arguments; they
+    // are kept here until the alias's body is reached, and put in place of its parameters there
+    let pending: Map<string, Type<Kind>> | undefined = undefined;
     while (resolved?.kind === 'typeRef' && !seen.has(resolved))
     {
         seen.add(resolved);
         const reference = resolved as TypeReference<Kind>;
+        const aliasName = reference.name ?? (reference.base?.kind === 'typeRef' ? (reference.base as TypeReference<Kind>).name : undefined);
+        const aliasParams = reference.typeArgs?.length && aliasName ? lookupTypeAliasParams(aliasName) : undefined;
+        if (aliasParams?.length)
+        {
+            const env = new Map<string, Type<Kind>>();
+            aliasParams.forEach((param, index) => { if (reference.typeArgs?.[index]) bindAliasParam(env, param, reference.typeArgs[index]!); });
+            pending = env;
+        }
         if (reference.base)
             resolved = reference.base;
         else if (reference.modulePath && reference.name)
@@ -40,6 +52,13 @@ export function resolveTypeReference<Kind>(
         else
             break;
 
+        // the body of the alias the arguments were written for: a reference to it by name alone is not it yet
+        const bareName = resolved.kind === 'typeRef' && !(resolved as TypeReference<Kind>).typeArgs?.length && !(resolved as TypeReference<Kind>).base;
+        if (pending && !bareName && resolved.kind !== 'class')
+        {
+            resolved = substituteTypeParams(resolved, pending);
+            pending = undefined;
+        }
         if (resolved.kind === 'typeRef' && resolved.typeArgs?.length)
             resolved = context.resolveGeneric?.(resolved) ?? resolved;
     }

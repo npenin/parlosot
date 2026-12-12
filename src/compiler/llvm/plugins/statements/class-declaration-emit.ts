@@ -1,3 +1,4 @@
+import { inlineAttribute } from '../../inline-check.js';
 import { emitDestructor, emitLibraryDestruction, enterParameterDrops, leaveParameterDrops } from '../ownership/drops.js';
 import { arrayClassName } from '../../../runtime-classes.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
@@ -414,7 +415,9 @@ export class ClassDeclarationEmitPlugin
                     ...(!method.static ? [{ name: 'this', type: thisType }] : []),
                     ...methodParameterNames.map((name, index) => ({ name, type: methodParameterTypes[index]!.native }))
                 ],
-                blocks: [context.currentBlock!]
+                blocks: [context.currentBlock!],
+                // `static inline name()`: checked pure once the module is emitted, copied into the modules that call it (inline-check.ts)
+                ...((method as { isInline?: boolean }).isInline ? { attributes: [inlineAttribute], loc: method.loc } : {}),
             };
             const existingMethodIndex = context.module?.functions.findIndex(func => func.name === methodName) ?? -1;
             if (existingMethodIndex >= 0)

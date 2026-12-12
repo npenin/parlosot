@@ -179,10 +179,9 @@ Still to do:
 
 ### Phase B — the ECMAScript object model (~5 000 `propertyHelper` tests plus most of `built-ins/`)
 
-> **Owned elsewhere (2026-12-11):** property attributes, accessor properties (accessor slots replacing the
-> `__get_x` / `__set_x` names), descriptor validation and the `Object.*` functions are being built in another session
-> ("j8 …", worktree off `shapes`). Don't redo them here: object-literal `get`/`set` only parse and report
-> "not supported yet" until that lands, then they define accessor properties through it.
+> **Merged from `shapes` (2026-12-12):** property attributes, accessor properties, descriptor validation, the `Object.*`
+> functions and `TypeError` are now in this branch. Object-literal `get`/`set` still report "not supported yet": lower
+> them onto those accessor properties. Smoke after the merge: 227 / 4 073, 0 regressions.
 
 - Property descriptors (writable / enumerable / configurable, accessors), `[[Prototype]]` chains, own-key order
   (integer keys, strings, symbols), `delete`, `in`, non-extensible / sealed / frozen objects.

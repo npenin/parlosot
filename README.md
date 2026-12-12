@@ -54,7 +54,7 @@ Further reading in the repo: [`AGENTS.md`](AGENTS.md) and [`agent-guide/`](agent
 
 ## Status
 
-Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor diagnostics work. Facets are a design only. Known gaps: stage 2 takes about 30 minutes and 13.7 GB to build, native output is not byte-identical to Node's, and a few language features are unsupported (`A.prototype`, named recursive function expressions). See [status](docs/status.html).
+Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor support (diagnostics and highlighting in VS Code) work. Facets are a design only. Known gaps: stage 2 takes about 30 minutes and 13.7 GB to build, native output is not byte-identical to Node's, and a few language features are unsupported (`A.prototype`, named recursive function expressions). See [status](docs/status.html).
 
 ## Website
 

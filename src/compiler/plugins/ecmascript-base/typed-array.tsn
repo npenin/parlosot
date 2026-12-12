@@ -2,14 +2,14 @@
 
 'use native';
 
-import { calloc } from 'std:libc';
+import { calloc, free, printf, exit } from 'std:libc';
 
-// `TypedArray<T>`: a fixed number of elements of a native type, stored raw at their own width (a `Pointer<T>`).
+// `TypedArray<T>`: a fixed number of elements of a native type, stored raw at their own width. Its `Pointer<T>` stays private: code reaches the elements only by index, which is checked against `length`.
 // Not an `ECMAScriptArray`: it cannot grow (no `push`), is not `Array.isArray`, and holds no `JSValue`. A copy is made for each native `T`.
 export native class TypedArray<T>
 {
     length: u32;
-    data: Pointer<T>;
+    private data: Pointer<T>;
 
     constructor(length: u32 = 0 as u32)
     {
@@ -18,10 +18,28 @@ export native class TypedArray<T>
         this.data = calloc(length, this.data.stride) as Pointer<T>;
     }
 
+    /** frees the elements and the array itself (for native code that manages its memory: nothing may use the array afterwards) */
+    release(): void
+    {
+        free(this.data as ptr);
+        free(this as ptr);
+    }
+
     fill(value: T): TypedArray<T>
     {
         for (let i = 0 as u32; i < this.length; i++)
             this.data[i] = value;
         return this;
+    }
+}
+
+// What an index outside `0 .. length - 1` does: it reads and writes nothing, says so and ends the program (as an uncaught
+// `IndexOutOfRangeException` would in C#). The emitter checks every indexed access of a `TypedArray` and calls this when it fails.
+export native class TypedArrayRange
+{
+    static outOfRange(index: u32, length: u32): void
+    {
+        printf("TypedArray: index %u out of range (length %u)\n", index, length);
+        exit(1 as u32);
     }
 }

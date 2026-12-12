@@ -182,8 +182,8 @@ export const StandardLibraries = {
         },
 
         // `process.argv` helpers: defined in the module that has `main` (see `process-entry.ts`)
-        __process_argc: { returnType: { kind: 'i32' }, parameters: [], name: '__process_argc' },
-        __process_argv_at: { returnType: { kind: 'cstring' }, parameters: [{ name: 'index', type: { kind: 'i32' } }], name: '__process_argv_at' },
+        tsn_process_argc: { returnType: { kind: 'i32' }, parameters: [], name: 'tsn_process_argc' },
+        tsn_process_argv_at: { returnType: { kind: 'cstring' }, parameters: [{ name: 'index', type: { kind: 'i32' } }], name: 'tsn_process_argv_at' },
 
         getcwd: { returnType: { kind: 'cstring' }, parameters: [{ name: 'buffer', type: { kind: 'ptr', to: { kind: 'i8' } } }, { name: 'size', type: { kind: 'i32' } }], name: 'getcwd' },
 

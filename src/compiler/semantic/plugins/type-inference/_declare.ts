@@ -1,5 +1,5 @@
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
-import { StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
+import { privateMemberNames, StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
 import { baseClassName, lookupRegisteredClass, registerClassModule, registerClassType, registerTypeAliasType, registerTypeAliasParams, markBoxedGenerics } from './_inheritance.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
@@ -258,6 +258,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
         ownMethods: new Set<string>([...declaration.methods.filter(method => !method.static).map(method => method.name),
             ...(declaration.accessors ?? []).filter(accessor => !accessor.static).map(accessor => `__${accessor.kind}_${accessor.name}`)]),
         staticFields: new Set(declaration.properties.filter(property => property.static).map(property => property.name)),
+        privateMembers: privateMemberNames([declaration.properties, declaration.methods, declaration.accessors ?? []] as never, declaration.constructor?.parameters as never),
     };
     let programShells = shells.get(program);
     if (!programShells)

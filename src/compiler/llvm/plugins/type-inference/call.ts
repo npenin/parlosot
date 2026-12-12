@@ -1,3 +1,4 @@
+import { lookupRegisteredAlias } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { classStructName } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { isComputedCallee } from '../../../semantic/plugins/type-inference/call.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -74,6 +75,21 @@ export class LLVMTypeInferenceCallExpressionWalkerPlugin
                 const callSourceName = (expression.source as { name?: unknown }).name;
                 if (!sourceType && typeof callSourceName === 'string')
                     sourceType = getActiveSemanticVariableType(context, callSourceName);
+                // `m.set(k, v)` on `Map<K, V> | undefined` (an `if (m)` does not narrow): the method of the member that is present,
+                // as on `Map<K, V>` itself (the semantic signature has the concrete `K` / `V`, where a class with one shared copy takes boxes)
+                if (sourceType?.kind === 'union')
+                {
+                    const present = sourceType.members.filter(member => !(member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null')));
+                    if (present.length === 1)
+                        sourceType = present[0];
+                }
+                // `c.set(k, v)` with `c: Counters` (`type Counters = Map<string, number>`): what the alias stands for
+                if (sourceType?.kind === 'typeRef' && !sourceType.base && !sourceType.modulePath && sourceType.name && !sourceType.typeArgs?.length)
+                {
+                    const aliased = lookupRegisteredAlias(sourceType.name) as Type<LLVMIRType> | undefined;
+                    if (aliased?.kind === 'typeRef' && aliased.base)
+                        sourceType = aliased;
+                }
                 sourceType = resolveLLVMTypeReference(context, sourceType);
                 const sourceName = typeof callSourceName === 'string' ? callSourceName : undefined;
                 const isStaticAccess = sourceName !== undefined

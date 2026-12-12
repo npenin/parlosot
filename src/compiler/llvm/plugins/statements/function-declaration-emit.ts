@@ -1,3 +1,4 @@
+import { inlineAttribute } from '../../inline-check.js';
 
 import { foreignFunctions } from '../../../../shared/foreign-functions.js';
 import { arrayStructName } from '../../../runtime-classes.js';
@@ -113,6 +114,8 @@ export class FunctionDeclarationEmitPlugin
             blocks: [],
             // a module-private function must not clash with the same name in another module at link time
             ...(statement.exported || statement.isNative || statement.name === 'main' ? {} : { linkage: 'internal' as const }),
+            // `inline function`: checked pure once the module is emitted, copied into the modules that call it (inline-check.ts)
+            ...(statement.isInline ? { attributes: [inlineAttribute], loc: statement.loc } : {}),
         };
         // a call emitted before this definition (function declared later in the module) left a `declare`: replace it
         const stale = context.module.functions.findIndex(existing => existing.name === statement.name && existing.blocks.length === 0);

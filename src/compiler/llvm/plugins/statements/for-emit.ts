@@ -299,7 +299,8 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         const iterable = iterableResult.output;
         // an object with `__iterator()` (the `Symbol.iterator` of the dialect): the iteration protocol
         const iterableClass = plainClassOf(context, statement.iterable);
-        if (iterableClass?.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
+        // (an array is walked by index: its `[Symbol.iterator]()` is itself)
+        if (iterableClass && iterableClass.name !== 'Array' && iterableClass.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
             return this.handleProtocolIteration(statement, iterable, context, walker);
         if (!isLLVMArrayType(iterable.type))
             return context.reportRecoverableError(`for-of over this value is not supported; only arrays and objects with __iterator() can be iterated`, statement.loc);

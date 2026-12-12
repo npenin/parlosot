@@ -2,7 +2,7 @@
 
 'use native';
 
-import { Error } from './error.js';
+import { RuntimeFailure } from './failure.js';
 import { ECMAScriptString } from './string.js';
 
 // ECMAScript `BigInt` (boxed with tag 14): an integer of any size, as a sign and a magnitude in base 2^24 limbs, least
@@ -31,7 +31,7 @@ export class BigInt
     {
         const parsed = BigInt.parse(text);
         if (parsed === undefined)
-            throw new Error("Invalid BigInt literal");
+            RuntimeFailure.typeError("Invalid BigInt literal");
         return parsed!;
     }
 
@@ -116,7 +116,7 @@ export class BigInt
     {
         const infinite = value !== value || value - value !== 0;
         if (infinite || value % 1 !== 0)
-            throw new Error("The number cannot be converted to a BigInt because it is not an integer");
+            RuntimeFailure.typeError("The number cannot be converted to a BigInt because it is not an integer");
         const sign = value < 0 ? -1 : 1;
         let magnitude = value < 0 ? -value : value;
         const limbs: number[] = [];
@@ -282,7 +282,7 @@ export class BigInt
     static divide(left: BigInt, right: BigInt): BigInt
     {
         if (right.sign === 0)
-            throw new Error("Division by zero");
+            RuntimeFailure.typeError("Division by zero");
         const remainder: number[] = [];
         return new BigInt(left.sign * right.sign, BigInt.divideMagnitude(left.limbs, right.limbs, remainder));
     }
@@ -291,7 +291,7 @@ export class BigInt
     static remainder(left: BigInt, right: BigInt): BigInt
     {
         if (right.sign === 0)
-            throw new Error("Division by zero");
+            RuntimeFailure.typeError("Division by zero");
         const remainder: number[] = [];
         BigInt.divideMagnitude(left.limbs, right.limbs, remainder);
         return new BigInt(left.sign, remainder);
@@ -300,7 +300,7 @@ export class BigInt
     static power(base: BigInt, exponent: BigInt): BigInt
     {
         if (exponent.sign < 0)
-            throw new Error("Exponent must be non-negative");
+            RuntimeFailure.typeError("Exponent must be non-negative");
         let count = BigInt.toNumber(exponent);
         let result = BigInt.fromNumber(1);
         let square = base;

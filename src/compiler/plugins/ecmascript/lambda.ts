@@ -33,9 +33,26 @@ export class LambdaPlugin<TNative> extends CachedParserPlugin<Located & { isAsyn
         if (cache)
             return true;
 
-        // `x => x + 1`: a single parameter without parentheses
+        // `x => x + 1` and `async x => x + 1`: a single parameter without parentheses
+        // (`async => 1` is a parameter named `async`)
         const bare = source.freeze();
-        const bareName = parser.readIdentifier(bare);
+        let bareName = parser.readIdentifier(bare);
+        let bareAsync = false;
+        if (bareName === 'async')
+        {
+            const afterAsync = bare.freeze();
+            afterAsync.skipWhitespaceAndComments(context.tokens);
+            if (!lambdaToken.can_parse(afterAsync))
+            {
+                const asyncParameter = parser.readIdentifier(afterAsync);
+                if (asyncParameter)
+                {
+                    bareName = asyncParameter;
+                    bareAsync = true;
+                    bare.offset = afterAsync.offset;
+                }
+            }
+        }
         if (bareName)
         {
             bare.skipWhitespaceAndComments(context.tokens);
@@ -43,7 +60,7 @@ export class LambdaPlugin<TNative> extends CachedParserPlugin<Located & { isAsyn
             {
                 const bareLoc = { start: source.getPosition(), end: bare.getPosition() };
                 const parameter = { name: bareName, type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc: bareLoc } as unknown as ParameterDeclaration<TNative>;
-                this.addToCache(context.sourceFileName, source.offset, context.currentMode, { loc: bareLoc, parameters: context.clone().pass([parameter]), isAsync: false, returnType: undefined });
+                this.addToCache(context.sourceFileName, source.offset, context.currentMode, { loc: bareLoc, parameters: context.clone().pass([parameter]), isAsync: bareAsync, returnType: undefined });
                 return true;
             }
         }

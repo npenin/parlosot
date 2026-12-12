@@ -299,15 +299,13 @@ To make this production-ready:
 4. **Dependency Detection** - Find all imports automatically
 5. **Build System** - Orchestrate multi-file compilation
 
-See `docs/implementation-guide.md` for detailed instructions.
+Multi-file compilation is done. Open tasks: see `ROADMAP.md`.
 
 ---
 
 ## See Also
 
 - 📖 [Multi-File Compilation Theory](docs/multi-file-compilation.md)
-- 🏗️ [Architecture Overview](docs/architecture-multi-file.md)
-- 🛠️ [Implementation Guide](docs/implementation-guide.md)
 - 📊 [Visual Diagrams](docs/visual-guide.md)
 - 💡 [Working Examples](examples/)
 - 📝 [Full Summary](MULTI_FILE_SUMMARY.md)

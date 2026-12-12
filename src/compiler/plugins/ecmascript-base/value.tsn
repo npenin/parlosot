@@ -8,7 +8,7 @@ import { ECMAScriptString } from './string.js';
 import { NumberRuntime } from './number-string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { BigInt } from './bigint.js';
-import { Error } from './error.js';
+import { RuntimeFailure } from './failure.js';
 
 // Runtime behind `any` / `unknown`: a `JSValue`, encoded as JavaScriptCore does (DYNAMIC_CALL_PLAN.md). A `Value` is never
 // dereferenced as such: the 64 bits of the reference ARE the value, so boxing a number or an object allocates nothing.
@@ -49,6 +49,95 @@ class ValueHeaderView
     header: u32;
 }
 
+/**
+ * The members of a native class as `any` sees them, its prototype: a name and an adapter for each. An adapter takes the value and
+ * the arguments as values and hands back a value; the class writes it, as it alone knows its layout and how its slots read.
+ * A native object has neither header nor prototype: the `JSNative` it is wrapped in as a value carries the table registered for its tag.
+ */
+export class NativeMembers
+{
+    /** the class, as `console.log` names it */
+    name: string;
+    private names: string[];
+    private getters: boolean[];
+    private adapters: ((self: any, args: any[]) => any)[];
+
+    constructor(name: string)
+    {
+        this.name = name;
+        this.names = [];
+        this.getters = [];
+        this.adapters = [];
+    }
+
+    /** a method: `value.name(...args)` */
+    add(name: string, adapter: (self: any, args: any[]) => any): NativeMembers
+    {
+        this.names.push(name);
+        this.getters.push(false);
+        this.adapters.push(adapter);
+        return this;
+    }
+
+    /** a property: `value.name` (the adapter gets no arguments) */
+    getter(name: string, adapter: (self: any, args: any[]) => any): NativeMembers
+    {
+        this.names.push(name);
+        this.getters.push(true);
+        this.adapters.push(adapter);
+        return this;
+    }
+
+    hasMethod(name: string): boolean
+    {
+        return this.indexOf(name, false) >= 0;
+    }
+
+    hasProperty(name: string): boolean
+    {
+        return this.indexOf(name, true) >= 0;
+    }
+
+    /** `self.name(...args)` (undefined when the class has no such method) */
+    call(self: any, name: string, args: any[]): any
+    {
+        const index = this.indexOf(name, false);
+        if (index < 0)
+            return undefined;
+        const adapter = this.adapters[index]!;
+        return adapter(self, args);
+    }
+
+    /** `self.name` (undefined when the class has no such property) */
+    read(self: any, name: string): any
+    {
+        const index = this.indexOf(name, true);
+        if (index < 0)
+            return undefined;
+        const adapter = this.adapters[index]!;
+        const none: any[] = [];
+        return adapter(self, none);
+    }
+
+    private indexOf(name: string, getter: boolean): number
+    {
+        for (let i = 0; i < this.names.length; i++)
+            if (this.getters[i] === getter && this.names[i] === name)
+                return i;
+        return 0 - 1;
+    }
+}
+
+/** the member tables, by tag (`Value.registerMembers`) */
+let memberTables: NativeMembers[];
+
+function membersFor(tag: number): NativeMembers
+{
+    if (!memberTables || tag >= memberTables.length)
+        return undefined as NativeMembers;
+    return memberTables[tag]!;
+}
+
 /** a native object as an ECMAScript value */
 class JSNative
 {
@@ -56,6 +145,8 @@ class JSNative
     /** its tag: 10 Map, 11 Set, 6 anything else */
     kind: u32;
     target: ptr;
+    /** what `any` reaches on it (undefined: nothing was registered for its tag) */
+    members: NativeMembers;
 }
 
 // single threaded: every use writes the cell and reads it back before anything else can
@@ -195,20 +286,15 @@ export class Value
         return bitsOf(words) as Value;
     }
 
-    static fromNumber(value: number): Value
+    // A number is its bits plus `numberOffset` (2 ** 49): what the word holds when it is at least that much. `inline`: these three are pure,
+    // so the compiled code does them where it boxes or unboxes, with no call (inline-check.ts).
+    static inline fromNumber(value: number): Value
     {
-        const cell = valueScratch();
-        cell.value = value;
-        const words = cell as ValueWordView;
-        // NaN is the only value not equal to itself: keep the one canonical pattern (0x7FF8000000000000)
-        if (value === value) { }
-        else
-        {
-            words.low = 0 as u32;
-            words.high = 2146959360 as u32;
-        }
-        words.high = words.high + (131072 as u32);
-        return bitsOf(words) as Value;
+        let bits = bitcast<u64>(value);
+        // NaN is the only value not equal to itself: keep the one canonical pattern (0x7FF8000000000000), which cannot overflow
+        if (value !== value)
+            bits = 9221120237041090560 as u64;
+        return bitcast<Value>(bits + (562949953421312 as u64));
     }
 
     static fromNull(): Value
@@ -281,6 +367,7 @@ export class Value
         wrapper.header = 6 as u32;
         wrapper.kind = tag as u32;
         wrapper.target = value;
+        wrapper.members = membersFor(tag);
         return wrapper as ptr as Value;
     }
 
@@ -408,22 +495,25 @@ export class Value
      * A value as a double, for a `number` slot: ECMAScript ToNumber of a primitive (`undefined` NaN, which `??` and
      * `=== undefined` read as absent there; `null` 0; a string parsed; an object NaN for now).
      */
+    // (not `inline`: a string is parsed by a function that is not)
     static toDouble(value: Value): number
     {
+        // (a number, the usual case, is read from the word alone)
+        if (bitcast<u64>(value) >= (562949953421312 as u64))
+            return Value.toNumber(value);
         return Value.toNumberValue(value);
     }
 
     /** the number inside a boxed number / boolean (0 for anything else) */
-    static toNumber(value: Value): number
+    static inline toNumber(value: Value): number
     {
-        const tag = Value.tagOf(value);
-        if (tag === 1)
-            return (wordsOf(value as ptr).low as number) - 6;
-        if (tag !== 2)
-            return 0;
-        const words = wordsOf(value as ptr);
-        words.high = words.high - (131072 as u32);
-        return (words as ValueNumberView).value;
+        // (read from the word alone, as `tagOf` does for these: a number, `false` (6) or `true` (7); anything else is 0)
+        const bits = bitcast<u64>(value);
+        if (bits >= (562949953421312 as u64))
+            return bitcast<number>(bits - (562949953421312 as u64));
+        if (bits === (6 as u64) || bits === (7 as u64))
+            return (bits as number) - 6;
+        return 0;
     }
 
     /**
@@ -474,6 +564,31 @@ export class Value
     static toText(value: Value): ptr
     {
         return Value.tagOf(value) === 3 ? Value.toPointer(value) : undefined as ptr;
+    }
+
+    /** the members `any` reaches on a native object of this tag (collections.tsn registers its classes when the program starts) */
+    static registerMembers(tag: number, members: NativeMembers): NativeMembers
+    {
+        if (!memberTables)
+            memberTables = [];
+        while (memberTables.length <= tag)
+            memberTables.push(undefined as NativeMembers);
+        memberTables[tag] = members;
+        return members;
+    }
+
+    /** the member table of a native object seen as a value (undefined for anything else, or a class that registered none) */
+    static membersOf(value: Value): NativeMembers
+    {
+        if (Value.tagOf(value) < 10)
+            return undefined as NativeMembers;
+        return (value as ptr as JSNative).members;
+    }
+
+    /** the object a native value wraps (what an adapter of its member table takes) */
+    static nativeTarget(value: Value): ptr
+    {
+        return (value as ptr as JSNative).target;
     }
 
     /** the object behind a value: itself, or what a `JSNative` wraps (null for anything that is no object) */
@@ -623,7 +738,7 @@ export class Value
         if (leftTag === 14 && rightTag === 14)
             return Value.fromPointer(14, BigInt.add(Value.bigintOf(left), Value.bigintOf(right)) as ptr);
         if ((leftTag === 14 || rightTag === 14) && leftTag !== 3 && rightTag !== 3)
-            throw new Error("Cannot mix BigInt and other types, use explicit conversions");
+            RuntimeFailure.typeError("Cannot mix BigInt and other types, use explicit conversions");
         if (Value.addsAsText(leftTag) || Value.addsAsText(rightTag))
             return Value.fromPointer(3, ECMAScriptString.concat2(Value.toString(left) as ECMAScriptString, Value.toString(right) as ECMAScriptString) as ptr);
         return Value.fromNumber(Value.toNumberValue(left) + Value.toNumberValue(right));
@@ -682,7 +797,8 @@ export class BigIntValue
             if (parsed !== undefined)
                 return parsed!;
         }
-        throw new Error("Cannot convert the value to a BigInt");
+        RuntimeFailure.typeError("Cannot convert the value to a BigInt");
+        return BigInt.fromNumber(0);
     }
 
     /** `+` of a value known only at run time and a BigInt: a sum, a concatenation with a text, else a TypeError */
@@ -714,7 +830,99 @@ export class BigIntValue
     static expect(value: any): BigInt
     {
         if (Value.tagOf(value as Value) !== 14)
-            throw new Error("Cannot mix BigInt and other types, use explicit conversions");
+        {
+            RuntimeFailure.typeError("Cannot mix BigInt and other types, use explicit conversions");
+            return BigInt.fromNumber(0);
+        }
         return Value.bigintOf(value as Value);
+    }
+}
+
+/**
+ * Slots of an array whose header says how they read (`shape`, the element kind of `Value.element`) seen as values: what the members of
+ * `any` on arrays (any-members.tsn) and on collections (collections.tsn) share.
+ */
+export class SlotValues
+{
+    static argument(args: any[], index: number): Value
+    {
+        return index < args.length ? args[index] as Value : undefined as Value;
+    }
+
+    /** whether `value` can go in a slot of that shape: a typed array cannot hold anything else */
+    static fits(shape: number, value: Value): boolean
+    {
+        const kind = shape % 16;
+        // (the slots are values already; -1: built by generic code, which stores them so)
+        if (kind <= 0)
+            return true;
+        const tag = Value.tagOf(value);
+        if (kind >= 1 && kind <= 3)
+            return tag === 2;
+        if (kind === 4)
+            return tag === 1;
+        if (kind === 5)
+            return tag === 3 || tag === 0 || tag === 9;
+        if (kind === 6)
+            return tag === 4 || tag === 0 || tag === 9;
+        if (kind === 7)
+            return tag === 8 || tag === 0 || tag === 9;
+        if (kind === 8)
+            return tag === 5 || tag === 0 || tag === 9;
+        if (kind >= 10)
+            return tag === kind || tag === 0 || tag === 9;
+        return false;
+    }
+
+    /** `value` as a slot of that shape (`fits` said it can be one) */
+    static slot(shape: number, value: Value): JSValue
+    {
+        const kind = shape % 16;
+        if (kind <= 0)
+            return Value.bitsAsSlot(value);
+        if (kind === 2 || kind === 3)
+            return Value.integerSlot(Value.toNumber(value));
+        return Value.toSlot(value);
+    }
+
+    static same(left: Value, right: Value): boolean
+    {
+        if (Value.strictEquals(left, right))
+            return true;
+        // `includes`, `Map` and `Set` find NaN
+        if (Value.tagOf(left) !== 2 || Value.tagOf(right) !== 2)
+            return false;
+        const a = Value.toNumber(left);
+        const b = Value.toNumber(right);
+        return a !== a && b !== b;
+    }
+
+    static indexIn(items: ECMAScriptArray<JSValue>, wanted: Value): number
+    {
+        for (let i = 0; i < items.length; i++)
+            if (SlotValues.same(Value.element(items, i), wanted))
+                return i;
+        return 0 - 1;
+    }
+
+    static copy(items: ECMAScriptArray<JSValue>, from: number, to: number): any[]
+    {
+        const result: any[] = [];
+        for (let i = from; i < to; i++)
+            result.push(Value.element(items, i));
+        return result;
+    }
+
+    static removeAt(items: ECMAScriptArray<JSValue>, index: number): void
+    {
+        const slots = items as ptr as JSValue[];
+        for (let i = index; i < items.length - 1; i++)
+            slots[i] = slots[i + 1];
+        items.pop();
+    }
+
+    static boxArray(items: any[]): Value
+    {
+        return Value.fromPointer(8, items as ptr);
     }
 }

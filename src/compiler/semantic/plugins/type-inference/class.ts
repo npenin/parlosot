@@ -17,7 +17,7 @@ import type { ClassAccessor, ClassDeclaration, ClassMethod, ClassProperty, State
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
+import { enclosingClassVariable, privateMemberNames, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
@@ -104,6 +104,7 @@ export class TypeInferenceClassDeclarationPlugin
                 native: isNative,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
+                privateMembers: privateMemberNames([classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 typeParams: (classDecl.types ?? []) as any,
                 ...monomorphicOriginOf(classDecl)
             }
@@ -324,19 +325,17 @@ export class TypeInferenceClassDeclarationPlugin
             const walkOrder = [...ordered.filter(method => untypedGetters.has(method.name)), ...ordered.filter(method => !untypedGetters.has(method.name))];
             for (const method of walkOrder)
             {
+                context.enterScope(method);
+                // (the class whose body this is, for every method, static ones too: what may use its private members)
+                context.registerVariable({ name: enclosingClassVariable, type: self, mutable: false, exported: false });
                 if (!method.static)
-                {
-                    context.enterScope(method);
-
                     context.registerVariable({
                         name: 'this',
                         type: self,
                         mutable: false,
                         exported: false,
                     });
-
-                    context.exitScope(method);
-                }
+                context.exitScope(method);
                 augmentResults(context, composer.inferType(method as Located & ClassMethod<Type<any>>, context, composer))
                 // no annotation: the signature registered in pass 1 gets the type the body returns, for the callers inferred after this class
                 const target = method.static ? self.staticType : self.instanceType;
@@ -362,6 +361,7 @@ export class TypeInferenceClassDeclarationPlugin
             {
                 context.enterScope(classDecl.constructor);
 
+                context.registerVariable({ name: enclosingClassVariable, type: self, mutable: false, exported: false });
                 context.registerVariable({
                     name: 'this',
                     type: self,
@@ -536,9 +536,14 @@ function computeVirtualSlots(classDecl: Located & ClassDeclaration<Type<any>>, b
         return slots;
     }
     // (a generic subclass is not in its module's program: only its clones are, and they may be elsewhere)
+    // (`export class B extends A` is a class declaration inside an export declaration)
     const hasSubclass = !!(classDecl as { extendedByTemplate?: boolean }).extendedByTemplate || [...context.modules.values()].some(module => module.output?.program?.statements.some(statement =>
-        'statementKind' in statement && statement.statementKind === 'class-declaration'
-        && baseClassName(statement as ClassDeclaration<any>) === classDecl.name));
+    {
+        const declaration = 'statementKind' in statement && statement.statementKind === 'export-declaration'
+            ? (statement as { declaration?: unknown }).declaration as typeof statement | undefined : statement;
+        return !!declaration && 'statementKind' in declaration && declaration.statementKind === 'class-declaration'
+            && baseClassName(declaration as ClassDeclaration<any>) === classDecl.name;
+    }));
     return hasSubclass ? ownMethods : undefined;
 }
 

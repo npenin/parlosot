@@ -1,5 +1,7 @@
 # State of the code and glossary
 
+> Open bugs from sections 13, 13a and 13b are also listed in `ROADMAP.md` (sections 1, 2 and 5). Remove an entry from both when it is fixed.
+
 Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and commands); section numbers below are the ones used across the guide.
 
 ---
@@ -50,12 +52,16 @@ Remove an entry when it is fixed, with a test.
    `BinaryExpression<ExpressionLite>` after the `if` chain in `emitAssignment`), depending on module order. Workaround: an explicit type.
 2. A barrel (an `index` module that only re-exports: `export { x } from './m.js'`) still compiles and links the imported module, even when nothing it exports is used. (`import type`, or an
    import whose names are all type-only, no longer does.) A limitation until tree shaking is implemented.
-3. **The natively built compiler and the Node-built one differ in 3 of 393 IR files of the compiler** (2026-12-10, after merging the
-   JSValue and Set/Map branches; was 306, then 15, then 2). All three (`plain-class.ts`, `pipeline/plugin-registry.ts`, `pipeline/runner.ts`)
-   read `x.constructor.name` on a mapped type (`{ [phase in T]?: fn } & {..}`). `member.ts` gives `constructor` the index signature's value
-   (a function) before its own `constructor` rule; from that type Node reads through `JSObject.functionProps`, native loads at offset -1 of
-   the closure (`isFunctionValue` answers differently natively, cause not found). `Set<T>` / `Map<K, V>` are no longer cloned for reference
-   types (C# mode, `JSVALUE_REFACTOR_PLAN.md`); only value types get a copy (`Set$number`).
+3. Fixed (2026-12-10): after the `incremental-build` merge (`36a24eb`) the natively built compiler threw while compiling the compiler.
+   Cause: calls on a shared `Map` reached through a ternary, a `Map | undefined`, or an alias (`type ModuleCounters = Map<string, number>`)
+   skipped the boxing, so `nextInModule` repeated labels. Fixed in `ternary.ts` and LLVM `type-inference/call.ts`, tests in
+   `shared-collection-receivers.test.ts`. The Node- and native-built compilers now write the same IR for all 396 files.
+   It broke again with later commits and was restored (2026-12-11, 399 files identical): `Object.keys` / `entries` skip a name starting
+   with `__` (`JSObject.isInternal`), so the compiler's own tables must not use such names (`tsn_process_argc`, `tsn_toNumber`; a Map's
+   `__iterator` is set apart); the natively compiled compiler has no `BigInt`, `structuredClone` or `Number.isSafeInteger` of its own
+   (`wrapInteger`, `exactIntegerText`, `cloneIR`); and what it compiles must type: a call of a `x is T` function narrows, an alias of an
+   alias keeps its arguments across modules. **Whoever adds code to `src/` should run the native self-compile** (`tmp-selfhost-drv2`,
+   `agent-guide/architecture.md`): the suite passes without it.
 4. Classes through a re-export (`export { Node } from './b.js'`), and `import * as ns` then `new ns.Node()`, are not handled by the
    same-name renaming (`resolve-import/_qualify-classes.ts`); neither are exported functions reached that way.
 

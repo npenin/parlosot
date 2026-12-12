@@ -8,7 +8,6 @@
  */
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { baseClassName } from './_inheritance.js';
-import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
 import { splitTemplate } from './_split-template.js';
 import { checkConstraints } from './_constraint-check.js';
 import { cloneWith, isObject, needsMonomorphization, some, type MethodTemplate, type Node } from './_monomorphize.js';
@@ -172,9 +171,6 @@ function shareIndependentMembers(statements: Statement[], listed: Set<string>): 
         const modifiers = declaration.modifiers as { isNative?: boolean; nativeByDirective?: boolean } | undefined;
         if (declaration.statementKind !== 'class-declaration' || !modifiers?.isNative || modifiers.nativeByDirective
             || !Array.isArray(declaration.types) || !declaration.types.length)
-            continue;
-        // the runtime collections keep one layout, which other runtime code reads (inspect.tsn)
-        if (hiddenConstructorArgumentsOf(declaration.name as string))
             continue;
         const base = splitTemplate(declaration);
         if (!base)

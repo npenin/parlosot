@@ -11,6 +11,9 @@ declare module globalThis
     export type u8 = number & { readonly __brand: "u8" };
     export type u32 = number & { readonly __brand: "u32" };
     export type u64 = bigint & { readonly __brand: "u64" };
+
+    /** the bits of `value` seen as a `T` of the same size (`number` and `u64`, `u64` and `ptr` ...): no conversion */
+    export function bitcast<T, U = unknown>(value: U): T;
 }
 // the runtime's `Uint8Array` (uint8array.tsn) has two methods the library type lacks
 interface Uint8Array

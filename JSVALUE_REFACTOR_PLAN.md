@@ -1,5 +1,7 @@
 # Refactoring plan: the JSValue says what a value is
 
+> Open tasks are tracked in `ROADMAP.md` (section 3); this file keeps the details.
+
 Status: **decided** (2026-12-02), steps 1 and 2 done, step 3 tried and not committed. Branch: `shapes`. Builds on DYNAMIC_CALL_PLAN.md (two worlds, JSC-like words).
 
 ## Decisions
@@ -234,13 +236,25 @@ are not a representation of their own: they follow the reference types.
   `Monomorphizer.rewrite` because `value.source === null` is false there (a `null` field reads `undefined`). Now `!value.source`.
   The Node-built and the natively built compiler give the same IR on programs using `Set<number>`, `Set<string>`, `Map<string, Foo>`,
   `Map<number, boolean>`, an alias to `Map`, `Box<number>` / `Box<string>`.
-- **(b) not done for `Set` / `Map`.** Splitting them (`splitTemplate`) puts a shared base class under them: the struct then starts with a
-  vtable word, and `inspect.tsn` reads the layout at fixed offsets (`console.log(set)` printed garbage). Only `clear` and `toString` do not
-  depend on `T`, so there is little to share. The exemption `hiddenConstructorArgumentsOf` in `_templates.ts` stays; to lift it,
-  `inspect.tsn` has to read the layout after the vtable word. Splitting other generic classes works as before.
+- **Member tables and `Iterable` (2026-12-10, user decision).** No runtime file copies the layout of `Map` / `Set` any more:
+  - A native object made a value (`JSNative`, value.tsn) carries the member table registered for its tag (`NativeMembers`: names, getters,
+    adapters `(target, args: any[]) => any`). collections.tsn registers the tables of `Map` (10) and `Set` (11) at program start (module
+    initializers); their adapters read and write the slots through the shapes (the shapes stay). `console.log` walks a native object through
+    its `size` and `__iterator`, the members of `any` (`w.get(k)`, `u.size`) call the table: `onMap` / `onSet` / `AnyMap` / `AnySet` /
+    `MapSlots` / `SetSlots` are gone, the slot helpers they shared are `SlotValues` (value.tsn).
+  - `for..of` over a native class iterates what its `[Symbol.iterator]()` (`__iterator`) returns, an array: `Map` its `entries()`, `Set` its
+    `values()` (for-statement.ts no longer names them). Generic iterator classes (`SetIterator<T>`) were tried: the shared copy of a generic
+    class other than `Map` / `Set` hands its `T` to callers unconverted (a field or getter typed `T` reads as an untyped value), so they wait for
+    step (c) for all generic classes.
+  - With nothing reading their layout, `Map` / `Set` are split like other generic classes (`Map$shared`, step (b)); the exemption in
+    `_templates.ts` is gone.
+  - Typing: a written `Map<..>` / `Set<..>` resolves to the built-in surface of `_types.ts`; a member it does not list is looked up on the
+    registered runtime class (`member.ts`), so runtime code reaches the runtime members. The surface declares `__iterator`.
+  - Fixed on the way: a native base class whose subclasses are `export class .. extends` had no vtable word while they had one (`class.ts`);
+    a class declared `type opaque` when first named and defined later in the module was declared twice (`ModuleRenderPlugin.ts`).
 - **(d) partly.** Cloning no longer depends on a collection name; the `templateOf(...) === 'Map' / 'Set'` checks in `new.ts`, `call.ts`,
-  `instantiate.ts`, `for-statement.ts`, `_implicit-casts.ts`, `string-usage.ts` and the registrations in `extensions/llvm.ts` are still there
-  (they handle typed copies and `for..of`, not the cloning). Not touched.
+  `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts` and the registrations in `extensions/llvm.ts` are still there (they handle typed
+  copies, `Array.from`, `new Set(set)`, not the cloning). `for-statement.ts` no longer names them.
 - **Open:** whole-compiler comparison (`tmp-selfhost-drv2/self.tsn`): 392 IR files each, 377 identical, 15 differ. In those, the natively
   built compiler calls the erased `Map.get` (declared `i8*`) with a `%class.JSObject*` result type and no bitcast, where the Node-built one
   returns `i8*` and bitcasts: the native one is the wrong one (type mismatch in the IR). Cause not found (`convertResult` in `erasure.ts`
@@ -301,7 +315,7 @@ Left, in this order:
    explicit growable form first.
 3. **`ECMAScriptArray<JSNative<T>>` does not exist** (`JSNative` is only the wrapper of native objects in `value.tsn`), so a growable native array cannot be written yet.
    `array-slots-self-describing.test.ts` (typed `i32[]` / `u8[]` seen as `any`) is `todo` for that reason.
-4. The `any` view of a `TypedArray`, then delete `kind`, `stampArray`, `array-kinds.ts`.
+4. ~~The `any` view of a `TypedArray`~~ (decided 2026-12-10: no dynamic view, an explicit cast; see below), then delete `kind`, `stampArray`, `array-kinds.ts`.
 5. `TypedArray` methods beyond `fill` (`subarray`, `slice`, `at`, `map`, `set`...), and `Uint8Array` as one of its named instances.
 The class gets its index signature from a name check (`templateOf(..) === 'TypedArray'`, like `Uint8Array`), until indexer syntax exists (TODO in `class.ts`).
 
@@ -318,3 +332,25 @@ elements stored raw; plain number literals are converted to the element type). T
 **Literals in every position (2026-12-09):** an argument, a `return`, a property of an object literal, a field assigned in a constructor and a plain assignment all build the `TypedArray`
 (test in `pointer-typed.test.ts`). The type the literal is stored as is noted on the node by `contextualizeObjectLiteral` (`typedArrayTarget`, `_implicit-casts.ts`), which the declaration,
 return, call-argument and `=` (`binary.ts`) paths already call. 1128 tests, 0 fail, 7 todo.
+
+**A native array held as a JSValue; index types (user decision, 2026-12-10):** `any` is a JSValue, nothing more. A `TypedArray` held in one is not indexed dynamically
+(no element width read from the object): the code casts it back explicitly, `(v as i32[])[1]` or `(v as TypedArray<u8>)[0]`, which already worked. A `TypedArray` is indexed
+by `u8`, `u16`, `u32` or `number` only (`isNativeIndex`, `member.ts`); a `number` index is unboxed to an integer (converted to `i32` by the emitter, as before; above 2^31 it would need `as u32`). Any other index (`string`, a JSValue)
+is a compile error: `a native array is indexed by u8, u16, u32 or number, not <type>`. Fixed with it: an unsigned index was read as signed by the `getelementptr`
+(`250 as u8` from a variable read element -6); `unsignedIndex` (`array-emit.ts`) widens it with zeros, on reads (`member-emit.ts`) and writes (`binary-emit.ts`).
+`Pointer<T>` keeps any integer index (signed offsets are legitimate there). Tests: three more in `pointer-typed.test.ts`.
+
+**Signed indexes, `Pointer<T>` kept out of sight, bounds checks (user decisions, 2026-12-10):** a signed index on a `TypedArray` is a compile error; it goes through an
+explicit cast to an unsigned type (test in `pointer-typed.test.ts`). `Pointer<T>` is avoided as much as possible: memory holding `T`s is a `TypedArray<T>`, which checks every
+index. Done: every indexed read and write of a `TypedArray` compares the index to `length` first (`checkTypedArrayIndex`, `array-emit.ts`; unsigned compare on 64 bits, so a
+negative `number` is outside too). Outside the range nothing is read or written and `TypedArrayRange.outOfRange` (`typed-array.tsn`) prints
+`TypedArray: index <i> out of range (length <n>)` and exits with 1, like an uncaught `IndexOutOfRangeException` in C# (user's choice). The runtime's hash tables no longer touch
+`data`: they `release()` the old table and make a new `TypedArray<u32>`. `Pointer<T>` is now used only by `TypedArray` itself (`private data`). Open: a negative index shows as its unsigned value in the message; `Pointer<T>` still takes signed indexes (only `TypedArray` uses it).
+
+**`private` is enforced (2026-12-10, user):** a member declared `private` (field, method, accessor, static, constructor parameter property) is used only from inside its class:
+its methods, static ones included, and its constructor, on `this` or on another instance. Elsewhere, a subclass included, it is a compile error `'<name>' is private to <Class>`.
+The class type lists the names (`privateMembers`, from `privateMemberNames` in `_types.ts`); every method and the constructor see their class under a hidden variable
+(`enclosingClassVariable`, registered in `class.ts`), which `member.ts` compares with the owner of the member (by template name: a copy `TypedArray$u32` is `TypedArray`).
+A generic method's copy (`_generic-calls.ts`) is a function whose first parameter is `this`: the check falls back to it. A static generic method has neither,
+so it cannot use private members yet. So `TypedArray`'s `data` (its `Pointer<T>`) cannot be reached from outside. `Lend`'s `value` is refused here now, before the
+ownership phase's `A Lend is opaque` (two tests of `ownership-lend.test.ts` and one of `ownership-map.test.ts`, `OwnedMap`'s `values`, expect the new message). Tests: `private-members.test.ts`. `protected` is still not checked.

@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import type { ClassDeclaration, FunctionDeclaration, Program } from '../../../../parser/statements/index.js';
 import type { ImportDeclaration, ImportSpecifier } from '../../../plugins/statements/import-declaration.js';
 import { ModuleScheduler } from '../../../module-scheduler.js';
+import { isExternalModule } from '../../../external-modules.js';
 import { parseLibrarySpecifier } from '../../../../shared/library-specifier.js';
 import { injectHostGlobalImports } from './global-imports.js';
 import { isStandardLibrary, StandardLibraries } from '../../../llvm/plugins/stdlib-handler.js';
@@ -94,7 +95,7 @@ function getImportReferences(node: Record<string, any>): ImportReference[]
 
 function recordImport(context: ImportResolverContext<any>, importPath: string, imports: ImportSpecifier[], position?: SourcePosition): void
 {
-    const resolvedPath = isExternalNodeModule(importPath, context.options)
+    const resolvedPath = isExternalModule(importPath, context.options)
         ? importPath
         : resolveImportPath(importPath, context.baseDir ?? process.cwd());
     const importInfo: ImportInfo = {
@@ -106,15 +107,6 @@ function recordImport(context: ImportResolverContext<any>, importPath: string, i
     context.discoveredImports ??= [];
     context.discoveredImports.push(importInfo);
     context.options.compiledModules!.get(context.options.source!)!.output!.imports[importPath] = importInfo;
-}
-
-function isExternalNodeModule(importPath: string, options: unknown): boolean
-{
-    return importPath.startsWith('node:')
-        && !!options
-        && typeof options === 'object'
-        && 'target' in options
-        && options.target === CompilationTarget.JavaScript;
 }
 
 function mergeReExports(currentExports: Record<PropertyKey, Type<any>>, importedExports: Record<PropertyKey, Type<any>> | undefined, imports: ImportSpecifier[]): void
@@ -355,7 +347,7 @@ export class ImportResolverAnalyzer
                             {
                                 const importedFrom = (declaration as ImportDeclaration).from;
                                 const currentModule = context.options.compiledModules!.get(context.options.source!)!;
-                                if (!isExternalNodeModule(importedFrom, context.options))
+                                if (!isExternalModule(importedFrom, context.options))
                                 {
                                     const importedModule = ModuleScheduler.of(context.options).advance(resolveImportPath(importedFrom, context.baseDir ?? path.dirname(context.options.source ?? process.cwd())), context.currentPhase, context.options);
                                     if (importedModule.success)
@@ -459,7 +451,7 @@ export class ImportResolverAnalyzer
         const scheduler = ModuleScheduler.of(context.options);
         for (const discovered of context.discoveredImports)
         {
-            if (isExternalNodeModule(discovered.importPath, context.options))
+            if (isExternalModule(discovered.importPath, context.options))
                 continue;
             const mdule = scheduler.advance(discovered.resolvedPath, context.currentPhase, context.options);
             if (!mdule.success && mdule.diagnostics.length === 1 && mdule.diagnostics[0]!.code === discovered.resolvedPath)
@@ -469,7 +461,7 @@ export class ImportResolverAnalyzer
         // (the modules are parsed now, and each named its own classes then: what this module imports is named the same way)
         qualifyImportedClasses(node, context.baseDir ?? process.cwd(), (from, baseDir) =>
         {
-            if (isExternalNodeModule(from, context.options))
+            if (isExternalModule(from, context.options))
                 return undefined;
             const resolved = resolveImportPath(from, baseDir);
             const program = context.options.compiledModules?.get(resolved)?.output?.program;
@@ -500,7 +492,7 @@ export class ImportResolverAnalyzer
 // been resolved (a module reached only through type-only imports is parsed, not resolved)
 setImportedDeclarationLoader((options, importerSource, from, exportedName) =>
 {
-    if (isExternalNodeModule(from, options))
+    if (isExternalModule(from, options))
         return undefined;
     const target = resolveImportPath(from, path.dirname(importerSource));
     // a declaration needs the module parsed, never run: advancing its pipeline here would compile it in the middle of another module's inference

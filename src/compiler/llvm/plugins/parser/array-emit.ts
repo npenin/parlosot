@@ -11,7 +11,8 @@ import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { LLVMEmitPlugin, type CompilerResult, type ILLVMEmitPlugin } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
-import { fromSlot, slotSize, slotType, toSlot } from '../slots.js';
+import { cast, fromSlot, slotSize, slotType, toSlot } from '../slots.js';
+import { declareRuntimeFunction } from '../runtime-declare.js';
 import { boxValue, boxingEnabled, isValuePointer, valuePointer } from '../value-emit.js';
 import { arrayKindsOf, opaqueSlots, slotKind, slotSpeaksForItself } from '../../array-kinds.js';
 import { arrayStructName } from '../../../runtime-classes.js';
@@ -106,6 +107,14 @@ export function strideOf(type: LLVMIRType): number | undefined
 }
 
 /** Pointer to element `index` of the raw data pointer `data` (an `i8*`): a slot, or a raw element of `elementType` where `storesRaw`. */
+/** an unsigned index (`u8`, `u16`, `u32`) widened with zeros: a `getelementptr` reads its indexes as signed, so `250 as u8` would be -6 */
+export function unsignedIndex(context: LLVMCodeGenContext, index: LLVMIRValue): LLVMIRValue
+{
+    return index.type.kind === 'u8' || index.type.kind === 'u16' || index.type.kind === 'u32'
+        ? cast(context, 'zext', index, { kind: 'i64' })
+        : index;
+}
+
 export function slotAddress(context: LLVMCodeGenContext, data: LLVMIRValue, index: LLVMIRValue, elementType?: LLVMIRType): LLVMIRValue
 {
     const stored = elementType && storesRaw(elementType) ? elementType : slotType;
@@ -620,8 +629,49 @@ export function isTypedArrayStruct(type: LLVMIRType): boolean
 }
 
 /** the `data` pointer of the `TypedArray<T>` `source`, typed as a pointer to its elements (`elementType`, what `T` lowers to) */
-export function typedArrayData(context: LLVMCodeGenContext, source: LLVMIRValue, structType: LLVMIRType, elementType: LLVMIRType): LLVMIRValue
+/** the function of the runtime (`typed-array.tsn`) called when an index of a `TypedArray` is outside `0 .. length - 1`: it ends the program */
+const outOfRangeFunction = 'TypedArrayRange.outOfRange';
+
+/**
+ * Checks `index` against the `length` of the `TypedArray` `source` before it is read or written: outside `0 .. length - 1`
+ * (a negative index included: it is compared as unsigned) nothing is accessed and the runtime's `outOfRange` ends the program.
+ */
+export function checkTypedArrayIndex(context: LLVMCodeGenContext, source: LLVMIRValue, structType: LLVMIRType, index: LLVMIRValue): void
 {
+    const instructions = () => context.currentBlock!.instructions;
+    const lengthField = context.nextSSA();
+    instructions().push({
+        kind: 'gep', result: lengthField, type: structType, ptr: source,
+        indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, 'length'), type: i32Type }],
+    });
+    const length = context.nextSSA();
+    instructions().push({ kind: 'load', result: length, type: { kind: 'u32' }, ptr: { kind: 'ssa', name: lengthField, type: { kind: 'ptr', to: { kind: 'u32' } } } });
+    const lengthValue: LLVMIRValue = { kind: 'ssa', name: length, type: { kind: 'u32' } };
+    // both as 64 bits: a `u32` index above 2^31 stays positive, a negative `i32` (from a `number`) becomes a huge unsigned one
+    const wideIndex = index.type.kind === 'i64' ? index : cast(context, index.type.kind.startsWith('u') ? 'zext' : 'sext', index, { kind: 'i64' });
+    const wideLength = cast(context, 'zext', lengthValue, { kind: 'i64' });
+    const inRange = context.nextSSA();
+    instructions().push({ kind: 'icmp', result: inRange, type: { kind: 'i64' }, cond: 'ult', left: wideIndex, right: wideLength });
+    const fail = context.nextLabel('index_out_of_range'), pass = context.nextLabel('index_in_range');
+    instructions().push({ kind: 'condbr', condition: { kind: 'ssa', name: inRange, type: i1Type }, thenLabel: pass, elseLabel: fail }, { kind: 'label', text: fail });
+    const declaration = declareRuntimeFunction(context, outOfRangeFunction);
+    if (!declaration)
+        throw new Error(`Runtime function ${outOfRangeFunction} is not available`);
+    const args: LLVMIRValue[] = [cast(context, 'trunc', wideIndex, { kind: 'u32' }), lengthValue];
+    instructions().push({
+        kind: 'call',
+        func: { kind: 'var', name: `@${outOfRangeFunction}`, type: { kind: 'function', returnType: { kind: 'void' }, parameters: args.map((arg, i) => ({ name: `arg${i}`, type: arg.type })) } },
+        args,
+        type: { kind: 'void' },
+    } as never);
+    instructions().push({ kind: 'unreachable' }, { kind: 'label', text: pass });
+}
+
+/** the `data` of the `TypedArray` `source`, once `index` (when given; else the caller checks it) is checked against its `length` */
+export function typedArrayData(context: LLVMCodeGenContext, source: LLVMIRValue, structType: LLVMIRType, elementType: LLVMIRType, index?: LLVMIRValue): LLVMIRValue
+{
+    if (index)
+        checkTypedArrayIndex(context, source, structType, index);
     const dataType: LLVMIRType = { kind: 'ptr', to: elementType };
     const field = context.nextSSA();
     context.currentBlock!.instructions.push({

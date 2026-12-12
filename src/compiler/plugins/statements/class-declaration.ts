@@ -265,17 +265,17 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
                     return context;
                 const loc = { start: blockStart, end: source.getPosition() };
                 const block = body.output as Located & BlockStatement;
-                const blockName = `__static_block${staticBlocks++}`;
+                const blockName = `tsn_static_block${staticBlocks++}`;
                 // (it gives a value, so that the field it initializes has a type)
                 (block.statements as unknown[]).push({ statementKind: 'return', value: Object.assign(new ConstantExpression(0), { loc }), loc });
                 methods.push({
                     type: 'function-declaration', name: blockName, isAsync: false, isOwned: false, parameters: [], returnType: undefined, generic: undefined,
-                    body: block, visibility: 'private', static: true, loc,
+                    body: block, visibility: 'public', static: true, loc,
                 } as unknown as Located & ClassMethod<TNative>);
                 const call = Object.assign(new CallExpression(
                     Object.assign(new ParameterExpression(name), { loc }) as any,
                     Object.assign(new ConstantExpression(blockName), { loc }) as any, [], false), { loc });
-                properties.push({ statementKind: 'class-property', name: `${blockName}$done`, optional: false, visibility: 'private', static: true, readonly: false, initializer: call, loc } as unknown as ClassProperty<Type<TNative>>);
+                properties.push({ statementKind: 'class-property', name: `${blockName}$done`, optional: false, visibility: 'public', static: true, readonly: false, initializer: call, loc } as unknown as ClassProperty<Type<TNative>>);
                 source.skipWhitespaceAndComments(context.tokens);
                 continue;
             }

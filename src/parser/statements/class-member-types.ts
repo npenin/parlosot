@@ -45,6 +45,8 @@ export interface ClassMethod<TNative> extends ExpressionLite
     /** `*name() {}` */
     readonly isGenerator?: boolean;
     readonly body?: Located & BlockStatement | undefined;
+    /** `static inline name()`: see `FunctionSignature.isInline` */
+    readonly isInline?: boolean | undefined;
 }
 
 /**

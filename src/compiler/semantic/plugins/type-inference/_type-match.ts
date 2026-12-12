@@ -1415,7 +1415,8 @@ function subst<Kind>(type: Type<Kind>, env: Map<string, Type<Kind>>): Type<Kind>
                 const v = subst(o.indexSignature.valueType, env);
                 if (k !== o.indexSignature.keyType || v !== o.indexSignature.valueType)
                 {
-                    newIdx = { keyType: k, valueType: v };
+                    // (the rest kept: `keyPrefix`, the names a mapped type `[key in `can_${P}`]` covers)
+                    newIdx = { ...o.indexSignature, keyType: k, valueType: v };
                     propsChanged = true;
                 }
             }

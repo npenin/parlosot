@@ -43,6 +43,8 @@ export class ClassMethodPlugin<TNative = string> implements ParserWalkerPlugin<L
     {
         parser.registerScopedModifier({ modifier: 'Async', token: new Token('async') }, 'class-method');
         parser.registerScopedModifier({ modifier: 'Static', token: new Token('static') }, 'class-method');
+        parser.registerScopedModifier({ modifier: 'Inline', token: new Token('inline') }, 'class-method');
+        parser.nonReservedKeywords.add('inline');
     }
 
     can_parse(source: StringCursor, context: ParseContext, parser: Parser<TNative>, previous?: Located & ExpressionLite): boolean
@@ -237,6 +239,7 @@ export class ClassMethodPlugin<TNative = string> implements ParserWalkerPlugin<L
             visibility: modifiers.visibility ?? 'public',
             static: modifiers.isStatic ?? false,
             ...(isGenerator ? { isGenerator: true } : {}),
+            ...(modifiers.isInline ? { isInline: true } : {}),
             loc: { start, end: source.getPosition() }
         };
 

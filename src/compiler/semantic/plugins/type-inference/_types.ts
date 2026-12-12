@@ -214,6 +214,8 @@ export interface ClassType<TNative>
     ownMethods?: Set<string>;
     /** names of the static fields: read from their storage, even when they hold a function (unlike a static method) */
     staticFields?: Set<string>;
+    /** names of the members this class declares `private` (fields, methods, accessors, constructor parameter properties, static ones too): only the class itself uses them */
+    privateMembers?: Set<string>;
     /**
      * Virtual dispatch table layout (method names, base slots first). Present on every class of an
      * inheritance hierarchy; instances then carry the table pointer in their first field (`__vtable`).
@@ -334,6 +336,8 @@ ArrayClassType.instanceType.properties.set('concat', {
     // `[index, value]` pairs: each a tuple (an array of slots), built by the runtime's `entries()` / `values()`
     method('entries', [], arrayOf({ kind: 'tuple', elements: [{ type: numberType }, { type: T }] } as any));
     method('values', [], arrayOf(T));
+    // `[Symbol.iterator]()`: the array itself
+    method('__iterator', [], arrayOf(T));
     method('reduce', [{ name: 'callback', type: callback(U, U, T, numberType) }, { name: 'initial', type: U }], U, [{ kind: 'typeParam', name: 'U' }]);
 }
 // (an empty array has nothing to give)
@@ -733,6 +737,9 @@ for (const [name, descriptor] of Object.entries({
     entries: method([], arrayOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })),
 }))
     (MapClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+// `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its entries)
+// (set apart: `Object.entries` does not list a name starting with `__`, which the runtime keeps for itself)
+(MapClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })));
 
 /**
  * The standard `Error`, a plain (prototype based) class implemented by `ecmascript-base/error.tsn`.
@@ -778,6 +785,8 @@ for (const [name, descriptor] of Object.entries({
     union: method([['other', selfRef('Set', SetClassType, ['T'])]], selfRef('Set', SetClassType, ['T'])),
 }))
     (SetClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+// `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its values; set apart like Map's)
+(SetClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf(typeParamRef('T'))));
 
 /** `RegExp`: typing surface of the runtime class in `ecmascript-base/regexp.tsn` (like `Map`). */
 export const RegExpClassType: ClassType<PrimitiveKind> = {
@@ -825,6 +834,18 @@ const objectFunction = (returnType: Type<PrimitiveKind>, implementation?: string
     readonly: true
 });
 
+/** `Object.freeze(o)` and the others that hand back the object they were given: `(o: T, ...rest) => T` */
+const sameObjectFunction = (...rest: { name: string; type: Type<PrimitiveKind> }[]): PropertyDescriptor<PrimitiveKind> => ({
+    type: {
+        kind: 'function',
+        parameters: [{ name: 'o', type: { kind: 'typeRef', name: 'T' }, optional: false, rest: false }, ...rest.map(parameter => ({ ...parameter, optional: false, rest: false }))],
+        returnType: { kind: 'typeRef', name: 'T' },
+        typeParams: [{ kind: 'typeParam', name: 'T' }],
+    } as unknown as FunctionType<PrimitiveKind>,
+    optional: false,
+    readonly: true,
+});
+
 /** Minimal `Object` global: enough surface for type inference; runtime support is future work. */
 export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
     kind: 'object',
@@ -846,6 +867,18 @@ export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
             readonly: true,
         }],
         ['getOwnPropertyNames', objectFunction(stringArrayType)],
+        ['defineProperty', sameObjectFunction({ name: 'key', type: anyType }, { name: 'attributes', type: anyType })],
+        ['getOwnPropertyDescriptor', {
+            type: { kind: 'function', parameters: [{ name: 'o', type: anyType, optional: false, rest: false }, { name: 'key', type: anyType, optional: false, rest: false }], returnType: anyType } as FunctionType<PrimitiveKind>,
+            optional: false,
+            readonly: true,
+        }],
+        ['freeze', sameObjectFunction()],
+        ['seal', sameObjectFunction()],
+        ['preventExtensions', sameObjectFunction()],
+        ['isFrozen', objectFunction(booleanType)],
+        ['isSealed', objectFunction(booleanType)],
+        ['isExtensible', objectFunction(booleanType)],
         ['create', objectFunction(anyType)],
         ['getPrototypeOf', objectFunction(anyType)],
         ['entries', objectFunction({ kind: 'typeRef', name: 'unknown[][]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [unknownArrayType] }, 'ObjectRuntime.entriesOf')],
@@ -970,12 +1003,19 @@ export const BuiltInTypes = {
     parseInt: parseIntType,
     parseFloat: parseTextType,
     /** what `Number(text)` on a string is rewritten into */
-    __toNumber: parseTextType,
+    tsn_toNumber: parseTextType,
     true: { kind: 'literal', parent: booleanType, value: true, tokenType: 'constant' },
     false: { kind: 'literal', parent: booleanType, value: false, tokenType: 'constant' },
     // (any value: converted to a number by ToNumber at run time)
     isFinite: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isFiniteOf' } as FunctionType<PrimitiveKind>,
     isNaN: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isNaNOf' } as FunctionType<PrimitiveKind>,
+    /** `bitcast<u64>(x)`: the same bits seen as another type of the same size (`number` and `u64`, `u64` and `ptr` ...): llvm/plugins/parser/call-emit.ts */
+    bitcast: {
+        kind: 'function',
+        parameters: [{ name: 'value', optional: false, rest: false, type: { kind: 'typeRef', name: 'U' } }],
+        returnType: { kind: 'typeRef', name: 'T' },
+        typeParams: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }],
+    } as unknown as FunctionType<PrimitiveKind>,
 } satisfies Record<string, Type<any>>;
 /** the element type of an array type: `Array<T>` as a reference, or a specialized array class (which remembers its type arguments) */
 export function arrayElementOf<Kind>(type: Type<Kind> | undefined): Type<Kind> | undefined
@@ -1002,4 +1042,22 @@ export function isNativeElementType(type: { kind: string; name?: string; base?: 
     const native = element.native;
     // (`ptr[]` stays an `Array`: the runtime grows lists of raw pointers, and has no explicit growable form for them yet)
     return ['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'float', 'double'].includes(native.kind);
+}
+
+/** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */
+export const enclosingClassVariable = '#class';
+
+/** the names a class declaration makes `private`: the members of `groups` (its fields, methods and accessors, static or not) and its constructor parameter properties */
+export function privateMemberNames(groups: { name: unknown; visibility?: string }[][], parameters: { name: unknown; propertyModifiers?: { visibility?: string } }[] | undefined): Set<string>
+{
+    const names = new Set<string>();
+    for (const group of groups)
+        for (const member of group)
+            if (member.visibility === 'private' && typeof member.name === 'string')
+                names.add(member.name as string);
+    if (parameters)
+        for (const parameter of parameters)
+            if (parameter.propertyModifiers?.visibility === 'private' && typeof parameter.name === 'string')
+                names.add(parameter.name as string);
+    return names;
 }

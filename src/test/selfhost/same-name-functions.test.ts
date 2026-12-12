@@ -41,4 +41,28 @@ export function main(): i32
         });
         assert.equal(out, '21\n');
     });
+
+    it('a local variable or parameter with the name of a function of the module is not the function', () =>
+    {
+        const out = runProgram(`
+function scale(x: number): number { return x * 10; }
+
+function local(): number
+{
+    const scale = 3;
+    return scale + 1;
+}
+
+function param(scale: number): number { return scale + 2; }
+
+function lambda(): number { return [5].map(scale => scale + 3)[0]!; }
+
+export function main(): i32
+{
+    console.log(local() + ':' + param(1) + ':' + lambda() + ':' + scale(2));
+    return 0 as i32;
+}
+`, {});
+        assert.equal(out, '4:3:8:20\n');
+    });
 });
