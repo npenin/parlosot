@@ -68,7 +68,10 @@ Encoding and memory:
 - [ ] Remove the bare-pointer rule and `Value.rawSlot` (uniform closure entry).
 - [ ] Out-of-range reads of number and boolean arrays (and a generic `v?: T` holding a number) give garbage or `NaN`.
 - [ ] GC: `GC_malloc_atomic` for byte buffers; verify Linux and x86_64; musl builds do not collect.
-- [ ] Decide inlining: link-time (`-O` only) or compiler-emitted.
+- [x] Decide inlining: compiler-emitted (the property cache check at each site, and `inline` functions copied into the calling
+  module for LLVM to inline under `-O`).
+- [ ] Store numbers so that a property read or write needs no conversion, if it still shows in profiles after the inline
+  `Value` conversions.
 
 ## 4. ECMAScript runtime and test262
 
@@ -86,7 +89,12 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
     unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
   - [x] Untyped values in `.js` are `any`; `isNaN` / `isFinite`; `Symbol`; `BigInt` (arithmetic other than `+` on two
     values that are both only `any` still works on doubles).
-- [ ] Phase B, object model: descriptors and accessors (in progress on `shapes`), prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
+- [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
+  - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
+    `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
+  - [ ] A getter or setter given to `defineProperty` gets no `this` (arrow functions and closures work).
+  - [ ] `getOwnPropertyDescriptor(..).get` of a class accessor returns the internal wrapper, which cannot be called.
+  - [ ] `console.log` calls the getters of an object instead of printing `[Getter]`.
 - [ ] Phase C, language semantics (destructuring, classes, generators, TDZ, per-iteration bindings, async and a microtask queue, …).
 - [ ] Phase D, early errors as `SyntaxError` (can run in parallel with C).
 - [ ] Phase E, built-ins as dialect classes (Object → Error → Array → String → … → Temporal → Atomics). Map and Set become fully compliant; decide header or `JSNative` for them.
@@ -96,7 +104,7 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 - [ ] Phase I: annexB and intl402 (own CLDR, Unicode and tz tables as submodules).
 - [ ] Proxy: `apply` / `construct`, the remaining traps, `Proxy.revocable`, typed records behind a proxy.
 - [ ] Async core (`node:fs/promises`, parallel parse). Design it before the loader's `fs.readFile`.
-- [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, `Object.keys` / `entries` on class instances, float parse in `Number(x)`.
+- [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
 - [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
 
 ## 5. Language and backend gaps (probes of 2026-11-30)
@@ -114,6 +122,8 @@ drop it here if it already passes.
 - [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
 - [ ] A `this:` parameter on a function expression shifts every argument.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
+- [ ] `any + any` gives a wrong sum (`0` or `NaN`) when the result is typed `number`: `values[0] + values[1]`, `o.a + o.b`.
+- [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
@@ -172,7 +182,8 @@ Stages 0 to 6 are done.
 - [ ] Run the `cbindgen` path for Rust crates.
 - [ ] `llvm.d.ts` and editor typings for `lib:` imports and the new types.
 - [ ] Self-host: `src/ffi/` needs `node:child_process`.
-- [ ] Check the operators of `i16 u16 i64 u64 f32 f64` and their struct fields.
+- [ ] Check the operators of `i16 u16 f32 f64` and their struct fields (`u64` and `i64` have theirs since `inline` functions;
+  their struct fields are not checked).
 - [ ] A function stored in a variable or a field is a closure, not a C function pointer.
 - [ ] `"x" as ptr` returns the string object, not the characters.
 - [ ] Memory held only by a C library is not scanned by the collector.
@@ -212,8 +223,15 @@ Stages 0 to 6 are done.
 - [ ] Non-ECMAScript runtime modules (`AnyMembers`, `ObjectRuntime`, …).
 - [ ] `native` and `owned` as decorators for TypeScript compatibility (imported from a fake module?).
 - [ ] Move compiler code to `.tsn` step by step, to use the dialect (`owned` and `native` classes).
-- [ ] Pure (deterministic) functions; only pure functions can be inlined.
-- [ ] More performance work.
+- [x] Pure (deterministic) functions; only pure functions can be inlined: `inline function` / `static inline`, checked on the
+  IR (`llvm/inline-check.ts`), with `bitcast<T>(x)` to read bits.
+  - [ ] Allow reading fields of parameters (`o.x`), if a helper needs it.
+  - [ ] Unoptimized builds (`llc`) do not inline: they call the local copy. The JavaScript backend neither inlines nor checks.
+  - [ ] Editors reject `inline` in `.tsn` files (it is not TypeScript).
+  - [ ] Document `inline` and `bitcast` in `agent-guide/`.
+- [ ] More performance work. Property reads and writes are cached inline (4 inline slots per object).
+  - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
+  - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [ ] The CLI `--help` says the default preset is `full`; it is `none`.
