@@ -63,7 +63,8 @@ Native arrays as `TypedArray<T>`:
 
 Encoding and memory:
 - [ ] Keep `null` apart from `undefined` in typed storage (a `null` type through inference and lowering).
-- [ ] Symbol and BigInt tags. `i64` / `u64` boxed as BigInt or kept out of boxed storage.
+- [ ] Symbol (tag 12) and BigInt (tag 14) are committed on branch `test262`. Still open: `i64` / `u64` boxed as BigInt
+  or kept out of boxed storage.
 - [ ] Remove the bare-pointer rule and `Value.rawSlot` (uniform closure entry).
 - [ ] Out-of-range reads of number and boolean arrays (and a generic `v?: T` holding a number) give garbage or `NaN`.
 - [ ] GC: `GC_malloc_atomic` for byte buffers; verify Linux and x86_64; musl builds do not collect.
@@ -73,10 +74,19 @@ Encoding and memory:
 
 → `TEST262_PLAN.md` (branch `test262`, not merged into `shapes`), `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Score on 2026-12-10: 1,172 of 101,777 (1.2%).
+Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-12, branch
+`test262`: 200 of 4,073 (4.9%; 8.7% of the tests run). The whole suite has not been measured again.
 
-- [ ] Phase A, plain JavaScript: the remaining parser forms (`var a, b`, unicode escapes, comma, unary operators, labels, ASI, numeric literal forms, template literals, …); top-level statements as the entry point in the runner; `.js` untyped values become `any`; harness files compile unmodified; a local class that captures its function's variables.
-- [ ] Phase B, object model: descriptors and accessors (in progress on `shapes`), prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), `Symbol` and the well-known symbols, the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
+- [ ] Phase A, plain JavaScript (branch `test262`). Left: top-level statements as the entry point in the runner; `.js`
+  parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
+  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`); `this` in plain functions; non-ASCII
+  letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
+  - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
+    unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
+  - [x] Untyped values in `.js` are `any`; `isNaN` / `isFinite`; `Symbol`; `BigInt` (arithmetic other than `+` on two
+    values that are both only `any` still works on doubles).
+- [ ] Phase B, object model: descriptors and accessors (in progress on `shapes`), prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
 - [ ] Phase C, language semantics (destructuring, classes, generators, TDZ, per-iteration bindings, async and a microtask queue, …).
 - [ ] Phase D, early errors as `SyntaxError` (can run in parallel with C).
 - [ ] Phase E, built-ins as dialect classes (Object → Error → Array → String → … → Temporal → Atomics). Map and Set become fully compliant; decide header or `JSNative` for them.
@@ -108,6 +118,8 @@ drop it here if it already passes.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
 - [ ] An `export const n = 8` imported inside a cycle is read as a double.
+- [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test on branch `test262`).
+- [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
 - [ ] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module.
 - [ ] A class is not a value in the dialect.
