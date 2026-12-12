@@ -136,6 +136,8 @@ const runtimeSource = (file: string): string => runtimeFile(file);
 registerRuntimeModule('JSObject', runtimeSource('js-object.tsn'));
 registerRuntimeModule('Value', runtimeSource('value.tsn'));
 registerRuntimeModule('Symbol', runtimeSource('value.tsn'));
+registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
+registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
@@ -219,6 +221,8 @@ registerBoxTag('Map', 10);
 registerBoxTag('Set', 11);
 registerBoxTag('Symbol', 12);
 registerBoxTag('RegExp', 13);
+registerBoxTag('BigInt', 14);
+registerTypeofName('BigInt', 'bigint');
 registerTypeofName('Symbol', 'symbol');
 registerPropertyKeyFunction('Symbol', 'Symbol.keyText');
 registerImplicitImport({ name: 'OwnedMap', from: runtimeSource('owned-map.tsn'), when: 'used' });
@@ -237,6 +241,17 @@ registerImplicitImport({ name: 'setTimeout', from: runtimeSource('async.tsn'), w
 registerImplicitImport({ name: 'clearTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'JSON', from: runtimeSource('json.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Symbol', from: runtimeSource('value.tsn'), when: 'used' });
+registerImplicitImport({ name: 'BigInt', from: runtimeSource('bigint.tsn'), when: 'used' });
+// `BigInt(value)` becomes a call of `BigIntValue.from`
+const isBigIntCall = (node: unknown): boolean =>
+{
+    const call = node as { type?: unknown; source?: unknown; method?: { type?: unknown; name?: unknown } };
+    if (call.type !== 'call')
+        return false;
+    const owner = call.source as { type?: unknown; name?: unknown } | undefined;
+    return !owner && call.method?.type === 'param' && call.method.name === 'BigInt' || owner?.type === 'param' && owner.name === 'BigInt';
+};
+registerImplicitImport({ name: 'BigIntValue', from: runtimeSource('value.tsn'), when: 'used', triggeredBy: isBigIntCall });
 // weak collections hold their keys strongly (nothing is ever freed anyway): the same runtime classes
 registerImplicitImport({ name: 'TypedArray', from: runtimeSource('typed-array.tsn'), when: 'always' });
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });

@@ -347,4 +347,30 @@ export function main(): i32
             ].join('\n')});
         assert.equal(out, '3 2 Infinity 3 3 42 42\n0 0.5 5 31 31 5 3 15 8 8 1000 1000\npq 20 6\n12 21 7 2\n');
     });
+
+    it('BigInt: literals of any size, the operators, typeof, equality, and mixing with values known only at run time', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    const a = 10n, b = 3n;
+    console.log(String(a + b), String(a - b), String(a * b), String(a / b), String(a % b), String(a ** b), String(-a), String(~a), !0n);
+    console.log(a < b, a > b, a === 10n, a !== b, String(a << 100n), String(-a >> 1n), String(a & b), String(a | b), String(a ^ b));
+    var x = 7n;
+    x += 1n;
+    console.log(String(x - 2n), String(x * x), String(x + 1n), x === 8n, typeof x, a == 10, String(0x1Fn));
+    function add(p, q) { return p + q; }
+    console.log(String(add(1n, 2n)), add(1n, "a"), String(BigInt("123456789012345678901234567890") + 1n), String(BigInt(42)));
+}
+`});
+        assert.equal(out, '13 7 30 3 1 1000 -10 -11 true\nfalse true true true 12676506002282294014967032053760 -5 2 11 9\n6 64 9 true bigint true 31\n3 1a 123456789012345678901234567891 42\n');
+    });
 });

@@ -29,6 +29,7 @@ import { NewPlugin } from '../parser/plugins/new-plugin.js';
 // import { AsOperatorPlugin } from '../parser/plugins/as-operator-plugin.js';
 import { NonNullAssertionPlugin } from '../parser/plugins/non-null-assertion-plugin.js';
 import { stringOperators as stringOperators } from '../compiler/plugins/ecmascript-base/string.operators.js'
+import { bigintOperators } from '../compiler/plugins/ecmascript-base/bigint.operators.js';
 import { booleanOperators as booleanOperators } from "../compiler/plugins/ecmascript-base/boolean.js";
 import { intersectionOperator } from "../parser/plugins/type/intersection-plugin.js";
 import { unionOperator, prefix as prefixUnionOperator } from "../parser/plugins/type/union-plugin.js";
@@ -150,6 +151,7 @@ export const TypeScriptExtension: Extension<any> = {
         new ImportResolverAnalyzer(),
         new RegexPlugin(),
         operatorPluginOf(stringOperators),
+        operatorPluginOf(bigintOperators),
         operatorPluginOf(booleanOperators),
         // Member access and calls
         new MemberPlugin(),

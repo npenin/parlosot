@@ -128,7 +128,7 @@ export const cases: Record<string, ConformanceCase[]> = {
         { name: 'JSON.stringify', main: 'console.log(JSON.stringify({ a: 1 }));' },
         { name: 'JSON.parse', main: 'const o: any = JSON.parse("{\\"a\\":1}"); console.log(`${o.a}`);' },
         { name: 'Symbol', main: 'const s = Symbol("a"); console.log(s.toString());' },
-        { name: 'BigInt', main: 'const b = 10n; console.log(`${b}`);', known: 'compile-error' },
+        { name: 'BigInt', main: 'const b = 10n; console.log(`${b}`);' },
         { name: 'Date', main: 'console.log(`${new Date(0).getUTCFullYear()}`);' },
         { name: 'Float64Array', main: 'const a = new Float64Array(2); a[0] = 1.5; console.log(`${a[0]}`);', known: 'compile-error' },
         { name: 'WeakRef', main: 'const o = { a: 1 }; const r = new WeakRef(o); console.log(`${r.deref()!.a}`);' },

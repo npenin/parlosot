@@ -161,6 +161,14 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         (expression.arguments as unknown[]).push(at(new ParameterExpression('undefined')));
                 }
             }
+            // `BigInt(value)` -> `BigIntValue.from(value)`
+            if (!expression.source && expression.method.type === ExpressionType.ParameterExpression && (expression.method as { name?: unknown }).name === 'BigInt'
+                && expression.arguments.length === 1)
+            {
+                const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
+                expression.source = at(new ParameterExpression('BigIntValue')) as any;
+                expression.method = at(new ConstantExpression('from')) as any;
+            }
             // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `__toNumber(x)` on strings
             if (!expression.source && expression.method.type === ExpressionType.ParameterExpression
                 && ((expression.method as { name?: unknown }).name === 'Boolean' || (expression.method as { name?: unknown }).name === 'Number')

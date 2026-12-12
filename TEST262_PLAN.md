@@ -153,7 +153,11 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
 - [x] Unary `+` (ToNumber); `$` and `\u` escapes in identifiers; every numeric literal form (`0..toString()`, `.5`, `5.`,
   `0B`/`0O`/`0X`, legacy octal); `for (k in o)` / `for ([a, b] of xs)` / `for (o.p of xs)` heads; destructuring assignment
   as a statement (`[a, b] = [b, a];`, `({ p } = o);`, with defaults, rest and member targets). Smoke: 194 / 4 073,
-  0 regressions. Still to do: BigInt literals (needs a BigInt value type), `$262`, nested pattern
+  0 regressions.
+- [x] `BigInt` (decision of 2026-12-12): an arbitrary-precision class (`bigint.tsn`), boxed with tag 14; literals, the
+  operators (`bigint.operators.ts`, rewritten into calls), `typeof`, equality, `BigInt(x)`. Smoke: 200 / 4 073.
+  Missing: `asIntN` / `asUintN`, `toString(radix)`, `TypeError` / `RangeError` classes, arithmetic other than `+` between
+  two BigInts that are both only `any`, `+=` of a BigInt to a string. Still to do: BigInt literals (needs a BigInt value type), `$262`, nested pattern
   defaults in `let` and destructuring assignment of `[]` (`let [[x] = [4]] = []`, `[m = 4] = []` fail type checking), non-ASCII
   letters in identifiers, `#x in o`, destructuring assignment as an expression (`a = [b] = v`).
 
