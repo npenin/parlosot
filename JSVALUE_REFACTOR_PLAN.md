@@ -1,5 +1,7 @@
 # Refactoring plan: the JSValue says what a value is
 
+> Open tasks are tracked in `ROADMAP.md` (section 3); this file keeps the details.
+
 Status (2026-12-11): steps 1 to 4 done, 5 and 6 partly done, 7 not started. Native arrays are `TypedArray<T>`, with checked indexes and private storage.
 **Where we stand** and **Task list** follow the decisions; everything after them is the log, oldest first.
 Builds on DYNAMIC_CALL_PLAN.md (two worlds, JSC-like words).
@@ -339,13 +341,25 @@ are not a representation of their own: they follow the reference types.
   `Monomorphizer.rewrite` because `value.source === null` is false there (a `null` field reads `undefined`). Now `!value.source`.
   The Node-built and the natively built compiler give the same IR on programs using `Set<number>`, `Set<string>`, `Map<string, Foo>`,
   `Map<number, boolean>`, an alias to `Map`, `Box<number>` / `Box<string>`.
-- **(b) not done for `Set` / `Map`.** Splitting them (`splitTemplate`) puts a shared base class under them: the struct then starts with a
-  vtable word, and `inspect.tsn` reads the layout at fixed offsets (`console.log(set)` printed garbage). Only `clear` and `toString` do not
-  depend on `T`, so there is little to share. The exemption `hiddenConstructorArgumentsOf` in `_templates.ts` stays; to lift it,
-  `inspect.tsn` has to read the layout after the vtable word. Splitting other generic classes works as before.
+- **Member tables and `Iterable` (2026-12-10, user decision).** No runtime file copies the layout of `Map` / `Set` any more:
+  - A native object made a value (`JSNative`, value.tsn) carries the member table registered for its tag (`NativeMembers`: names, getters,
+    adapters `(target, args: any[]) => any`). collections.tsn registers the tables of `Map` (10) and `Set` (11) at program start (module
+    initializers); their adapters read and write the slots through the shapes (the shapes stay). `console.log` walks a native object through
+    its `size` and `__iterator`, the members of `any` (`w.get(k)`, `u.size`) call the table: `onMap` / `onSet` / `AnyMap` / `AnySet` /
+    `MapSlots` / `SetSlots` are gone, the slot helpers they shared are `SlotValues` (value.tsn).
+  - `for..of` over a native class iterates what its `[Symbol.iterator]()` (`__iterator`) returns, an array: `Map` its `entries()`, `Set` its
+    `values()` (for-statement.ts no longer names them). Generic iterator classes (`SetIterator<T>`) were tried: the shared copy of a generic
+    class other than `Map` / `Set` hands its `T` to callers unconverted (a field or getter typed `T` reads as an untyped value), so they wait for
+    step (c) for all generic classes.
+  - With nothing reading their layout, `Map` / `Set` are split like other generic classes (`Map$shared`, step (b)); the exemption in
+    `_templates.ts` is gone.
+  - Typing: a written `Map<..>` / `Set<..>` resolves to the built-in surface of `_types.ts`; a member it does not list is looked up on the
+    registered runtime class (`member.ts`), so runtime code reaches the runtime members. The surface declares `__iterator`.
+  - Fixed on the way: a native base class whose subclasses are `export class .. extends` had no vtable word while they had one (`class.ts`);
+    a class declared `type opaque` when first named and defined later in the module was declared twice (`ModuleRenderPlugin.ts`).
 - **(d) partly.** Cloning no longer depends on a collection name; the `templateOf(...) === 'Map' / 'Set'` checks in `new.ts`, `call.ts`,
-  `instantiate.ts`, `for-statement.ts`, `_implicit-casts.ts`, `string-usage.ts` and the registrations in `extensions/llvm.ts` are still there
-  (they handle typed copies and `for..of`, not the cloning). Not touched.
+  `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts` and the registrations in `extensions/llvm.ts` are still there (they handle typed
+  copies, `Array.from`, `new Set(set)`, not the cloning). `for-statement.ts` no longer names them.
 - **Open:** whole-compiler comparison (`tmp-selfhost-drv2/self.tsn`): 392 IR files each, 377 identical, 15 differ. In those, the natively
   built compiler calls the erased `Map.get` (declared `i8*`) with a `%class.JSObject*` result type and no bitcast, where the Node-built one
   returns `i8*` and bitcasts: the native one is the wrong one (type mismatch in the IR). Cause not found (`convertResult` in `erasure.ts`

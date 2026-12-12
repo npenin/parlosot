@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { Expression } from '../../../../parser/expressions/expression.js';
 import type { Parser } from '../../../../parser/parser.js';
@@ -9,8 +10,6 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 
 export class WhileStatementEmitPlugin extends LLVMEmitPlugin<Located & WhileStatement>
 {
-    private labelCounter = 0;
-
     can_emit(expression: LocatedASTNode): expression is Located & WhileStatement
     {
         return 'statementKind' in expression && expression.statementKind === 'while';
@@ -20,10 +19,11 @@ export class WhileStatementEmitPlugin extends LLVMEmitPlugin<Located & WhileStat
     {
         const block = context.currentBlock!;
 
-        const condLabel = `while.cond.${this.labelCounter}`;
-        const bodyLabel = `while.body.${this.labelCounter}`;
-        const endLabel = `while.end.${this.labelCounter}`;
-        this.labelCounter++;
+        const labelId = nextInModule('while');
+
+        const condLabel = `while.cond.${labelId}`;
+        const bodyLabel = `while.body.${labelId}`;
+        const endLabel = `while.end.${labelId}`;
 
         block.instructions.push(
             { kind: 'br', label: condLabel },

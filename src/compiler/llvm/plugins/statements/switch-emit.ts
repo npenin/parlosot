@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -10,8 +11,6 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 
 export class SwitchStatementEmitPlugin extends LLVMEmitPlugin<Located & SwitchStatement>
 {
-    private labelCounter = 0;
-
     can_emit(expression: LocatedASTNode): expression is Located & SwitchStatement
     {
         return 'statementKind' in expression && expression.statementKind === 'switch';
@@ -42,15 +41,16 @@ export class SwitchStatementEmitPlugin extends LLVMEmitPlugin<Located & SwitchSt
     {
         const block = context.currentBlock!;
 
-        const endLabel = `switch.end.${this.labelCounter}`;
+        const labelId = nextInModule('switch');
+
+        const endLabel = `switch.end.${labelId}`;
         const defaultLabel = statement.defaultCase
-            ? `switch.default.${this.labelCounter}`
+            ? `switch.default.${labelId}`
             : endLabel;
 
         const caseLabels = statement.cases.map((_, i) =>
-            `switch.case.${this.labelCounter}.${i}`
+            `switch.case.${labelId}.${i}`
         );
-        this.labelCounter++;
 
         if (statement.conditionCases)
             return this.emitConditionChain(statement, context, walker, caseLabels, defaultLabel, endLabel);

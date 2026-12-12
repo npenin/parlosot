@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TSN: the language</title>
+<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<a href="https://github.com/npenin/tsn">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+
+<div class="wrap doc"><div class="toc"><a href="#types">Native types</a><a href="#libc">Calling C</a><a href="#classes">Classes</a><a href="#modules">Modules</a><a href="#ownership">Ownership</a><a href="#ops">Custom operators</a></div>
+<article><span class="who u">For users</span><h1>The language</h1>
+<p class="lead">TSN looks like TypeScript. Files end in <code>.tsn</code>. The differences come from compiling ahead of time to LLVM.</p>
+
+<h2 id="types">Native types</h2>
+<p>Integers are written <code>i32</code>, <code>u32</code>, <code>u8</code>, plus <code>ptr</code>. They are declared as branded numbers, so a literal often needs a cast. <code>number</code> is a <code>double</code>.</p>
+<pre><code>
+const half: number = 0.5;
+let n = 0 as i32;
+n = n + (1 as i32);
+</code></pre>
+
+<h2 id="libc">Calling C</h2>
+<p><code>std:libc</code> is a built-in pseudo-module exposing C functions such as <code>puts</code>, <code>printf</code>, <code>calloc</code>, <code>memcpy</code> and <code>fopen</code>. Strings are <code>ECMAScriptString</code> objects, a class written in TSN itself, and <code>+</code> on strings calls its <code>concat</code>.</p>
+
+<h2 id="classes">Classes</h2>
+<p>A plain class behaves as in TypeScript. A <code>native</code> class has C-like layout with no header, which is what you want when C code reads the same struct.</p>
+<pre><code>
+export class Stepper
+{
+    acc: number = 0;
+    total: number = 0;
+
+    rotate(deg: number): void
+    {
+        if (deg === 0)
+            return;
+        this.acc += deg;
+    }
+}
+</code></pre>
+<p class="cap" style="margin-top:14px">a wheel input handler, ported from C</p>
+
+<h2 id="modules">Modules and name mangling</h2>
+<p>Two modules can export a function of the same name. In the LLVM target an exported function gets the symbol <code>&lt;module file name&gt;_&lt;name&gt;</code>, so they link without collision. The JavaScript output keeps the source names.</p>
+
+<h2 id="ownership">Ownership <span class="from">borrowed from Rust</span></h2>
+<p>The model is Rust's: every value has one owner, ownership can be <em>moved</em>, and a value can be <em>borrowed</em> (exclusively or read-only) without giving it up. The compiler rejects use after move and conflicting borrows. Unlike Rust it is opt-in. Mark a function or class <code>owned</code> and the compiler inserts the releases and checks moves and borrows. Nothing else changes.</p>
+<pre><code>
+owned native class Buffer
+{
+    used: i32;
+    constructor() { this.used = 0 as i32; }
+    public add(n: i32): void { this.used = this.used + n; }
+    public size(): i32 { return this.used; }
+    public drop(): void { puts("buffer dropped"); }
+}
+
+owned function measure(buffer: borrow readonly Buffer): i32 { return buffer.size(); }
+owned function fill(buffer: borrow Buffer): void { buffer.add(4 as i32); }
+owned function consume(buffer: Buffer): i32 { return buffer.size(); }
+
+owned function demo(): i32
+{
+    let buffer = new Buffer();
+    fill(borrow buffer);                     // lent, the caller keeps it
+    let length = measure(borrow readonly buffer);
+    let copy = clone buffer;
+    length = length + consume(move copy);    // given away, destroyed on return
+    // measure(borrow readonly copy);        // error: use of moved value 'copy'
+    drop buffer;                             // now, not at end of function
+    return length;
+}
+</code></pre>
+<p class="note">Full example with owned fields, <code>copy</code> classes and borrowed results: <code>examples/ownership.tsn</code>. Ownership is implemented for the LLVM backend only.</p>
+
+<h2 id="ops">Custom operators</h2>
+<p>Because operators are data, a dialect can add one without touching the core. The repository ships a <code>**</code> power operator and a <code>print</code> statement as examples in <code>extensions/</code>.</p>
+</article></div>
+<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<script src="site.js"></script>
+<script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

@@ -115,6 +115,9 @@ function isRestOfAny(type: Type<any>, typeContext: LLVMTypeInferenceContext | un
     return lowered?.kind === 'native' && isValuePointer(lowered.native);
 }
 
+/** the functions of `Object` that read or change what a property is: `ObjectRuntime.<name>` (object-runtime.tsn) */
+const objectAttributeFunctions = new Set(['defineProperty', 'getOwnPropertyDescriptor', 'getOwnPropertyNames', 'freeze', 'seal', 'preventExtensions', 'isFrozen', 'isSealed', 'isExtensible']);
+
 export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<any, any>>
 {
     can_walk(expression: ExpressionLite | Statement): expression is Located & (CallExpression<any, any>)
@@ -172,6 +175,98 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             type: runtime.returnType,
         });
         return context.pass({ kind: 'ssa', name: result, type: runtime.returnType });
+    }
+
+    /**
+     * `bitcast<T>(value)`: the bits of `value` as a `T` of the same size, no conversion (`number` and `u64` / `i64`, `u64` and a pointer or a
+     * `JSValue`, `f32` and `u32` ...). Lowered to the LLVM cast that keeps the bits; two sizes that differ are an error.
+     */
+    private emitBitcast(expression: Located & (CallExpression<any, any>), context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
+    {
+        const emitted = walker.emit(expression.arguments[0] as ASTNode as LocatedASTNode, context, walker);
+        if (!emitted.success || !isValue(emitted.output))
+            return emitted.success ? context.reportRecoverableError('bitcast argument did not produce a value', expression.loc) : emitted;
+        const target = context.getType(expression);
+        if (!target || target.kind === 'void')
+            return context.reportRecoverableError('bitcast needs the type to see the bits as: bitcast<u64>(x)', expression.loc);
+        // a number literal is a `number` (a double), whatever width its constant was given
+        const value: LLVMIRValue = emitted.output.kind === 'const-float' || emitted.output.kind === 'const-int' && !(emitted.output as { nullLiteral?: boolean }).nullLiteral && typeof emitted.output.value === 'number'
+            ? { kind: 'const-float', value: Number(emitted.output.value), type: { kind: 'double' } }
+            : emitted.output;
+        const sizeOf = (type: LLVMIRType): number | undefined =>
+        {
+            switch (type.kind)
+            {
+                case 'double': case 'i64': case 'u64': case 'ptr': case 'jsvalue': case 'cstring':
+                    return 64;
+                case 'float': case 'i32': case 'u32':
+                    return 32;
+                case 'i8': case 'u8':
+                    return 8;
+                default:
+                    return undefined;
+            }
+        };
+        const from = sizeOf(value.type), to = sizeOf(target);
+        if (from === undefined || to === undefined || from !== to)
+            return context.reportRecoverableError(`bitcast sees bits as a type of the same size: ${from ?? '?'} bits cannot become ${to ?? '?'} bits`, expression.loc);
+        const isPointer = (type: LLVMIRType): boolean => type.kind === 'ptr' || type.kind === 'jsvalue' || type.kind === 'cstring';
+        const isFloat = (type: LLVMIRType): boolean => type.kind === 'double' || type.kind === 'float';
+        const step = (input: LLVMIRValue, op: 'bitcast' | 'ptrtoint' | 'inttoptr', toType: LLVMIRType): LLVMIRValue =>
+        {
+            const result = context.nextSSA();
+            context.currentBlock!.instructions.push({ kind: 'cast', op, result, value: input, toType });
+            return { kind: 'ssa', name: result, type: toType };
+        };
+        const integer: LLVMIRType = to === 32 ? i32Type : { kind: 'i64' };
+        // a pointer and a float meet through the integer of their size
+        let bits = value;
+        if (isPointer(value.type) && !isPointer(target))
+            bits = step(value, 'ptrtoint', integer);
+        else if (isFloat(value.type) && isPointer(target))
+            bits = step(value, 'bitcast', integer);
+        let result: LLVMIRValue;
+        if (isPointer(target))
+            result = isPointer(bits.type) ? step(bits, 'bitcast', target) : step(bits, 'inttoptr', target);
+        else
+            result = step(bits, 'bitcast', target);
+        return context.pass(result);
+    }
+
+    /** `Object.<name>(...)` of `objectAttributeFunctions`: `ObjectRuntime.<name>`, which takes every argument as a box */
+    private emitObjectAttributes(expression: Located & (CallExpression<any, any>), methodName: string, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
+    {
+        ensureJSObjectRuntime(context);
+        const name = `ObjectRuntime.${methodName}`;
+        const runtime = ensureFunctionDeclared(context, name);
+        if (!runtime)
+            return context.reportRecoverableError(`${name} is not available`, expression.loc);
+        const args: LLVMIRValue[] = [];
+        for (let i = 0; i < runtime.parameters.length; i++)
+        {
+            const argument = expression.arguments[i];
+            if (!argument)
+            {
+                args.push(callValueFunction(context, 'fromNull', [], valuePointer));
+                continue;
+            }
+            const emitted = walker.emit(argument as ASTNode as LocatedASTNode, context, walker);
+            if (!emitted.success || !isValue(emitted.output))
+                return emitted.success ? context.reportRecoverableError(`Object.${methodName} argument did not produce a value`, expression.loc) : emitted;
+            const boxed = boxValue(context, emitted.output);
+            if (!boxed)
+                return context.reportRecoverableError(`Object.${methodName} cannot take this argument`, argument.loc ?? expression.loc);
+            args.push(convertArgument(context, boxed, runtime.parameters[i]!.type));
+        }
+        const result = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'call', result,
+            func: { kind: 'var', name, type: { kind: 'function', returnType: runtime.returnType, parameters: runtime.parameters } },
+            args, type: runtime.returnType,
+        });
+        const value: LLVMIRValue = { kind: 'ssa', name: result, type: runtime.returnType };
+        const expected = context.getType(expression);
+        return context.pass(expected && expected.kind !== 'void' ? convertResult(context, value, expected) : value);
     }
 
     /** values / entries whose value type is concrete are unboxed; `any`, unions and unresolved types keep the boxes */
@@ -374,6 +469,9 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return this.emitDynamicCall(expression, context, walker);
         if (expression.optional && (expression.source || (expression.method as { type?: string }).type === 'param'))
             return this.emitOptionalCall(expression, context, walker);
+        if (!expression.source && (expression.method as { type?: string; name?: unknown }).type === 'param' && (expression.method as { name?: unknown }).name === 'bitcast'
+            && expression.arguments.length === 1)
+            return this.emitBitcast(expression, context, walker);
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const sourceNameValue = expression.source ? (expression.source as { name?: unknown }).name : undefined;
         const sourceName = typeof sourceNameValue === 'string' ? sourceNameValue : undefined;
@@ -433,6 +531,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 return context.reportRecoverableError(`Object.${methodName} needs an object`, expression.loc);
             return context.pass(callRuntime(context, `JSObject.${methodName}`, [asPointer(context, object, jsObjectPointer)], jsObjectPointer)!);
         }
+
+        // `Object.defineProperty`, `freeze` ... : what a property is (object-runtime.tsn), every argument as `any`
+        if (sourceName === 'Object' && methodName && objectAttributeFunctions.has(methodName))
+            return this.emitObjectAttributes(expression, methodName, context, walker);
 
         // `Object.hasOwn(o, key)`: an own property (not one found on the prototype chain)
         if (sourceName === 'Object' && methodName === 'hasOwn' && expression.arguments.length === 2)
@@ -577,7 +679,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             {
                 let className = String(receiverType.to.name).replace(/^%?class\./, '');
                 virtualSlot = semanticClass(context, className)?.virtualSlots?.indexOf(methodName) ?? -1;
-                const definer = this.definingClassName(context, sourceSemanticType?.kind === 'class' ? sourceSemanticType : lookupRegisteredClass(className), methodName);
+                // (a receiver typed `Map<K, V>` in generic code is the built-in typing surface of `Map`, which has no bases: the registered
+                // class says where the method is, `Map$shared` for a member that does not depend on `K` / `V`)
+                const definer = this.definingClassName(context, sourceSemanticType?.kind === 'class' ? sourceSemanticType : lookupRegisteredClass(className), methodName)
+                    ?? this.definingClassName(context, lookupRegisteredClass(className), methodName);
                 if (definer)
                     className = definer;
                 const owner = lookupRegisteredClass(className);

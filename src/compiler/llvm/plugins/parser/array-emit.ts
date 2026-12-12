@@ -488,7 +488,9 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                         unionHasNumber = true;
             // (an absent element is no number: converting it would make it NaN)
             const absent = tupleElement as { undefinedLiteral?: boolean; nullLiteral?: boolean };
-            if (unionHasNumber && !absent.undefinedLiteral)
+            // (a boolean next to a number stays a boolean: `[2, true]` is not `[2, 1]`)
+            const isBooleanElement = (tupleElement.type as { kind: string; bits?: number }).kind === 'i1';
+            if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
                 tupleElement = coerceNumeric(tupleElement, f64Type, context) ?? tupleElement;
             // a slot read as a value tells `null` from `undefined`
             if (mixedElements && absent.nullLiteral && boxingEnabled(context))

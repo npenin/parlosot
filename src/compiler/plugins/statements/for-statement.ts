@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../pipeline/module-counters.js';
 /**
  * Enhanced For Statement Plugin
  * Parses:
@@ -22,7 +23,6 @@ import type { ParserWalkerPlugin } from '../../../shared/parser-plugin.js';
 import { expandDestructuring } from '../../../parser/helpers/destructuring.js';
 import { ParameterExpression } from '../../../parser/expressions/parameter-expression.js';
 
-let forOfCounter = 0;
 const forToken = new Token('for');
 const openParen = new Token('(');
 const closeParen = new Token(')');
@@ -206,7 +206,7 @@ export class ForStatementPlugin<TNative> implements ParserWalkerPlugin<Located &
             if (typeof varName !== 'string')
             {
                 // `for (const [k, v] of xs) body` -> `for (const $f of xs) { const [k, v] = $f; body }`
-                const temporary = `$f${forOfCounter++}`;
+                const temporary = `$f${nextInModule("for-of")}`;
                 const declarations = expandDestructuring({
                     statementKind: 'variable-declaration',
                     name: varName,

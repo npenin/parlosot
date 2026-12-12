@@ -16,6 +16,7 @@ export type {
 
 // Compiler core (generator-agnostic)
 export * from './compiler.js';
+export * from './compile-session.js';
 export * from '../shared/extension-loader.js';
 
 // LLVM-specific exports

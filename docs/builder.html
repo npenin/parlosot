@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TSN: build on it</title>
+<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<a href="https://github.com/npenin/tsn">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+
+
+<div class="wrap doc"><div class="toc"><a href="#setup">Setup</a><a href="#map">Repo map</a><a href="#rules">Rules</a><a href="#op">Recipe: operator</a><a href="#stmt">Recipe: statement</a><a href="#phase">Recipe: phase</a><a href="#ext">Extensions</a><a href="#test">Testing</a><a href="design.html">Internals &rarr;</a></div>
+<article><span class="who b">For builders</span><h1>Build on TSN</h1>
+<p class="lead">The language is configuration. To change it, add a plugin or an operator declaration and register it in an extension. You should almost never edit the core.</p>
+
+<h2 id="setup">Setup</h2>
+<pre><code class="lang-bash">
+pnpm build                                   # tsc -> dist/ ; check for "error TS"
+pnpm test                                    # node --test dist/**/*.test.js
+node --enable-source-maps --test dist/test/precedence.test.js   # one file
+node --test --test-timeout=300000            # add a timeout: one compile once hung for hours
+</code></pre>
+
+<h2 id="map">Repo map</h2>
+<table><tr><th>Path</th><th>What</th></tr>
+<tr><td><code>src/pipeline/</code></td><td>the generic phase and plugin engine; read first</td></tr>
+<tr><td><code>src/shared/</code></td><td><code>ExtensionLoader</code>, <code>OperatorRegistry</code>, <code>operatorPlugin(...)</code></td></tr>
+<tr><td><code>src/parser/</code></td><td>Pratt parser and AST</td></tr>
+<tr><td><code>src/compiler/plugins/</code></td><td>statement plugins, operator declarations (<code>ecmascript-base/</code>), runtime sources (<code>string.ts</code>, <code>uint8array.ts</code>)</td></tr>
+<tr><td><code>src/compiler/semantic/</code></td><td>type inference, narrowing, import resolution</td></tr>
+<tr><td><code>src/compiler/llvm/</code></td><td>lowering, emit, ownership checks and drops</td></tr>
+<tr><td><code>src/llvm-adapter/</code></td><td>LLVM IR as plain TS objects, and the serializer</td></tr>
+<tr><td><code>src/extensions/</code></td><td>bundles: <code>base</code>, <code>math</code>, <code>logic</code>, <code>core-statements</code>, <code>typescript</code>, <code>llvm</code>, <code>native-class</code></td></tr>
+<tr><td><code>extensions/</code></td><td>examples of external extensions: <code>power-operator.ts</code>, <code>print-statement.ts</code></td></tr>
+<tr><td><code>src/test/</code></td><td>tests; <code>test/turtle/</code> builds a toy language from plugins</td></tr></table>
+
+<h2 id="rules">Rules that bite</h2>
+<ul>
+<li>Imports in <code>.ts</code> files end in <code>.js</code>: <code>import { X } from './foo.js'</code>.</li>
+<li>Operators are data. Add an <code>Operator</code> object to an array and register it with <code>operatorPlugin(...)</code>. Do not write one class per symbol.</li>
+<li>Each phase has exactly one root plugin; a second one fails with "Multiple root plugins registered".</li>
+<li>Every <code>enterScope(node)</code> needs a matching <code>exitScope(node)</code> with the same node, in LIFO order.</li>
+<li>Narrowing is local to the operator, through its <code>narrow</code> hook. No central pattern-matcher.</li>
+<li>The core knows no runtime types. <code>Array</code>, <code>Map</code> and <code>string</code> are dialect classes (<code>.tsn</code>) registered by an extension.</li>
+<li>Files ending in <code>._ts</code> are disabled legacy.</li>
+<li>Keep <code>src/</code> next to <code>dist/</code>: the string runtime is compiled from source by the compiler itself.</li>
+<li>Recurse into children with <code>root.&lt;phase&gt;(child, context, root)</code>, never by calling a child plugin directly.</li>
+</ul>
+
+<h2 id="op">Recipe: add an operator</h2>
+<p>Example: <code>**</code>.</p>
+<ol class="steps">
+<li>Declare it, in an operators array or a new file:
+<pre><code>
+{ kind:'function', operator:'**', type:'infix', tokenType:'operator',
+  precedence: 80, associativity:'right', parsingModes:['expressions'],
+  parameters:[{name:'left', type:numberType},{name:'right', type:numberType}],
+  returnType:numberType, follow: /(?!\*)/ }
+</code></pre>The <code>follow</code> regex stops the shorter <code>*</code> from stealing the match.</li>
+<li>Register it with <code>operatorPlugin(...)</code> in an extension's <code>plugins</code>.</li>
+<li>Make codegen work: extend <code>getBinaryOp</code> in <code>binary-emit.ts</code>, or give the operator a <code>replace</code> hook that desugars it to existing nodes, such as a runtime call.</li>
+<li>Add a test, build, run that file.</li></ol>
+
+<h2 id="stmt">Recipe: add a statement</h2>
+<p>Example: <code>loop { … }</code>.</p>
+<ol class="steps">
+<li>Write a <code>ParserWalkerPlugin</code> in <code>src/compiler/plugins/statements/</code>: register the keyword in <code>initializeParser</code>, gate <code>can_parse</code> on <code>currentMode === 'statements'</code>, parse the body, return a node with <code>statementKind: 'loop'</code>, and implement <code>can_walk</code>/<code>walk</code> to recurse.</li>
+<li>Add the AST interface in <code>src/parser/statements/index.ts</code>.</li>
+<li>Add type inference only if the generic walk is not enough (<code>extendWalker('inferType', …)</code>).</li>
+<li>Add an <code>LLVMEmitPlugin</code> modelled on <code>while-emit.ts</code>, registered in <code>createEmitPlugins</code> in <code>src/extensions/llvm.ts</code>.</li>
+<li>Register the parser plugin in the right extension (<code>logic.ts</code> for control flow).</li></ol>
+
+<h2 id="phase">Recipe: add a phase</h2>
+<ol class="steps">
+<li>Add the name to <code>PhaseName</code> in <code>src/pipeline/types.ts</code>.</li>
+<li>Write a root extending <code>PhaseHolder</code> with <code>phaseRoot</code> and <code>can_&lt;phase&gt;</code>/<code>&lt;phase&gt;</code>.</li>
+<li>Put <code>{ name, enabled: true }</code> at the right place in an extension's <code>phases</code>, and add the root to its <code>plugins</code>.</li>
+<li>Read earlier results from <code>context.executedPhases.&lt;previousPhase&gt;</code>.</li></ol>
+
+<h2 id="ext">Extensions</h2>
+<p>An extension is <code>{ metadata: { name, version }, phases?, plugins }</code>. Register it with <code>loader.registerExtension(ext)</code>, or list it in <code>compiler.config.json</code>; <code>compiler/&lt;name&gt;</code> resolves through <code>package.json</code> <code>exports</code> to <code>dist/extensions/&lt;name&gt;.js</code>. From the CLI, <code>-e path/to/ext.js</code> loads one more.</p>
+<p><code>native-class.ts</code> is the best small example of adding a feature without touching the core: a modifier registered with <code>parser.registerScopedModifier</code> plus its own inference and emit plugins.</p>
+<p>New built-in global or type: add to <code>BuiltInTypes</code> in <code>_types.ts</code>. New C function: add to <code>StandardLibraries['std:libc']</code> in <code>stdlib-handler.ts</code>.</p>
+
+<h2 id="test">Testing</h2>
+<p>Tests are <code>src/test/*.test.ts</code>, run from <code>dist/</code> with <code>node:test</code>. The recommended pattern goes end to end through the CLI:</p>
+<ol class="steps">
+<li>Write a temporary <code>.tsn</code> file inside the repository so relative imports and the config resolve.</li>
+<li><code>spawnSync(process.execPath, ['dist/cli.js', file, '-o', out], { cwd: repoRoot })</code>.</li>
+<li>Assert on the <code>.ll</code> text with regexes, or run the executable.</li>
+<li>Clean up in <code>finally</code>.</li></ol>
+<p>See <code>src/test/ecmascript-string-cstring.test.ts</code>. For in-process tests, <code>pipeline-runner.test.ts</code>, <code>precedence.test.ts</code> and <code>native-class.test.ts</code> are current. Do not copy <code>e2e-compiler.test.ts</code>: it uses removed APIs.</p>
+<p class="note">Do not trust older top-level markdown (<code>PROJECT_SUMMARY.md</code>, <code>CHEAT_SHEET.md</code>, most of <code>docs/</code>). Trust the code, then <code>AGENTS.md</code> and <code>agent-guide/</code>.</p>
+</article></div>
+<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<script src="site.js"></script>
+<script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

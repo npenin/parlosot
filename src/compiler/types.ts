@@ -50,6 +50,8 @@ export interface CompilationOptions<TNative>
     loader: ExtensionLoader<TNative>;
     /** Generate script mode (main function) */
     isScript?: boolean;
+    /** the run parses one module of `compiledModules` for its `ModuleScheduler`: the parser records the program in that table */
+    scheduledParse?: boolean;
     /** Entry point function name (default: 'main') */
     entryPoint?: string;
     phases: PhaseName[];

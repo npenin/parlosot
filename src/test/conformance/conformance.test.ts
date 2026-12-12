@@ -1,4 +1,4 @@
-import { after, describe, it } from 'node:test';
+import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -31,29 +31,102 @@ interface Result
     mixes?: string[];
 }
 
-async function run(test: ConformanceCase): Promise<Result>
+/** the build of one case: where it is, and what the compiler said */
+interface Build
+{
+    dir: string;
+    source: string;
+    executable: string;
+    ok: boolean;
+    log: string;
+}
+
+const builds = new Map<ConformanceCase, Build>();
+
+function prepare(test: ConformanceCase): Build
 {
     // inside the repository, so the CLI resolves it like any other program; it writes its .ll / .o files here
     const dir = fs.mkdtempSync(path.join(repoRoot, 'tmp-conformance-'));
+    const program = `${test.decls ?? ''}\nexport function main(): i32\n{\n${test.main}\nreturn 0 as i32;\n}\n`;
+    const source = path.join(dir, 'main.tsn');
+    fs.writeFileSync(source, program);
+    fs.writeFileSync(path.join(dir, 'reference.ts'), `${program}main();\n`);
+    const build: Build = { dir, source, executable: path.join(dir, 'program'), ok: false, log: '' };
+    builds.set(test, build);
+    return build;
+}
+
+const buildArguments = (build: Build): string[] => [build.source, '--arch', process.arch, '-o', build.executable, '--check-values'];
+const config = ['-c', path.join(repoRoot, 'compiler.config.json')];
+
+/**
+ * Builds every case before any runs. By default a few batches (`cli --batch`) build them: each compiles the runtime once.
+ * `TSN_CONFORMANCE_BATCH=0` runs the CLI once per case instead, as a program is built on its own.
+ */
+async function buildAll(all: Build[]): Promise<void>
+{
+    if (process.env.TSN_CONFORMANCE_BATCH === '0')
+    {
+        let next = 0;
+        await Promise.all(Array.from({ length: 4 }, async () =>
+        {
+            while (next < all.length)
+            {
+                const build = all[next++]!;
+                const result = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), ...buildArguments(build), ...config], build.dir, 300_000);
+                build.ok = result.ok;
+                build.log = result.log;
+            }
+        }));
+        return;
+    }
+
+    const batches = Math.min(4, all.length);
+    await Promise.all(Array.from({ length: batches }, async (_, batch) =>
+    {
+        const mine = all.filter((_, index) => index % batches === batch);
+        const list = path.join(repoRoot, `tmp-conformance-batch-${process.pid}-${batch}.jsonl`);
+        fs.writeFileSync(list, mine.map(build => JSON.stringify([...buildArguments(build), '--log', path.join(build.dir, 'build.log')])).join('\n') + '\n');
+        try
+        {
+            const result = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), '--batch', list, ...config], repoRoot, 60_000 + 60_000 * mine.length);
+            const outcomes = new Map<number, boolean>();
+            for (const line of result.stdout.split('\n'))
+                if (line.startsWith('tsn-batch '))
+                {
+                    const report = JSON.parse(line.substring('tsn-batch '.length)) as { job?: number; success?: boolean };
+                    if (report.job !== undefined)
+                        outcomes.set(report.job, !!report.success);
+                }
+            mine.forEach((build, index) =>
+            {
+                build.ok = outcomes.get(index) ?? false;
+                const log = path.join(build.dir, 'build.log');
+                build.log = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+                if (!outcomes.has(index))
+                    build.log += `\nthe batch did not report this program:\n${result.log.slice(-3000)}`;
+            });
+        }
+        finally
+        {
+            fs.rmSync(list, { force: true });
+        }
+    }));
+}
+
+async function run(test: ConformanceCase): Promise<Result>
+{
+    const build = builds.get(test)!;
     try
     {
-        const program = `${test.decls ?? ''}\nexport function main(): i32\n{\n${test.main}\nreturn 0 as i32;\n}\n`;
-        const source = path.join(dir, 'main.tsn');
-        const reference = path.join(dir, 'reference.ts');
-        const executable = path.join(dir, 'program');
-        fs.writeFileSync(source, program);
-        fs.writeFileSync(reference, `${program}main();\n`);
-
-        const node = await execute(process.execPath, ['--experimental-transform-types', reference], dir, 60_000);
+        const node = await execute(process.execPath, ['--experimental-transform-types', path.join(build.dir, 'reference.ts')], build.dir, 60_000);
         assert.ok(node.ok, `invalid case, Node rejects it:\n${node.log}`);
 
-        const build = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '--arch', process.arch, '-o', executable,
-            '--check-values', '-c', path.join(repoRoot, 'compiler.config.json')], dir, 300_000);
-        const mixes = build.stdout.split('\n').filter(line => line.startsWith('JSValue mix'));
-        if (!build.ok || !fs.existsSync(executable))
+        const mixes = build.log.split('\n').filter(line => line.startsWith('JSValue mix'));
+        if (!build.ok || !fs.existsSync(build.executable))
             return { outcome: 'compile-error', detail: build.log.slice(-3000), mixes };
 
-        const native = await execute(executable, [], dir, 60_000);
+        const native = await execute(build.executable, [], build.dir, 60_000);
         if (!native.ok)
             return { outcome: 'crash', detail: native.log.slice(-3000), mixes };
         if (native.stdout !== node.stdout)
@@ -62,13 +135,15 @@ async function run(test: ConformanceCase): Promise<Result>
     }
     finally
     {
-        fs.rmSync(dir, { recursive: true, force: true });
+        fs.rmSync(build.dir, { recursive: true, force: true });
     }
 }
 
 describe('ECMAScript conformance', () =>
 {
     const score: Record<string, { passed: number; total: number }> = {};
+
+    before(() => buildAll(Object.values(cases).flat().map(prepare)), { timeout: 3_600_000 });
 
     for (const [area, tests] of Object.entries(cases))
     {

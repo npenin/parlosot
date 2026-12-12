@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TSN: status</title>
+<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<a href="https://github.com/npenin/tsn">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+
+<div class="wrap doc"><div class="toc"><a href="#now">Now</a><a href="#test262">test262</a><a href="#open">Known open</a><a href="#next">Next</a><a href="#try">Try it</a></div>
+<article><h1>Status</h1>
+<p class="lead">Honest numbers, taken from the project's own notes on 2026-12-09.</p>
+
+<h2 id="now">Now</h2>
+<table><tr><th>Area</th><th></th><th>Notes</th></tr>
+<tr><td>Self-hosting</td><td><span class="tag done">fixed point</span></td><td>Stage 1 and stage 2 emit the same 391 IR files.</td></tr>
+<tr><td>LLVM backend</td><td><span class="tag done">working</span></td><td>x64 and arm64 executables, WebAssembly via <code>llc</code> and <code>wasm-ld</code>.</td></tr>
+<tr><td>JavaScript backend</td><td><span class="tag done">working</span></td><td><code>-t compiler/javascript --arch any</code></td></tr>
+<tr><td>Ownership</td><td><span class="tag done">LLVM only</span></td><td>Moves, borrows, <code>drop</code>, <code>clone</code>.</td></tr>
+<tr><td>Editor support</td><td><span class="tag wip">basic</span></td><td>VS Code extension: live diagnostics and semantic highlighting. No hover, go-to-definition or completion yet.</td></tr>
+<tr><td>Facets</td><td><span class="tag plan">design</span></td><td>Not started.</td></tr>
+<tr><td>Porting C to TSN</td><td><span class="tag wip">started</span></td><td>First modules ported as a trial.</td></tr></table>
+
+<h2 id="test262">test262</h2>
+<p>Scores on a first subset of <a href="https://github.com/tc39/test262">test262</a>, the official ECMAScript conformance suite, run on 2026-12-10. The score is passed tests out of tests run; skipped tests do not count.</p>
+<table><tr><th>Area</th><th>Passed / run</th><th>Score</th><th>Skipped</th></tr>
+<tr><td><code>built-ins/Math</code></td><td>61 / 168</td><td>36.3%</td><td>159</td></tr>
+<tr><td><code>built-ins/Number</code></td><td>52 / 280</td><td>18.6%</td><td>60</td></tr>
+<tr><td><code>built-ins/JSON</code></td><td>15 / 143</td><td>10.5%</td><td>23</td></tr>
+<tr><td><code>language/expressions</code> (5 operators)</td><td>8 / 126</td><td>6.3%</td><td>8</td></tr>
+<tr><td><code>language/statements</code> (<code>if</code>, <code>while</code>, <code>switch</code>, <code>try</code>)</td><td>3 / 242</td><td>1.2%</td><td>177</td></tr>
+<tr><td><strong>Total</strong></td><td><strong>139 / 959</strong></td><td><strong>14.5%</strong></td><td>427</td></tr></table>
+<p>Most failures are compile errors, not wrong answers: 808 tests do not compile, 11 fail an assertion and 1 crashes. The main causes are untyped code the compiler cannot infer, a few parser gaps (<code>var a, b;</code>, <code>catch</code> without a binding, <code>$</code> in names), constructors used as values, and missing built-ins such as <code>Number.prototype</code> and BigInt.</p>
+<p class="note">Skipped: module, async and sloppy-mode-only tests, tests that must fail to parse, and tests that need harness files other than <code>assert.js</code>, <code>sta.js</code> and <code>compareArray.js</code>. The harness is a stand-in written in the dialect, and each test runs inside a function. Run it with <code>pnpm test262 built-ins/Math</code>.</p>
+
+<h2 id="open">Known open</h2>
+<ul>
+<li>Stage 2 is slow to build: about 30 minutes and 13.7 GB of memory, without optimisation. Not yet investigated.</li>
+<li>Stage 2 has no command; it was linked by hand, in dependency order, with the collector.</li>
+<li>Native output is not byte-identical to Node's output (306 of 391 files differ; numbering is one known cause).</li>
+<li>A named recursive function expression cannot be typed, and <code>A.prototype</code> is unsupported.</li>
+<li>Re-exported classes and <code>import * as ns</code> are not covered by same-name renaming.</li>
+<li>The <code>web</code> target serialises the LLVM module and calls <code>wat2wasm</code>; there is no real WAT generator.</li>
+</ul>
+
+<h2 id="next">Next</h2>
+<ul><li>A full ECMAScript runtime written in the dialect.</li><li>Facets.</li><li>Porting a C code base file by file.</li></ul>
+
+<h2 id="try">Try it</h2>
+<p>You need Node 24 and pnpm. Native output also needs <code>llc</code> and <code>clang</code> (or <code>musl-gcc</code>); the collector needs <code>cmake</code> once.</p>
+<pre><code class="lang-bash">
+git clone --recurse-submodules https://github.com/npenin/tsn
+cd tsn
+pnpm install
+pnpm build          # check that tsc prints no "error TS"
+pnpm test
+node dist/cli.js examples/hello-world.tsn -r
+</code></pre>
+<p class="note">Run the CLI from the repository root: it loads <code>./compiler.config.json</code> from the current directory.</p>
+</article></div>
+<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<script src="site.js"></script>
+<script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

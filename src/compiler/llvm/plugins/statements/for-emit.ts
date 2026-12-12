@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import { emitTruthiness } from '../../truthiness.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -13,8 +14,6 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 
 export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatement>
 {
-    private labelCounter = 0;
-
     can_emit(expression: LocatedASTNode): expression is Located & ForStatement
     {
         return 'statementKind' in expression && expression.statementKind === 'for';
@@ -48,11 +47,12 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
     {
         const block = context.currentBlock!;
 
-        const condLabel = `for.cond.${this.labelCounter}`;
-        const bodyLabel = `for.body.${this.labelCounter}`;
-        const incLabel = `for.inc.${this.labelCounter}`;
-        const endLabel = `for.end.${this.labelCounter}`;
-        this.labelCounter++;
+        const labelId = nextInModule('for');
+
+        const condLabel = `for.cond.${labelId}`;
+        const bodyLabel = `for.body.${labelId}`;
+        const incLabel = `for.inc.${labelId}`;
+        const endLabel = `for.end.${labelId}`;
 
         if (statement.initializer)
         {
@@ -120,10 +120,11 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             // For now, we'll implement basic support assuming an array-like structure
             // This is a placeholder implementation that would need array/object type support
 
-            const forLabel = `for.in.${this.labelCounter}`;
-            const bodyLabel = `for.in.body.${this.labelCounter}`;
-            const endLabel = `for.in.end.${this.labelCounter}`;
-            this.labelCounter++;
+            const labelId = nextInModule('for');
+
+            const forLabel = `for.in.${labelId}`;
+            const bodyLabel = `for.in.body.${labelId}`;
+            const endLabel = `for.in.end.${labelId}`;
 
             // Emit the object expression
             const objectResult = walker.emit(statement.object, context, walker);
@@ -235,7 +236,7 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         try
         {
             const block = context.currentBlock!;
-            const id = this.labelCounter++;
+            const id = nextInModule('for');
             const condLabel = `for.of.cond.${id}`;
             const bodyLabel = `for.of.body.${id}`;
             const endLabel = `for.of.end.${id}`;
@@ -298,7 +299,8 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         const iterable = iterableResult.output;
         // an object with `__iterator()` (the `Symbol.iterator` of the dialect): the iteration protocol
         const iterableClass = plainClassOf(context, statement.iterable);
-        if (iterableClass?.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
+        // (an array is walked by index: its `[Symbol.iterator]()` is itself)
+        if (iterableClass && iterableClass.name !== 'Array' && iterableClass.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
             return this.handleProtocolIteration(statement, iterable, context, walker);
         if (!isLLVMArrayType(iterable.type))
             return context.reportRecoverableError(`for-of over this value is not supported; only arrays and objects with __iterator() can be iterated`, statement.loc);
@@ -308,7 +310,7 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         try
         {
             const block = context.currentBlock!;
-            const id = this.labelCounter++;
+            const id = nextInModule('for');
             const condLabel = `for.of.cond.${id}`;
             const bodyLabel = `for.of.body.${id}`;
             const incLabel = `for.of.inc.${id}`;

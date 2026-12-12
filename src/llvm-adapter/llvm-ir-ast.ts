@@ -1,3 +1,4 @@
+import { nextInModule } from '../pipeline/module-counters.js';
 // LLVM IR AST definitions for extensible compiler
 // This AST models LLVM IR constructs as TypeScript types/classes
 
@@ -136,8 +137,12 @@ export interface LLVMIRFunction
     parameters: LLVMIRParameter[];
     blocks: LLVMIRBasicBlock[];
     linkage?: 'external' | 'internal' | 'private' | 'linkonce_odr';
-    /** function attributes of a declaration, e.g. `returns_twice` for setjmp */
+    /** function attributes, e.g. `returns_twice` for setjmp, `alwaysinline` for an `inline function` (inline-check.ts) */
     attributes?: string[];
+    /** the copy, in this module, of an inline function another module defines (vtable.ts `ensureFunctionDeclared`) */
+    inlineCopy?: boolean;
+    /** where the function is declared, for the errors about it (an inline function that is not pure) */
+    loc?: unknown;
 }
 
 export interface LLVMIRParameter
@@ -160,10 +165,9 @@ export interface LLVMIRLabel
 }
 
 
-let labelCounter = 0;
 export function nextLabel(prefix: string): string
 {
-    return `${prefix}_${labelCounter++}`;
+    return `${prefix}_${nextInModule("label")}`;
 }
 
 export type LLVMIRInstruction =

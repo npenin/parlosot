@@ -1,0 +1,76 @@
+// Stand-in for test262's harness (assert.js, sta.js, compareArray.js), written in what the compiler accepts today.
+// The real harness does not compile yet: it uses `var a, b;`, `$` in identifiers, properties on functions
+// (`assert.sameValue = ...`), `Object.is` and constructors as values. The runner rewrites `assert.X(` to
+// `assert_X(` in test bodies; the checks themselves follow the real harness.
+
+class Test262Error
+{
+    message: string;
+    name: string;
+    constructor(message?: string) { this.message = message ?? ""; this.name = "Test262Error"; }
+    toString(): string { return "Test262Error: " + this.message; }
+}
+
+function __sameValue(a: any, b: any): boolean
+{
+    if (a === b)
+        return a !== 0 || 1 / a === 1 / b;
+    return a !== a && b !== b;
+}
+
+function assert(mustBeTrue: any, message?: string): void
+{
+    if (mustBeTrue === true)
+        return;
+    throw new Test262Error(message ?? "Expected true but got " + String(mustBeTrue));
+}
+
+function assert_sameValue(actual: any, expected: any, message?: string): void
+{
+    if (__sameValue(actual, expected))
+        return;
+    throw new Test262Error((message ?? "") + " Expected SameValue(" + String(actual) + ", " + String(expected) + ") to be true");
+}
+
+function assert_notSameValue(actual: any, unexpected: any, message?: string): void
+{
+    if (!__sameValue(actual, unexpected))
+        return;
+    throw new Test262Error((message ?? "") + " Expected SameValue(" + String(actual) + ", " + String(unexpected) + ") to be false");
+}
+
+function assert_throws(expected: any, func: any, message?: string): void
+{
+    try
+    {
+        func();
+    }
+    catch (thrown)
+    {
+        if (thrown === null || typeof thrown !== "object")
+            throw new Test262Error((message ?? "") + " Thrown value was not an object");
+        if (thrown.constructor !== expected)
+            throw new Test262Error((message ?? "") + " Expected a different error constructor");
+        return;
+    }
+    throw new Test262Error((message ?? "") + " Expected an exception to be thrown but no exception was thrown at all");
+}
+
+function compareArray(a: any, b: any): boolean
+{
+    if (b.length !== a.length)
+        return false;
+    for (let i = 0; i < a.length; i++)
+    {
+        if (!__sameValue(b[i], a[i]))
+            return false;
+    }
+    return true;
+}
+
+function assert_compareArray(actual: any, expected: any, message?: string): void
+{
+    if (compareArray(actual, expected))
+        return;
+    throw new Test262Error((message ?? "") + " Actual [" + String(actual) + "] and expected [" + String(expected) + "] should have the same contents.");
+}

@@ -517,9 +517,14 @@ function computeVirtualSlots(classDecl: Located & ClassDeclaration<Type<any>>, b
         return slots;
     }
     // (a generic subclass is not in its module's program: only its clones are, and they may be elsewhere)
+    // (`export class B extends A` is a class declaration inside an export declaration)
     const hasSubclass = !!(classDecl as { extendedByTemplate?: boolean }).extendedByTemplate || [...context.modules.values()].some(module => module.output?.program?.statements.some(statement =>
-        'statementKind' in statement && statement.statementKind === 'class-declaration'
-        && baseClassName(statement as ClassDeclaration<any>) === classDecl.name));
+    {
+        const declaration = 'statementKind' in statement && statement.statementKind === 'export-declaration'
+            ? (statement as { declaration?: unknown }).declaration as typeof statement | undefined : statement;
+        return !!declaration && 'statementKind' in declaration && declaration.statementKind === 'class-declaration'
+            && baseClassName(declaration as ClassDeclaration<any>) === classDecl.name;
+    }));
     return hasSubclass ? ownMethods : undefined;
 }
 

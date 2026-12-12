@@ -1,5 +1,7 @@
 # NaN boxing for every ECMAScript value
 
+> Open tasks are tracked in `ROADMAP.md` (section 3); this file keeps the details.
+
 Status: **decided** (2026-11-29), and steps 1 to 5 are done as described under "Where it stands".
 
 > All ecmascript types should use nan boxing, including functions.

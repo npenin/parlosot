@@ -31,7 +31,12 @@ import
     ImportResolverAnalyzer,
     type NativeRuntime,
 } from './compiler/index.js';
-import { boxSignatures } from './compiler/llvm/box-storage.js';
+import { boxesRuntimeModule, boxSignatures, functionsTakingSlots } from './compiler/llvm/box-storage.js';
+import { CompileSession } from './compiler/compile-session.js';
+import { DiskModuleCache } from './shared/module-cache.js';
+import { ModuleScheduler } from './compiler/module-scheduler.js';
+import type { CompilationOptions } from './compiler/types.js';
+import { isRuntimeSource } from './shared/source-root.js';
 import { DynamicExtensionLoader } from './shared/extension-loader-node.js';
 
 
@@ -79,6 +84,10 @@ interface CLIOptions
     preset: ExtensionPreset;
     importTree?: boolean;
     loader?: ExtensionLoader<any>
+    /** `--batch <file>`: compile every program the file lists, in this process (`runBatch`) */
+    batch?: string | undefined;
+    /** `--log <file>`: in a batch, where a program's messages go */
+    log?: string | undefined;
 }
 
 /** `any` runs anywhere: WebAssembly for the LLVM backend, JavaScript as it is */
@@ -179,6 +188,12 @@ function parseArgs(args: string[]): CLIOptions
         } else if (arg === '-r' || arg === '--run')
         {
             options.run = true;
+        } else if (arg === '--batch')
+        {
+            options.batch = args[++i];
+        } else if (arg === '--log')
+        {
+            options.log = args[++i];
         } else if (arg === '--import-tree' || arg === '--cycle-tree')
         {
             options.importTree = true;
@@ -225,7 +240,8 @@ Options:
       --runtime <runtime> Native runtime for executable targets (libc, musl)
   -O, --optimize          Optimize native output (whole program, link time)
       --no-gc             Native output without the garbage collector (nothing is ever freed)
-      --no-cache          Recompile the runtime modules instead of reusing their object files
+      --no-cache          Recompile the runtime modules instead of reusing their code and object
+                          files (build/module-cache, build/object-cache)
       --check-values      List where a JSValue and a ptr meet without a conversion
   -g, --debug             Include debug information
   -p, --preset <preset>   Extension preset (none, minimal, basic, full)
@@ -233,6 +249,10 @@ Options:
   -c, --config <file>     Load configuration file
   -r, --run               Run the compiled executable
       --import-tree       Show the import dependency tree and detect cycles
+      --batch <file>      Compile every program the file lists, one per line as a JSON array of
+                          arguments (source, -o, --arch, --log <file>, ...). The runtime is compiled
+                          once for all of them. Prints one "tsn-batch {...}" line per program
+      --log <file>        In a batch: write this program's messages to <file>
   -h, --help              Show this help message
 
 Targets:
@@ -298,7 +318,8 @@ function loadExtensionPreset(preset: ExtensionPreset, loader: ExtensionLoader<an
 // Compilation Pipeline
 // ============================================================================
 
-async function runPipeline(source: string, options: CLIOptions): Promise<void>
+/** loads the extensions and builds the compiler the options ask for: one per process, whatever number of programs it compiles */
+async function setupCompiler(options: CLIOptions): Promise<Compiler<any, any>>
 {
     console.log('Starting compilation...');
     console.log(`Target: ${options.target}`);
@@ -363,23 +384,71 @@ async function runPipeline(source: string, options: CLIOptions): Promise<void>
 
     compiler.options.loader.initializeOptions(compiler.options);
 
+    // the code of the runtime modules is kept across builds: a build runs only their front end
+    if (options.cache !== false && options.target === CompilationTarget.LLVM_IR)
+    {
+        const configuration = options.configPath && fsSync.existsSync(options.configPath) ? fsSync.readFileSync(options.configPath, 'utf8') : '';
+        const extensions = options.extensions.map(extension => fsSync.existsSync(extension) ? `${extension} ${fsSync.statSync(extension).mtimeMs}` : extension);
+        moduleCache = new DiskModuleCache({
+            resumesAfter: 'inferType',
+            handles: isRuntimeSource,
+            render: output =>
+            {
+                const serialized = llvmSerialize(output as LLVMIRModule, loader as ExtensionLoader<LLVMIRType>);
+                return serialized.success ? serialized.output : undefined;
+            },
+            configuration: JSON.stringify([compilerArguments(options), configuration, extensions]),
+            verify: process.env.TSN_VERIFY_MODULE_CACHE === '1',
+            ...(process.env.TSN_MODULE_CACHE_DIR ? { directory: process.env.TSN_MODULE_CACHE_DIR } : {}),
+        });
+        ModuleScheduler.registerModuleCache(moduleCache);
+    }
+    return compiler;
+}
+
+/** where the code of the runtime modules is kept across builds (`--no-cache`: nowhere) */
+let moduleCache: DiskModuleCache | undefined;
+/** modules whose IR `boxSignatures` changed since their text was kept */
+const changedSinceCached = new WeakSet<object>();
+
+/** the text of a module: kept with its code when it is unchanged since */
+function moduleText(ir: LLVMIRModule, loader: ExtensionLoader<LLVMIRType>): ReturnType<typeof llvmSerialize>
+{
+    const text = changedSinceCached.has(ir) ? undefined : moduleCache?.textOf(ir);
+    if (text !== undefined)
+        return { success: true, canContinue: true, output: text, diagnostics: [], executedPhases: {} };
+    return llvmSerialize(ir, loader);
+}
+
+async function runPipeline(_source: string, options: CLIOptions): Promise<void>
+{
+    const compiler = await setupCompiler(options);
+
     //TODO move the compiler options building elsewhere so we don't have to instantiate a compiler to get options
     const result = ImportResolverAnalyzer.importModule(path.resolve(compiler.options.source), compiler.options);
 
-    // Compile
-    // const baseDir = options.input ? path.dirname(options.input) : process.cwd();
-    // const result = compiler.compile(source, path.resolve(options.source!));
+    if (!await writeProgram(result, compiler.options, options))
+        process.exit(1);
+}
 
+/** the modules a program is made of, shared ones included (`CompileSession`) */
+type ModuleTable = Map<string, PipelineRunResult<CompiledModuleInfo<any>>>;
 
+/**
+ * Reports the diagnostics of a compiled program and writes its output (IR, executable, JavaScript): the second half of a
+ * compile. Returns whether the program compiled.
+ */
+async function writeProgram(result: PipelineRunResult<CompiledModuleInfo<any>>, compilerOptions: { compiledModules?: ModuleTable }, options: CLIOptions, session?: BatchState): Promise<boolean>
+{
     // Report warnings
     for (const warning of result.diagnostics)
     {
-        console.warn(formatAnalysisError(warning, compiler.options));
+        console.warn(formatAnalysisError(warning, compilerOptions as never));
     }
 
     // Check for errors
     // a module that failed is left out of the output: the entry module can succeed without it
-    const failed = [...compiler.options.compiledModules ?? []].filter(([, module]) => !module.success);
+    const failed = [...compilerOptions.compiledModules ?? []].filter(([, module]) => !module.success);
     const reported = new Set(result.diagnostics);
     for (const [modulePath, module] of failed)
     {
@@ -388,20 +457,18 @@ async function runPipeline(source: string, options: CLIOptions): Promise<void>
             if (!reported.has(diagnostic))
             {
                 reported.add(diagnostic);
-                console.error(formatAnalysisError(diagnostic, compiler.options));
+                console.error(formatAnalysisError(diagnostic, compilerOptions as never));
             }
     }
 
     // Check for errors
     if (!result.success || failed.length)
-    {
-        process.exit(1);
-    }
+        return false;
 
     console.log('Compilation successful!');
 
     // Handle output based on target
-    const compiledModules = compiler.options.compiledModules;
+    let compiledModules = compilerOptions.compiledModules;
 
     // parameters and results of the program's functions are held boxed: one pass over all the modules, before any is written
     if (options.target === CompilationTarget.LLVM_IR)
@@ -411,6 +478,23 @@ async function runPipeline(source: string, options: CLIOptions): Promise<void>
         for (const [modulePath, module] of compiledModules ?? [])
             if (path.resolve(modulePath) !== root && module.success && module.output?.ir)
                 program.push({ source: modulePath, ir: module.output.ir as LLVMIRModule });
+        const takingSlots = functionsTakingSlots(program);
+        for (const entry of program)
+            if (moduleCache?.textOf(entry.ir) !== undefined && boxesRuntimeModule(entry.ir, takingSlots))
+                changedSinceCached.add(entry.ir);
+        // a module compiled once for every program is left as it is: a program that changes it gets its own copy
+        if (session)
+        {
+            const copies = new Map(compiledModules);
+            for (const entry of program)
+                if (session.isShared(entry.source, entry.ir) && boxesRuntimeModule(entry.ir, takingSlots))
+                {
+                    entry.ir = structuredClone(entry.ir);
+                    const record = copies.get(entry.source)!;
+                    copies.set(entry.source, { ...record, output: { ...record.output!, ir: entry.ir } });
+                }
+            compiledModules = copies;
+        }
         boxSignatures(program);
         if (options.checkValues)
             for (const { source, ir } of program)
@@ -422,9 +506,9 @@ async function runPipeline(source: string, options: CLIOptions): Promise<void>
     {
         case CompilationTarget.LLVM_IR:
             if (options.run || options.arch)
-                await handleNativeOutput(result.output!.ir! as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>);
+                await handleNativeOutput(result.output!.ir! as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session);
             else
-                await handleLLVMOutput(result.output!.ir as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>);
+                await handleLLVMOutput(result.output!.ir as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session);
             break;
         case CompilationTarget.JavaScript:
             await handleJavaScriptOutput(
@@ -434,6 +518,7 @@ async function runPipeline(source: string, options: CLIOptions): Promise<void>
             );
             break;
     }
+    return true;
 }
 
 async function handleJavaScriptOutput(output: JavaScriptOutput, options: CLIOptions, modules: Map<string, PipelineRunResult<CompiledModuleInfo<unknown>>>): Promise<void>
@@ -488,7 +573,7 @@ function serializeJavaScriptSourceMap(sourceMap: JavaScriptOutput['sourceMap'], 
     });
 }
 
-async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>): Promise<void>
+async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session?: BatchState): Promise<void>
 {
     const outputPath = options.output ?? 'out.ll';
     const serialized = llvmSerialize(ir, options.loader!);
@@ -503,7 +588,7 @@ async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: 
     if (modules.size > 0)
     {
         const outputDir = path.dirname(outputPath);
-        const modulePaths = writeModuleOutputs(modules, options.loader!, outputDir, options.source);
+        const modulePaths = writeModuleOutputs(modules, options.loader!, outputDir, options.source, undefined, session);
         for (const modulePath of modulePaths)
         {
             console.log(`Generated module: ${modulePath}`);
@@ -511,7 +596,7 @@ async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: 
     }
 }
 
-async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>): Promise<void>
+async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session?: BatchState): Promise<void>
 {
     const wasm = options.arch === 'any';
     const exeFile = options.output ?? (wasm ? 'out.wasm' : 'a.out');
@@ -553,7 +638,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
 
     // Write imported modules
     const modulePathOfFile = new Map<string, string>();
-    const moduleLlFiles = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile);
+    const moduleLlFiles = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile, session);
     if (collector)
         for (const moduleLl of moduleLlFiles)
             await fs.writeFile(moduleLl, allocating(await fs.readFile(moduleLl, 'utf8')));
@@ -678,6 +763,7 @@ function writeModuleOutputs(
     outputDir: string,
     rootModulePath?: string,
     modulePathOfFile?: Map<string, string>,
+    session?: BatchState,
 ): string[]
 {
     const outputs: string[] = [];
@@ -696,7 +782,7 @@ function writeModuleOutputs(
         const moduleOutputPath = path.join(outputDir, `${safeName}.ll`);
         outputs.push(moduleOutputPath);
         modulePathOfFile?.set(moduleOutputPath, modulePath);
-        const serialized = llvmSerialize(module.output.ir, loader);
+        const serialized = session ? session.serialize(modulePath, module.output.ir, loader) : moduleText(module.output.ir, loader);
         if (!serialized.success)
         {
             console.error(`Failed to serialize module ${modulePath}: ${serialized.diagnostics.map(x => formatAnalysisError(x)).join(', ')}`);
@@ -711,7 +797,8 @@ function runCommand(cmd: string): Promise<number>
 {
     return new Promise((resolve, reject) =>
     {
-        const cp = spawn(cmd, { shell: true, stdio: 'inherit' });
+        // (a program of a batch writes to its own log)
+        const cp = spawn(cmd, { shell: true, stdio: jobLog === undefined ? 'inherit' : ['ignore', jobLog, jobLog] });
         cp.on('exit', (code) =>
         {
             if (code === 0) resolve(code);
@@ -719,6 +806,168 @@ function runCommand(cmd: string): Promise<number>
         });
         cp.on('error', reject);
     });
+}
+
+// ============================================================================
+// Batch: several programs in one process
+// ============================================================================
+
+/** the log file a program of a batch writes its messages and its tools' output to */
+let jobLog: number | undefined;
+
+/** what a batch keeps from one program to the next: the runtime compiled once, and its text */
+class BatchState
+{
+    private readonly text = new Map<string, { ir: LLVMIRModule; text: ReturnType<typeof llvmSerialize> }>();
+
+    constructor(readonly session: CompileSession<any>) { }
+
+    /** a module compiled once for every program, as the session holds it */
+    isShared(source: string, ir: LLVMIRModule): boolean
+    {
+        return this.session.sharedModules.get(source)?.output?.ir === ir;
+    }
+
+    /** which shared module defines each symbol (function or global), for a shared table of `definedFrom` modules */
+    private definitions: Map<string, string> | undefined;
+    private definedFrom = 0;
+
+    /**
+     * Adds to the program the shared modules that define what its modules declare, until none is missing. A shared module may
+     * have found a function of another one already compiled in the shared table, where the program alone would have compiled
+     * that module: the program's table must hold it too, or the link misses it.
+     */
+    completeLinks(options: CompilationOptions<any>): void
+    {
+        // (the shared table grows as programs need more of the runtime)
+        if (!this.definitions || this.definedFrom !== this.session.sharedModules.size)
+        {
+            this.definitions = new Map();
+            this.definedFrom = this.session.sharedModules.size;
+            for (const [modulePath, record] of this.session.sharedModules)
+            {
+                const ir = record.output?.ir as LLVMIRModule | undefined;
+                for (const func of ir?.functions ?? [])
+                    if (func.blocks.length && func.linkage !== 'internal' && func.linkage !== 'private')
+                        this.definitions.set(func.name, modulePath);
+                for (const global of ir?.globals ?? [])
+                    if (!global.external && !global.internal && !global.private && global.linkage !== 'internal' && global.type.kind !== 'struct')
+                        this.definitions.set(global.name, modulePath);
+            }
+        }
+        const modules = options.compiledModules as Map<string, PipelineRunResult<CompiledModuleInfo<any>>>;
+        const scheduler = ModuleScheduler.of(options);
+        const visited = new Set<string>();
+        let added = true;
+        while (added)
+        {
+            added = false;
+            for (const [modulePath, record] of [...modules])
+            {
+                if (visited.has(modulePath) || !record.success)
+                    continue;
+                visited.add(modulePath);
+                const ir = record.output?.ir as LLVMIRModule | undefined;
+                const declared = [
+                    ...(ir?.functions ?? []).filter(func => !func.blocks.length).map(func => func.name),
+                    ...(ir?.globals ?? []).filter(global => global.external).map(global => global.name),
+                ];
+                for (const name of declared)
+                {
+                    const definer = this.definitions.get(name);
+                    if (definer && !modules.has(definer))
+                    {
+                        scheduler.advance(definer, 'last', options);
+                        added = true;
+                    }
+                }
+            }
+        }
+    }
+
+    /** the text of a module: a shared one is serialized once */
+    serialize(source: string, ir: LLVMIRModule, loader: ExtensionLoader<LLVMIRType>): ReturnType<typeof llvmSerialize>
+    {
+        if (!this.isShared(source, ir))
+            return moduleText(ir, loader);
+        const known = this.text.get(source);
+        if (known?.ir === ir)
+            return known.text;
+        const text = moduleText(ir, loader);
+        this.text.set(source, { ir, text });
+        return text;
+    }
+}
+
+/** the options a batch's programs must share: they decide the compiler, built once */
+function compilerArguments(options: CLIOptions): string
+{
+    return JSON.stringify([options.target, options.preset, options.configPath, options.extensions]);
+}
+
+/**
+ * Compiles every program `options.batch` lists, in this process: the extensions are loaded and the runtime is compiled once,
+ * then each program compiles against it (`CompileSession`). A line of the file is a JSON array of the arguments of one
+ * program, as on a command line; the batch's own arguments come first (`-c`, ...). One `tsn-batch {...}` line per program
+ * says how it went.
+ */
+async function runBatch(batchArgs: string[], options: CLIOptions): Promise<boolean>
+{
+    const lines = (await fs.readFile(options.batch!, 'utf8')).split('\n').filter(line => line.trim() !== '');
+    const jobs = lines.map(line => parseArgs([...batchArgs, ...(JSON.parse(line) as string[])]));
+
+    const compiler = await setupCompiler(options);
+    // the runtime is the same for every program: compiled once
+    const session = new CompileSession<any>(compiler.options, isRuntimeSource);
+    const state = new BatchState(session);
+
+    let allCompiled = true;
+    for (let index = 0; index < jobs.length; index++)
+    {
+        const job = jobs[index]!;
+        const jobStarted = Date.now();
+        let success = false;
+        let error: string | undefined;
+        const console_ = { log: console.log, warn: console.warn, error: console.error };
+        if (job.log)
+        {
+            jobLog = fsSync.openSync(job.log, 'w');
+            const write = (...values: unknown[]) => fsSync.writeSync(jobLog!, values.map(value => typeof value === 'string' ? value : String(value)).join(' ') + '\n');
+            console.log = write;
+            console.warn = write;
+            console.error = write;
+        }
+        try
+        {
+            if (compilerArguments(job) !== compilerArguments(options))
+                throw new Error('a program of a batch cannot change the target, the preset, the config or the extensions');
+            if (!job.source)
+                throw new Error('no source file');
+            job.loader = options.loader!;
+            const source = path.resolve(job.source);
+            const compiled = session.compile(source, { outputPath: job.output, runtime: job.runtime, optimize: job.optimize, debug: job.debug } as never);
+            if (compiled.result.success)
+                state.completeLinks(compiled.options);
+            success = await writeProgram(compiled.result, compiled.options as never, job, state);
+        }
+        catch (e)
+        {
+            error = e instanceof Error ? (e.stack ?? e.message) : String(e);
+            console.error('Fatal error:', error);
+        }
+        finally
+        {
+            if (jobLog !== undefined)
+            {
+                fsSync.closeSync(jobLog);
+                jobLog = undefined;
+                Object.assign(console, console_);
+            }
+        }
+        allCompiled &&= success;
+        console.log(`tsn-batch ${JSON.stringify({ job: index, source: job.source, success, ms: Date.now() - jobStarted, ...(error ? { error: error.split('\n')[0] } : {}) })}`);
+    }
+    return allCompiled;
 }
 
 // ============================================================================
@@ -739,6 +988,20 @@ async function main(): Promise<void>
         {
             options.configPath = defaultConfigPath;
         }
+    }
+
+    if (options.batch)
+    {
+        // the batch's own arguments apply to every program, before the program's
+        const batchArgs: string[] = [];
+        for (let i = 0; i < args.length; i++)
+            if (args[i] === '--batch')
+                i++;
+            else
+                batchArgs.push(args[i]!);
+        if (options.configPath && !args.includes('-c') && !args.includes('--config'))
+            batchArgs.push('-c', options.configPath);
+        process.exit(await runBatch(batchArgs, options) ? 0 : 1);
     }
 
     // Get source code

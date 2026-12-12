@@ -334,11 +334,12 @@ export const TypeScriptExtension: Extension<any> = {
             returnType: booleanType,
             narrow(leftType, rightType, leftKey, rightKey)
             {
+                // (a call of a function returning `x is T` asks this for its argument: true, it is a `T`; false, it is what it was)
                 return rightType && leftKey ? {
                     kind: 'narrow', of: leftType, facts: [{
                         key: leftKey,
                         whenTrue: rightType,
-                        whenFalse: unknownType
+                        whenFalse: leftType ?? unknownType
                     }]
                 } : undefinedType;
             }

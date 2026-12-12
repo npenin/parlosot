@@ -1,4 +1,7 @@
 import { runtimeFile } from '../shared/source-root.js';
+import { CompilationTarget } from '../compiler/types.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
+import { qualifyOwnFunctions } from '../compiler/semantic/plugins/resolve-import/_qualify-classes.js';
 import { LLVMCodeGenerator } from '../compiler/llvm/codeGenerator.js';
 import { LLVMLoweringAnalyzer, LLVMGenericLoweringWalker, LLVMStdlibCStringLoweringPlugin } from '../compiler/llvm/lowering.js';
 import { withPresets, type ExtensionPreset, type PresetEntry } from './presets.js';
@@ -121,6 +124,7 @@ import { LLVMNodeRenderEngine } from '../llvm-adapter/serializer/core-renderer.j
 import { u32Operators as u32Operators } from "../compiler/plugins/ecmascript-base/u32.operators.js";
 import { i1Operators as i1Operators } from "../compiler/plugins/ecmascript-base/i1.js";
 import { u8Operators as u8Operators } from "../compiler/plugins/ecmascript-base/u8.operators.js";
+import { u64Operators, i64Operators } from "../compiler/plugins/ecmascript-base/u64.operators.js";
 import { i32Operators as i32Operators } from "../compiler/plugins/ecmascript-base/i32.js";
 import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators } from "../compiler/plugins/ecmascript-base/ptr.js";
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
@@ -207,7 +211,7 @@ registerHiddenConstructorArguments('Set', (written, slotCode, dataElement) =>
     const types = written.length || dataElement === undefined ? written : [dataElement];
     return [keyKind(types, slotCode), slotCode(types[0])];
 });
-// (keep in sync with value.tsn and inspect.tsn)
+// (keep in sync with value.tsn and the constructors of collections.tsn)
 registerSingleArgumentAlias(`${arrayStructName().replace(/^class\./, '')}.push`, `${arrayStructName().replace(/^class\./, '')}.push1`);
 // `a + b` on strings: no array for the two values
 registerPairArgumentAlias('ECMAScriptString.concat', 'ECMAScriptString.concat2');
@@ -282,6 +286,8 @@ function createEmitPlugins(preset: ExtensionPreset)
         withPresets(operatorPluginOf(i1Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(u32Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(u8Operators), PRESET_MINIMAL),
+        withPresets(operatorPluginOf(u64Operators), PRESET_MINIMAL),
+        withPresets(operatorPluginOf(i64Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(i32Operators), PRESET_MINIMAL),
         withPresets(operatorPluginOf(concatOperators(concatOperators(ptrOperators, identityOperators), pointerOffsetOperators)), PRESET_MINIMAL),
         // withPresets(new AdditionOperatorPlugin(), PRESET_BASIC),
@@ -440,3 +446,9 @@ export function createInstructionRenderPlugins(): LLVMRenderPlugin[]
 export const LLVMExtension: Extension<LLVMIRType> = createLLVMExtension('full');
 
 export default LLVMExtension;
+// the linked program has one symbol per name: an exported function that another module also exports is named after its module (LLVM only, the JavaScript output keeps the source names)
+ModuleScheduler.registerParsedHook((modulePath, program, modules, target) =>
+{
+    if (target !== CompilationTarget.JavaScript)
+        qualifyOwnFunctions(program, modulePath, modules);
+});

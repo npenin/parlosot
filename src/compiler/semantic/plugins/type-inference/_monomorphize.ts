@@ -380,7 +380,8 @@ export class Monomorphizer
                 this.errors.push(`The generic class '${template.name}' uses '${local}' of its module, which this module declares too`);
                 continue;
             }
-            this.pendingImports.push({ statementKind: 'import-declaration', from: source, imports: [{ ...specifier }], loc: template.node.loc });
+            // (marked: not an import of the program's own, which other phases read as "another of its modules")
+            this.pendingImports.push({ statementKind: 'import-declaration', from: source, imports: [{ ...specifier }], loc: template.node.loc, compilerAdded: true });
             this.host?.link(source, specifier);
             this.linked.push({ source, specifier });
         }

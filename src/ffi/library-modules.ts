@@ -1,3 +1,4 @@
+import { registerCompilationState, mapState } from '../pipeline/compilation-state.js';
 /**
  * `import { f } from 'lib:name'` (or `'./libfoo.a'`, `'./crate/Cargo.toml'`): a module made from a C header. The import is
  * also what links the library.
@@ -150,3 +151,6 @@ ModuleScheduler.registerVirtualModules({
         } as never;
     },
 });
+
+// a process compiling several programs puts these back between them (`compilation-state.ts`)
+registerCompilationState(mapState(linkArguments));

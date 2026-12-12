@@ -27,7 +27,7 @@ import { applyFacts, factsOf, wrapNarrow, widen, type NarrowingFact } from './_n
 import { unionOf } from './_type-match.js';
 import { contextualizeLambdas, contextualizeObjectLiteral, insertImplicitCast } from './_implicit-casts.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
-import { ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
+import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 
 export class TypeInferenceBinaryExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & BinaryExpression<Located & ExpressionLite>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>
@@ -191,6 +191,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     }
                     if (!context.getType(newExp))
                         context.setType(newExp, wrapNarrow(inferredType.returnType ?? inferredType, allFacts) ?? inferredType.returnType);
+                    // the receiver of a synthesized `ECMAScriptString.concat(a, b)` is typed with it (the call is not always walked again)
+                    const receiver = (newExp as { source?: { value?: unknown } }).source;
+                    if (receiver && receiver.value === ECMAScriptStringMarker && !context.getType(receiver as never))
+                        context.setType(receiver as never, ecmascriptStringType as Type<any>);
                     // a tree walked again by another inference context types this call from here
                     (newExp as { synthesizedType?: unknown }).synthesizedType = context.getType(newExp);
                     return context.pass(newExp);

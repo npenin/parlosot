@@ -62,4 +62,5 @@ export class Number
     static isNaN(x: number): boolean { return x !== x; }
     static isFinite(x: number): boolean { return x === x && x - x === 0; }
     static isInteger(x: number): boolean { return x - x === 0 && floor(x) === x; }
+    static isSafeInteger(x: number): boolean { return x - x === 0 && floor(x) === x && (x < 0 ? -x : x) <= 9007199254740991; }
 }

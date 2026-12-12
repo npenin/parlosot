@@ -1,5 +1,7 @@
 # External dependencies plan (C and Rust libraries)
 
+> Open tasks are tracked in `ROADMAP.md` (section 7); this file keeps the details.
+
 Written 2026-11-30. Steps 1 to 5 are implemented on branch `external-deps` (tests in `src/test/ffi/`).
 
 ## 1. Decisions (user, 2026-11-30)

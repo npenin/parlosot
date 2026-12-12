@@ -1,3 +1,4 @@
+import { nextInModule } from '../../pipeline/module-counters.js';
 import type { Located } from '../../shared/extensions.js';
 import type { VariableDeclaration } from '../statements/index.js';
 import { NewExpression } from '../expressions/new-expression.js';
@@ -10,7 +11,6 @@ import { UnaryExpression } from '../expressions/unary-expression.js';
 import { TernaryExpression } from '../expressions/ternary-expression.js';
 import { TernaryOperator } from '../expressions/ternary-operator.js';
 
-let counter = 0;
 
 /** what the parser attaches to a written `delete o.k` (the emitter recognizes the operator by its name) */
 const deleteOverloads = [{
@@ -33,7 +33,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
         return [declaration];
     const pattern = declaration.name as unknown as NewExpression<T>;
     const loc = declaration.loc;
-    const temporary = `$d${counter++}`;
+    const temporary = `$d${nextInModule("destructuring")}`;
     const result: (Located & VariableDeclaration<T>)[] = [{ ...declaration, name: temporary, mutable: false }];
 
     // `declare` and `expandPattern` call each other: the dialect has no forward reference to a later local, so go through a holder
@@ -50,7 +50,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
         if (fallback !== undefined)
         {
             // read once, then `read === undefined ? fallback : read`
-            const read = `$d${counter++}`;
+            const read = `$d${nextInModule("destructuring")}`;
             result.push({ statementKind: 'variable-declaration', name: read, mutable: false, optional: false, exported: false, declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
             const reference = (name: string) => Object.assign(new ParameterExpression(name), { loc });
             const absent = { type: 'binary', operator: '===', left: reference(read), right: reference('undefined'), loc };
@@ -63,7 +63,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
         else if (target.type === 'new' && (target.newType === '{' || target.newType === '['))
         {
             // nested pattern: bind the value to a temporary first
-            const inner = `$d${counter++}`;
+            const inner = `$d${nextInModule("destructuring")}`;
             result.push({ statementKind: 'variable-declaration', name: inner, mutable: true, optional: false, exported: false, declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
             expandRef!(target as unknown as NewExpression<T>, inner);
         }

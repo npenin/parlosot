@@ -36,7 +36,7 @@ describe('number is double', () =>
     it('lowers number params and returns to double, held boxed', () =>
     {
         const ir = compile('export function f(a: number, b: number): number { return a + b; }');
-        assert.match(ir, /define i8\* @f\(i8\* %a\.slot, i8\* %b\.slot\)/);
+        assert.match(ir, /define i8\* @\w+_f\(i8\* %a\.slot, i8\* %b\.slot\)/);
         assert.match(ir, /%a = bitcast i64 \S+ to double/);
         assert.match(ir, /fadd double/);
     });
@@ -78,7 +78,7 @@ describe('number is double', () =>
     it('lowers a `string` return type to ECMAScriptString', () =>
     {
         const ir = compile('export function f(): string { return "a"; }');
-        assert.match(ir, /define %class\.ECMAScriptString\* @f\(\)/);
+        assert.match(ir, /define %class\.ECMAScriptString\* @\w+_f\(\)/);
     });
 
     it('parses decimal literals and keeps cast operands typed', () =>

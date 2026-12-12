@@ -111,6 +111,9 @@ export type TokenList = ({ start: number, end: number } & { type: keyof typeof T
 
 export class ParseContext extends DefaultPipelineContext<'parse'> implements PipelineContext<'parse'>
 {
+    /** the options of the compilation, when its module scheduler runs this parse (`scheduledParse`) */
+    compilationOptions?: CompilationOptions<any> | undefined;
+
     constructor(public sourceFileName?: string | undefined, executedPhases: { [key in PhaseName]?: PipelineContext<key> } = {})
     {
         super('parse', executedPhases);
@@ -254,7 +257,11 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
         this.initialize();
         for (const plugin of this.plugins.values())
             (plugin as { clearCache?: () => void }).clearCache?.();
-        return new ParseContext(options.source, context.executedPhases);
+        const parseContext = new ParseContext(options.source, context.executedPhases);
+        // (a process compiling several programs gives each its own module table: the parse records in the table it parses for)
+        if (options.scheduledParse)
+            parseContext.compilationOptions = options;
+        return parseContext;
     }
 
     canParseKeyword(source: StringCursor, options?: { onlyReserved?: boolean })
@@ -625,16 +632,17 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
         } as Located & Program<MaybeLocated & Statement>;
 
         // a standalone parse (no Compiler / resolveImport) has no registered module to record the program in
-        const compiledModule = this.options.compiledModules?.get(context.sourceFileName!);
+        const options = context.compilationOptions ?? this.options;
+        const compiledModule = options.compiledModules?.get(context.sourceFileName!);
         if (compiledModule)
         {
             // a base class of another module: found through the imports this module recorded (`resolveImport`) and the exports of the target
-            const modules = this.options.compiledModules!;
+            const modules = options.compiledModules!;
             const importerSource = context.sourceFileName!;
             const imported = (importedName: string, reexportFrom?: string) =>
             {
                 if (reexportFrom)
-                    return loadImportedDeclaration(this.options, importerSource, reexportFrom, importedName);
+                    return loadImportedDeclaration(options, importerSource, reexportFrom, importedName);
                 for (const info of Object.values(modules.get(importerSource)?.output?.imports ?? {}) as { resolvedPath: string; imports: { name: string; alias?: string }[] }[])
                     for (const specifier of info.imports)
                         if ((specifier.alias ?? specifier.name) === importedName)
@@ -644,7 +652,7 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
                     if (statement.statementKind === 'import-declaration' && statement.from)
                         for (const specifier of statement.imports ?? [])
                             if ((specifier.alias ?? specifier.name) === importedName)
-                                return loadImportedDeclaration(this.options, importerSource, statement.from, specifier.name);
+                                return loadImportedDeclaration(options, importerSource, statement.from, specifier.name);
                 return undefined;
             };
             compiledModule.output = { program: pgm, exports: lazyExports({}, () => pgm, imported), imports: {} };

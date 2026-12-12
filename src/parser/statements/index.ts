@@ -215,6 +215,8 @@ export interface FunctionSignature<TNative> extends ExpressionLite
     readonly isNative?: boolean | undefined;
     /** a `native function` without a body: defined by C or Rust */
     readonly isExternalDeclaration?: boolean | undefined;
+    /** `inline function`: a pure function (inline-check.ts) whose body the LLVM backend puts where it is called */
+    readonly isInline?: boolean | undefined;
     /** `): borrow(x) T`: the result is a reference into what these parameters borrow */
     readonly returnBorrow?: BorrowSyntax | undefined;
 }

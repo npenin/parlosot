@@ -53,6 +53,9 @@ function isHostShim(modulePath: string): boolean
     return /\/node-[a-z]+\.tsn$/.test(modulePath);
 }
 
+/** the standard error classes (error.tsn): a module that names one gets them all */
+const errorClasses = new Set(['Error', 'TypeError']);
+
 export class LLVMStringUsageAnalyzer
     extends PhaseHolder<LLVMIRType, 'llvm-string-usage', StringAnalysisContext, LocatedASTNode, LocatedASTNode, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMStringUsageAnalyzer>
     implements
@@ -170,6 +173,8 @@ export class LLVMStringUsageAnalyzer
             if ((statement as { statementKind?: string }).statementKind !== 'import-declaration')
                 scan(statement);
             else if (!currentModulePath?.startsWith(runtimeSourceDirectory())
+                // (not one the monomorphizer added for a template's own dependencies)
+                && !(statement as { compilerAdded?: boolean }).compilerAdded
                 && /^\.{1,2}\//.test(String((statement as Located & ImportDeclaration).from)))
             {
                 // another module may hand us Maps / Sets (fields of its classes): their runtime must be known here
@@ -291,7 +296,7 @@ export class LLVMStringUsageAnalyzer
         }
     }
 
-    /** `try` / `throw` / `Error` pull in the exception runtime and the standard `Error` class */
+    /** `try` / `throw` / `Error` / `TypeError` pull in the exception runtime and the standard error classes */
     private injectExceptionsIfNeeded(node: Located & Program<Located & Statement>, context: StringAnalysisContext): void
     {
         const runtimeDirectory = runtimeSourceDirectory();
@@ -311,9 +316,9 @@ export class LLVMStringUsageAnalyzer
             const candidate = value as { type?: string; statementKind?: string; operator?: string; name?: unknown; callExpression?: { method?: { name?: unknown; value?: unknown } } };
             if (candidate.statementKind === 'try' || candidate.type === 'unary' && candidate.operator === 'throw')
                 usesExceptions = true;
-            if (candidate.type === 'param' && candidate.name === 'Error')
+            if (candidate.type === 'param' && errorClasses.has(String(candidate.name)))
                 usesError = true;
-            if (candidate.type === ExpressionType.Instantiate && (candidate.callExpression?.method?.name === 'Error' || candidate.callExpression?.method?.value === 'Error'))
+            if (candidate.type === ExpressionType.Instantiate && (errorClasses.has(String(candidate.callExpression?.method?.name)) || errorClasses.has(String(candidate.callExpression?.method?.value))))
                 usesError = true;
             for (const child of Array.isArray(value) ? value : Object.values(value))
                 scan(child);
@@ -329,7 +334,7 @@ export class LLVMStringUsageAnalyzer
         const imports = (from: string): boolean => node.statements.some(st => st.statementKind === 'import-declaration' && (st as Located & ImportDeclaration).from === from);
         context.stringUsage.usesStringType = true;
         if (!imports(errorPath))
-            node.statements.unshift({ statementKind: 'import-declaration', from: errorPath, imports: [{ alias: 'Error', name: 'Error' }] } as Located & ImportDeclaration);
+            node.statements.unshift({ statementKind: 'import-declaration', from: errorPath, imports: [...errorClasses].map(name => ({ alias: name, name })) } as Located & ImportDeclaration);
         if (usesExceptions && !imports(exceptionsPath))
             node.statements.unshift({ statementKind: 'import-declaration', from: exceptionsPath, imports: [{ alias: '#ExceptionRuntime', name: 'ExceptionRuntime' }] } as Located & ImportDeclaration);
     }
@@ -657,9 +662,9 @@ class StringUsageExpressionWalkerPlugin<TType>
                             const isFromCharCode = src?.type === ExpressionType.ParameterExpression && src.name === 'String'
                                 && meth.type === ExpressionType.ConstantExpression && (meth.value === 'fromCharCode' || meth.value === 'fromCodePoint');
                             const isParseInt = !src && meth.type === ExpressionType.ParameterExpression && meth.name === 'parseInt';
-                            // `parseFloat(s)` / `Number(s)` (`__toNumber`): the NumberRuntime method of that meaning
+                            // `parseFloat(s)` / `Number(s)` (`tsn_toNumber`): the NumberRuntime method of that meaning
                             const textParser = !src && meth.type === ExpressionType.ParameterExpression
-                                ? meth.name === 'parseFloat' ? 'parseFloat' : meth.name === '__toNumber' ? 'toNumber' : undefined : undefined;
+                                ? meth.name === 'parseFloat' ? 'parseFloat' : meth.name === 'tsn_toNumber' ? 'toNumber' : undefined : undefined;
                             if (isFromCharCode || isParseInt || textParser)
                             {
                                 const inferred = context.executedPhases.inferType as TypeInferenceContext<LLVMIRType>;

@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TSN: a compiler built from plugins</title>
+<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<a href="https://github.com/npenin/tsn">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+
+<main>
+<div class="wrap hero" style="padding-bottom:24px">
+<h1>Write TypeScript-like code. Ship <em>native</em>.</h1>
+<p class="lead">TSN compiles a TypeScript-like language to LLVM IR, then to a native executable, WebAssembly or JavaScript. The compiler is built from plugins, and it compiles itself.</p>
+<div class="doors">
+<a class="door" href="user.html"><span class="who u">I want to use it</span><h2>Use TSN</h2><p>Install, compile and run programs.</p>
+<ul><li>Install and first program</li><li>CLI flags and targets</li><li>Language reference, with ownership</li><li>Call C, no runtime needed</li></ul></a>
+<a class="door b" href="builder.html"><span class="who b">I want to extend it</span><h2>Build on TSN</h2><p>Add syntax, operators, backends. Work on the compiler.</p>
+<ul><li>Repo map and the rules that matter</li><li>Recipes: operator, statement, phase</li><li>Writing and running tests</li><li>Internals: phases, plugins, types</li></ul></a>
+</div></div>
+
+<section><div class="wrap"><h2>Thirty seconds</h2>
+<div class="cols" style="margin:16px 0 0">
+<div><p class="cap">hello-world.tsn</p><pre><code>
+import { puts } from 'std:libc';
+
+export function main(): i32
+{
+    puts("Hello world" + "\n");
+    return 0 as i32;
+}
+</code></pre></div>
+<div><p class="cap">shell</p><pre><code class="lang-bash">
+node dist/cli.js hello-world.tsn -r
+# Hello world
+
+node dist/cli.js hello-world.tsn --arch arm64 -o hello
+node dist/cli.js hello-world.tsn --arch any -o out.wasm
+</code></pre></div></div></div></section>
+
+<section><div class="wrap"><h2>Where it stands</h2>
+<div class="stats">
+<div class="stat"><b>391</b><span>IR files, identical across two compiler generations</span></div>
+<div class="stat"><b>3</b><span>targets: native, WebAssembly, JavaScript</span></div></div>
+<p class="sub" style="margin-top:20px">Checked 2026-12-09. <a href="status.html">What works, what doesn't</a>.</p></div></section>
+</main>
+<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<script src="site.js"></script>
+<script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

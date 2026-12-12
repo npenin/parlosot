@@ -1,3 +1,5 @@
+import { impureInlineFunctions, isInlineFunction } from './inline-check.js';
+import { findCompiledFunction } from './plugins/statements/vtable.js';
 import { moduleInitBlock, variableLLVMType } from './plugins/statements/variable-declaration-emit.js';
 import { isValuePointer, valueStruct } from './plugins/value-emit.js';
 import { collectPendingDeclarations } from '../semantic/plugins/type-inference/_pending.js';
@@ -182,6 +184,9 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
             boxStorage(module);
         tagStrings(module);
         hoistAllocas(module);
+        // an `inline` function must be pure: what it is made of says so (inline-check.ts)
+        for (const impure of impureInlineFunctions(module, name => isInlineFunction(module.functions.find(func => func.name === name)) || isInlineFunction(findCompiledFunction(context, name))))
+            context.reportRecoverableError(`inline function '${impure.name}' is not pure: ${impure.reason}`, (impure.loc ?? program.loc) as typeof program.loc);
         declareClosureTypeIfReferenced(module);
         // a signature that mentions `Value*` (a plain generic's `T`) needs the type declared
         if (!module.globals.some(global => global.name === valueStruct.name)

@@ -1,3 +1,4 @@
+import { registerCompilationState, mapState, setState } from '../../../../pipeline/compilation-state.js';
 import type { ClassDeclaration } from '../../../../parser/statements/index.js';
 import type { Located } from '../../../../shared/extensions.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -283,3 +284,12 @@ export function lookupRegisteredAlias(name: string): Type<any> | undefined
 {
     return registeredAliases.get(name);
 }
+
+// a process compiling several programs puts these back between them (`compilation-state.ts`)
+registerCompilationState(mapState(classRegistry));
+registerCompilationState(mapState(classModules));
+registerCompilationState(setState(typeParamNames));
+registerCompilationState(mapState(objectConstraints));
+registerCompilationState(mapState(registeredAliases));
+registerCompilationState(mapState(registeredAliasParams));
+registerCompilationState(setState(writtenAliases));

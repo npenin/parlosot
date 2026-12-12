@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 
@@ -11,8 +12,6 @@ import type { PipelineContext } from '../../../../pipeline/types.js';
 
 export class IfStatementEmitPlugin extends LLVMEmitPlugin<Located & IfStatement>
 {
-    private labelCounter = 0;
-
     can_emit(expression: ExpressionLite | Statement, context: PipelineContext<any>): expression is IfStatement
     {
         return context.currentPhase == 'emit' && 'statementKind' in expression && expression.statementKind === 'if';
@@ -22,10 +21,11 @@ export class IfStatementEmitPlugin extends LLVMEmitPlugin<Located & IfStatement>
     {
         const block = context.currentBlock!;
 
-        const thenLabel = `then.${this.labelCounter}`;
-        const elseLabel = `else.${this.labelCounter}`;
-        const endLabel = `endif.${this.labelCounter}`;
-        this.labelCounter++;
+        const labelId = nextInModule('if');
+
+        const thenLabel = `then.${labelId}`;
+        const elseLabel = `else.${labelId}`;
+        const endLabel = `endif.${labelId}`;
 
         const condValue = walker.emit(statement.condition, context, walker);
         if (!condValue?.success)

@@ -77,3 +77,24 @@ Add an entry to `BuiltInTypes` (`_types.ts`). For a C function, add it to `Stand
 - ⚠️ `src/test/e2e-compiler.test.ts` starts with `// @ts-nocheck` and uses removed APIs such as `InfixOperatorPlugin`. Do not copy it.
 - `src/test/turtle/` builds a whole toy language ("turtle graphics": `forward 10`, `repeat`) out of statement plugins. It is a good reference for writing a statement plugin.
 - The pipeline prints `starting phase <name> on <file>` for every phase (`runner.ts`). That output is noise, not an error.
+
+### 12.1 test262
+
+`vendor/test262` is the official ECMAScript suite, as a shallow git submodule (`git submodule update --init --depth 1 vendor/test262`).
+It is not part of `pnpm test`: run a subset with `pnpm build` then
+
+    pnpm test262 built-ins/Math language/statements/if    # paths under vendor/test262/test; --batch 25 --jobs 4 --out build/test262
+
+The runner is `src/test/test262/run.ts`. It writes `summary.md` (score per directory, most common failure reasons) and `results.json`
+(outcome and first error for every test) to `build/test262/`.
+
+- **Harness.** The real harness (`assert.js`, `sta.js`) does not compile yet, so `src/test/test262/harness.tsn` stands in for it
+  with the same checks. Properties on a function crash at run time (`JSObject.set`), so the runner rewrites `assert.X(` to `assert_X(`
+  in test bodies. Nothing else in a test is changed.
+- **Batches.** Each test body becomes a function in one program per batch, so the runtime modules are compiled once per batch. A test
+  that breaks the compile is found from the error's line (or by splitting the batch) and recorded as `compile-error`; the rest are
+  compiled again without it. A test that crashes or hangs is recorded as `crash` / `timeout`, and the program restarts after it
+  (`argv[2]` is the index to start from). Test output goes to stderr, which is not buffered, so a crash loses nothing.
+- **Not run (skip):** flags `module`, `async`, `raw`, `noStrict`; negative tests of the parse or resolution phase (a compile error
+  there may have another cause, so they would score falsely); includes other than `assert.js`, `sta.js`, `compareArray.js`.
+- **Score** = pass / tests run. Tests run inside a function, not at the top level of a script, so tests about global scope may differ.

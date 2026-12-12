@@ -4,7 +4,7 @@
 // (`llvm/process-entry.ts`), so it is read lazily through a getter, never at module initialisation.
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
-import { __process_argc, __process_argv_at, exit as libcExit, malloc, getcwd, strlen } from 'std:libc';
+import { tsn_process_argc, tsn_process_argv_at, exit as libcExit, malloc, getcwd, strlen } from 'std:libc';
 
 /** a C string as a `string`: `std:libc` types its results so, but hands back the raw bytes */
 function fromCString(raw: ptr): string
@@ -21,10 +21,10 @@ class Process
     get argv(): string[]
     {
         const result: string[] = [];
-        const count = __process_argc() as u32;
+        const count = tsn_process_argc() as u32;
         for (let i = 0 as u32; i < count; i++)
         {
-            result.push(fromCString(__process_argv_at(i as i32) as ptr));
+            result.push(fromCString(tsn_process_argv_at(i as i32) as ptr));
         }
         return result;
     }

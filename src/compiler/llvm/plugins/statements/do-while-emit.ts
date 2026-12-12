@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { DoWhileStatement } from '../../../../parser/statements/index.js';
@@ -8,8 +9,6 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 /** `do body while (cond)`: the body runs first; `continue` jumps to the condition, `break` to the end */
 export class DoWhileStatementEmitPlugin extends LLVMEmitPlugin<Located & DoWhileStatement>
 {
-    private labelCounter = 0;
-
     can_emit(node: LocatedASTNode): node is Located & DoWhileStatement
     {
         return 'statementKind' in node && node.statementKind === 'do-while';
@@ -18,7 +17,7 @@ export class DoWhileStatementEmitPlugin extends LLVMEmitPlugin<Located & DoWhile
     emit(statement: DoWhileStatement, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult
     {
         const block = context.currentBlock!;
-        const id = this.labelCounter++;
+        const id = nextInModule('do-while');
         const bodyLabel = `dowhile.body.${id}`, condLabel = `dowhile.cond.${id}`, endLabel = `dowhile.end.${id}`;
 
         block.instructions.push({ kind: 'br', label: bodyLabel }, { kind: 'label', text: bodyLabel });

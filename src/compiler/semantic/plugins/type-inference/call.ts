@@ -17,7 +17,7 @@ import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTyp
 import { coerceBooleanResult, convertToIterable, insertImplicitCast } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
-import { widen, wrapNarrow } from './_narrowing.js';
+import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { exportOfModule } from './_declare.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
@@ -147,7 +147,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 // `String(a?.b)` calls it on the value, absent or not: the call is no part of the `?.` chain
                 (expression as { chainGuarded?: boolean }).chainGuarded = true;
             }
-            // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `__toNumber(x)` on strings
+            // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `tsn_toNumber(x)` on strings
             if (!expression.source && expression.method.type === ExpressionType.ParameterExpression
                 && ((expression.method as { name?: unknown }).name === 'Boolean' || (expression.method as { name?: unknown }).name === 'Number')
                 && expression.arguments.length === 1)
@@ -172,7 +172,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     return context.pass(arg as any) as any;
                 if (plain && ((plain.kind === 'primitive' && plain.name === 'string') || (plain.kind === 'class' && plain.name === 'String')))
                 {
-                    expression.method = at(new ParameterExpression('__toNumber')) as any;
+                    expression.method = at(new ParameterExpression('tsn_toNumber')) as any;
                 }
             }
             // `Number.parseInt(s, radix)` / `Number.parseFloat(s)` are the globals
@@ -312,9 +312,19 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         const loc = expression.loc;
                         const rewritten = Object.assign(new CallExpression(pattern as never, Object.assign(new ConstantExpression(regexMethod === 'replaceAll' ? 'replace' : regexMethod), { loc }) as never,
                             [previous, ...(expression.arguments as unknown[]).slice(1)] as never, false), { loc });
-                        const rewrittenResult = walker.inferType(rewritten as unknown as LocatedASTNode, context, walker);
+                        // `x?.replace(re, y)` with `x` absent: the receiver is an argument now, so the test of `?.` is written out
+                        const receiverMayBeAbsent = receiverType?.kind === 'union' && receiverType.members.some(member => member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'));
+                        const absentPossible = expression.optional && receiverMayBeAbsent
+                            && (previous?.type === ExpressionType.ParameterExpression || previous?.type === ExpressionType.MemberExpression);
+                        const at = <T extends object>(node: T): T => Object.assign(node, { loc });
+                        const guarded = absentPossible
+                            ? at(new TernaryExpression(
+                                at(new BinaryExpression(previous as never, '!=', at(new ParameterExpression('undefined')) as never)) as never,
+                                TernaryOperator.Question, rewritten as never, at(new ParameterExpression('undefined')) as never))
+                            : rewritten;
+                        const rewrittenResult = walker.inferType(guarded as unknown as LocatedASTNode, context, walker);
                         augmentResults(context, rewrittenResult);
-                        return context.pass((rewrittenResult.output ?? rewritten) as any) as any;
+                        return context.pass((rewrittenResult.output ?? guarded) as any) as any;
                     }
                 }
                 const isToString = expression.method.type === ExpressionType.ConstantExpression
@@ -675,7 +685,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         calleeDescription = calleeModulePath ? 'found, from ' + calleeModulePath : 'found';
                     return context.reportRecoverableError(`Unable to infer return type for call expression ${functionName} (callee type: ${calleeDescription})`, expression.loc);
                 }
-                context.setType(expression, returnType!);
+                context.setType(expression, withPredicateFact(expression, returnType!, type, context));
             }
             else
             {
@@ -817,7 +827,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (returnType?.kind === 'class' && returnType.genericOrigin && returnType.appliedTypeArgs?.length && hiddenConstructorArgumentsOf(returnType.name))
                     returnType = { kind: 'typeRef', name: returnType.name, base: returnType.genericOrigin, typeArgs: returnType.appliedTypeArgs } as Type<any>;
 
-                context.setType(expression, returnType);
+                context.setType(expression, withPredicateFact(expression, returnType, context.getType(expression.method), context));
             }
 
             if (callableParameters)
@@ -1124,4 +1134,41 @@ function arraySourceName(expression: { source?: unknown }): boolean
 function leafMembers(type: Type<any>): Type<any>[]
 {
     return type.kind === 'union' ? type.members.flatMap(member => leafMembers(member)) : [type];
+}
+
+/**
+ * `isValue(x)` where `isValue(value: ..): value is LLVMIRValue`: the call says what its argument is, as `x instanceof C` does. The return
+ * type as written is the `is` operator's node (`value is LLVMIRValue`): its operator's `narrow` hook makes the fact, on the argument passed
+ * for the parameter it names (`if (!isValue(x)) return;` then has `x` an `LLVMIRValue`). The call's own type stays what it was.
+ */
+/** an operator's `narrow` hook (`BaseOperator.narrow`) */
+type NarrowHook = (left: Type<any>, right: Type<any> | undefined, leftKey: PropertyKey | undefined, rightKey: PropertyKey | undefined) => Type<any> | undefined;
+
+function withPredicateFact(expression: CallExpression<any, any>, returnType: Type<any>, callee: Type<any> | undefined, context: TypeInferenceContext<Type<any>>): Type<any>
+{
+    const guard = returnType as unknown as { operator?: string; left?: { name?: unknown }; right?: Type<any>; overloads?: { narrow?: unknown }[] };
+    const predicate = returnType?.kind === 'predicate' ? returnType : undefined;
+    const paramName = predicate ? predicate.paramName : guard?.operator === 'is' && typeof guard.left?.name === 'string' ? guard.left.name : undefined;
+    const guarded = predicate ? predicate.type : guard?.operator === 'is' ? guard.right : undefined;
+    if (paramName === undefined || !guarded)
+        return returnType;
+    const parameters = callee?.kind === 'function' ? callee.parameters : undefined;
+    const named = parameters ? parameters.findIndex(parameter => parameter.name === paramName) : -1;
+    const argument = expression.arguments[named >= 0 ? named : 0] as ExpressionLite | undefined;
+    const key = argument ? narrowKeyOf(argument) : undefined;
+    const current = argument ? widen(context.getType(argument)) : undefined;
+    if (!key || !current)
+        return returnType;
+    // an `unknown` / `any` value stays one: it is a boxed value whatever the guard says, read dynamically (`isObject(v): v is Record<..>`
+    // on a class instance would otherwise read it as a plain object)
+    if (current.kind === 'primitive' && (current.name === 'unknown' || current.name === 'any'))
+        return returnType;
+    if (predicate)
+        return wrapNarrow(returnType, [predicateFact(key, current, guarded)]) ?? returnType;
+    let narrow: NarrowHook | undefined = undefined;
+    for (const overload of guard.overloads ?? [])
+        if (typeof overload.narrow === 'function')
+            narrow = overload.narrow as unknown as NarrowHook;
+    const facts = narrow ? factsOf(narrow(current, guarded, key, undefined)) : [];
+    return facts.length ? wrapNarrow(returnType, facts) ?? returnType : returnType;
 }

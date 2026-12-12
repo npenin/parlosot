@@ -18,7 +18,7 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 8. **Every `enterScope(node)` needs a matching `exitScope(node)`, with the same node, in LIFO order.** If they don't match, the context throws.
 9. **Keep narrowing local to the operator.** The operator's `narrow` hook produces the narrowing information. Do not write a central function that pattern-matches conditions from the outside. That design was tried and rejected twice.
 10. **Keep `src/` next to `dist/`.** The string runtime (`src/compiler/plugins/ecmascript-base/string.ts`, `uint8array.ts`) is compiled as source code *by the compiler itself*, and it is located through `import.meta.resolve('../../../../src/...')`.
-11. **Don't trust the other top-level markdown files without checking.** `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `COMPLETION_CHECKLIST.md`, most of `docs/*.md`, and parts of `claude-memory.md` describe older designs. Some of the paths they mention, such as `src/compiler/codegen/` and `main.ts`, do not exist anymore. When they disagree with this guide (`AGENTS.md` and `agent-guide/`), trust the code, then this guide.
+11. **Don't trust the other top-level markdown files without checking.** `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, most of `docs/*.md`, and parts of `claude-memory.md` describe older designs. Some of the paths they mention, such as `src/compiler/codegen/` and `main.ts`, do not exist anymore. When they disagree with this guide (`AGENTS.md` and `agent-guide/`), trust the code, then this guide.
 12. **Don't commit generated junk.** The repository root holds outputs such as `out.ll`, `out.o`, `a.out`, `*.ll`, `*.o`, `sumExecutable`, `tmp.log` and `.build.log`. Leave them alone unless you are asked to clean up.
 13. **The core must not know runtime types.** No per-type emitters for `Array`, `Map`, `string`: behavior comes from configuration (operators, runtime classes registered by an extension) and from classes/helpers written in the dialect (`.tsn`). Arrays are an `ECMAScriptArray` dialect class; raw `ptr` arrays get dialect helper functions.
 
@@ -77,6 +77,7 @@ node dist/cli.js file.tsn --arch arm64 -o myexe             # native, or x64 (ne
 node dist/cli.js file.tsn --arch any -o out.wasm            # WebAssembly (needs llc + wasm-ld)
 node dist/cli.js file.tsn -r                                # build + run
 node dist/cli.js file.tsn --import-tree                     # print import graph, exit 1 on cycles
+node dist/cli.js --batch jobs.jsonl                        # many programs, runtime compiled once (5.4)
 ```
 
 CLI flags (from `src/cli.ts`):
@@ -91,6 +92,7 @@ CLI flags (from `src/cli.ts`):
 - `-c, --config <file>`
 - `-r, --run`
 - `--import-tree`
+- `--batch <file>`: compile many programs in one process, the runtime compiled once; `--log <file>` per program (see `agent-guide/architecture.md` 5.4)
 - `-h`
 
 > ⚠️ **The default preset is `none`.** The help text says `full`, but that is wrong. In practice the CLI still works because it **automatically loads `./compiler.config.json` from the current working directory**. That file loads the extensions `compiler/base`, `compiler/math`, `compiler/logic`, `compiler/core-statements`, `compiler/typescript` and `compiler/llvm`, which are package self-references resolved through the `exports` map in `package.json` → `dist/extensions/*.js`. **Run the CLI from the repository root**, or pass `-c` or `-p full`.
@@ -101,9 +103,11 @@ CLI flags (from `src/cli.ts`):
 
 | File | Sections | Read it when you… |
 |---|---|---|
-| `architecture.md` | 3 directory map, 4 phases and plugins, 5 end-to-end flow | need to find a file, or write or debug a plugin |
+| `architecture.md` | 3 directory map, 4 phases and plugins, 5 end-to-end flow (5.4 batch compiles, 5.5 module cache) | need to find a file, write or debug a plugin, or add global state or counters |
 | `parser-operators.md` | 6 parser, 7 operators | touch parsing, tokens, or operator declarations and precedence |
 | `types.md` | 8 type inference and narrowing, 13b two kinds of class | touch `inferType`, narrowing, or classes |
 | `llvm-backend.md` | 9 lowering, emit, serialize, native output | touch code generation or the string runtime |
 | `extensions-recipes.md` | 10 extensions, 11 recipes, 12 testing | add an operator, statement, phase or built-in, or write tests |
 | `state-glossary.md` | 13 known breakage (2026-11-12), 14 glossary | hit a failure you suspect is already known, or meet an unfamiliar term |
+
+Open tasks across all plans are listed in `ROADMAP.md` at the repository root. Tick a task there when you finish it, and record the details in its source plan.

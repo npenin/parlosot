@@ -2,7 +2,9 @@
 
 'use native';
 
-// `Object.keys / values / entries` over the property table of a JSObject (own properties, insertion order).
+// `Object.keys / values / entries` over the property table of a JSObject (own properties, insertion order), and the functions of `Object` that
+// read or change what a property is (`defineProperty`, `getOwnPropertyDescriptor`, `freeze` ...): their checks are made here, js-object.tsn
+// only stores what they decide.
 // Results are arrays of pointer-sized slots, like the collections runtime: keys are ECMAScriptString pointers,
 // entries are 2-slot arrays. Property slots are boxed values: `values` / `entries` keep the boxes (for `any` elements),
 // `typedValues` / `typedEntries` unbox them into the slots a typed array holds.
@@ -10,7 +12,8 @@
 import { strlen, calloc } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
-import { JSObject } from './js-object.js';
+import { JSObject, FunctionObject, PropertyAccessor } from './js-object.js';
+import { TypeError } from './error.js';
 import { Value } from './value.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 
@@ -103,15 +106,10 @@ export class ObjectRuntime
         object = ObjectRuntime.recordOf(object);
         if (!object)
             return result;
-        if (object.onKeys)
-        {
-            const names = object.ownKeyList();
-            for (let i = 0; i < names.length; i++)
-                result.push(object.get(names[i]));
-            return result;
-        }
-        for (let i = 0; i < object.count; i++)
-            result.push(object.slots[i]);
+        // (the enumerable names, each read as `object[name]` would: a getter is called)
+        const names = object.ownKeyList();
+        for (let i = 0; i < names.length; i++)
+            result.push(object.get(names[i]));
         return result;
     }
 
@@ -126,7 +124,7 @@ export class ObjectRuntime
         {
             const pair: JSValue[] = [];
             pair.push(ObjectRuntime.fromKey(names[i]) as JSValue);
-            pair.push(object.onKeys ? object.get(names[i]) : object.slots[i]);
+            pair.push(object.get(names[i]));
             result.push(pair as JSValue);
         }
         return result;
@@ -151,4 +149,266 @@ export class ObjectRuntime
         }
         return result;
     }
+
+    // the attributes of a property (`attr...` in js-object.tsn)
+    private static readonly enumerable = 1;
+    private static readonly writable = 2;
+    private static readonly configurable = 4;
+    private static readonly accessor = 8;
+
+    /** the plain object `value` holds, or a `TypeError` for anything else (`what` names the function) */
+    private static plainTarget(value: Value, what: string): JSObject
+    {
+        if (Value.tagOf(value) === 4)
+        {
+            const object = Value.toPointer(value) as JSObject;
+            if (object.isPlain())
+                return object;
+        }
+        throw new TypeError(what + " called on non-object");
+    }
+
+    /** a property key (a string value, or what it reads as) as the C string the property table is keyed by */
+    private static keyOf(key: Value): ptr
+    {
+        const text = Value.toString(key) as unknown as ECMAScriptString;
+        const length = text.byteLength;
+        const bytes = text.data;
+        const result = calloc(length + (1 as u32), 1);
+        for (let i = 0 as u32; i < length; i++)
+            result[i] = bytes[i];
+        return result;
+    }
+
+    /** a field name of a property descriptor, as a key (made once) */
+    private static field(index: number): ptr
+    {
+        if (!descriptorFields)
+        {
+            descriptorFields = [];
+            const names: string[] = ["value", "writable", "enumerable", "configurable", "get", "set"];
+            for (let i = 0; i < names.length; i++)
+                descriptorFields.push(ObjectRuntime.keyOf(names[i] as unknown as Value));
+        }
+        return descriptorFields[index];
+    }
+
+    /** `descriptor.field` as a value (a getter is called) */
+    private static read(descriptor: JSObject, index: number): Value
+    {
+        return Value.fromBits(descriptor.get(ObjectRuntime.field(index)));
+    }
+
+    /** a function value given as `get`: a getter the object runtime calls with the object read */
+    private static userGetter(fn: Value): (self: JSValue) => JSValue
+    {
+        if (Value.tagOf(fn) === 0)
+            return undefined as (self: JSValue) => JSValue;
+        if (Value.tagOf(fn) !== 5)
+            throw new TypeError("Getter must be a function");
+        const closure = Value.toPointer(fn);
+        const call = closure as () => JSValue;
+        // what the function hands back is a slot of the kind its flags say (`returnKindOf`): a property slot holds a box
+        const kind = (((closure as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32);
+        return (self: JSValue): JSValue => Value.bitsAsSlot(Value.fromDynamic(kind as number, call(), 0, false));
+    }
+
+    /** a function value given as `set`: a setter the object runtime calls with the object written and the value (a box) */
+    private static userSetter(fn: Value): (self: JSValue, value: JSValue) => void
+    {
+        if (Value.tagOf(fn) === 0)
+            return undefined as (self: JSValue, value: JSValue) => void;
+        if (Value.tagOf(fn) !== 5)
+            throw new TypeError("Setter must be a function");
+        const call = Value.toPointer(fn) as (value: JSValue) => void;
+        return (self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(value))); };
+    }
+
+    /** `Object.defineProperty(target, key, descriptor)`: ValidateAndApplyPropertyDescriptor over the property table */
+    static defineProperty(target: Value, key: Value, descriptorValue: Value): Value
+    {
+        const object = ObjectRuntime.plainTarget(target, "Object.defineProperty");
+        if (Value.tagOf(descriptorValue) !== 4)
+            throw new TypeError("Property description must be an object");
+        const descriptor = Value.toPointer(descriptorValue) as JSObject;
+        const name = ObjectRuntime.keyOf(key);
+        const hasValue = descriptor.has(ObjectRuntime.field(0));
+        const hasWritable = descriptor.has(ObjectRuntime.field(1));
+        const hasEnumerable = descriptor.has(ObjectRuntime.field(2));
+        const hasConfigurable = descriptor.has(ObjectRuntime.field(3));
+        const hasGet = descriptor.has(ObjectRuntime.field(4));
+        const hasSet = descriptor.has(ObjectRuntime.field(5));
+        const isAccessor = hasGet || hasSet;
+        if (isAccessor && (hasValue || hasWritable))
+            throw new TypeError("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute");
+        const getter = hasGet ? ObjectRuntime.userGetter(ObjectRuntime.read(descriptor, 4)) : undefined as (self: JSValue) => JSValue;
+        const setter = hasSet ? ObjectRuntime.userSetter(ObjectRuntime.read(descriptor, 5)) : undefined as (self: JSValue, value: JSValue) => void;
+        const enumerable = hasEnumerable && Value.truthy(ObjectRuntime.read(descriptor, 2));
+        const configurable = hasConfigurable && Value.truthy(ObjectRuntime.read(descriptor, 3));
+        const writable = hasWritable && Value.truthy(ObjectRuntime.read(descriptor, 1));
+        const value = hasValue ? ObjectRuntime.read(descriptor, 0) : undefined as Value;
+
+        const current = JSObject.attributesOf(object, name);
+        if (current < 0)
+        {
+            if (!JSObject.isExtensible(object))
+                throw new TypeError("Cannot define property " + (ObjectRuntime.fromKey(name) as unknown as string) + ", object is not extensible");
+            const attributes = (enumerable ? ObjectRuntime.enumerable : 0) + (configurable ? ObjectRuntime.configurable : 0);
+            if (isAccessor)
+                JSObject.defineAccessor(object, name, getter, setter, attributes as u32);
+            else
+                JSObject.defineOwn(object, name, Value.bitsAsSlot(value), (attributes + (writable ? ObjectRuntime.writable : 0)) as u32);
+            return target;
+        }
+
+        const was = current as u32;
+        const wasAccessor = (was & (ObjectRuntime.accessor as u32)) !== (0 as u32);
+        const wasConfigurable = (was & (ObjectRuntime.configurable as u32)) !== (0 as u32);
+        const wasEnumerable = (was & (ObjectRuntime.enumerable as u32)) !== (0 as u32);
+        const wasWritable = (was & (ObjectRuntime.writable as u32)) !== (0 as u32);
+        const slot = JSObject.ownSlot(object, name);
+        // a data descriptor, an accessor one, or neither (only `enumerable` / `configurable`: the kind stays)
+        const becomesAccessor = isAccessor || (!hasValue && !hasWritable && wasAccessor);
+        if (!wasConfigurable)
+        {
+            let refused = (hasConfigurable && configurable) || (hasEnumerable && enumerable !== wasEnumerable) || becomesAccessor !== wasAccessor;
+            if (!refused && wasAccessor)
+            {
+                const pair = slot as ptr as PropertyAccessor;
+                refused = (hasGet && (getter as ptr) !== (pair.getter as ptr)) || (hasSet && (setter as ptr) !== (pair.setter as ptr));
+            }
+            if (!refused && !wasAccessor && !wasWritable)
+                refused = (hasWritable && writable) || (hasValue && !Value.strictEquals(value, Value.fromBits(slot)));
+            if (refused)
+                throw new TypeError("Cannot redefine property: " + (ObjectRuntime.fromKey(name) as unknown as string));
+        }
+        let attributes = ((hasEnumerable ? enumerable : wasEnumerable) ? ObjectRuntime.enumerable : 0)
+            + ((hasConfigurable ? configurable : wasConfigurable) ? ObjectRuntime.configurable : 0);
+        if (becomesAccessor)
+        {
+            let keptGetter = undefined as (self: JSValue) => JSValue;
+            let keptSetter = undefined as (self: JSValue, value: JSValue) => void;
+            if (wasAccessor)
+            {
+                const pair = slot as ptr as PropertyAccessor;
+                keptGetter = pair.getter;
+                keptSetter = pair.setter;
+            }
+            JSObject.defineAccessor(object, name, hasGet ? getter : keptGetter, hasSet ? setter : keptSetter, attributes as u32);
+        }
+        else
+        {
+            // (from an accessor, the value and `writable` not given are undefined and false)
+            const keepsValue = !hasValue && !wasAccessor;
+            const keepsWritable = !hasWritable && !wasAccessor;
+            if ((hasWritable && writable) || (keepsWritable && wasWritable))
+                attributes = attributes + ObjectRuntime.writable;
+            JSObject.defineOwn(object, name, keepsValue ? slot : Value.bitsAsSlot(value), attributes as u32);
+        }
+        return target;
+    }
+
+    /** a boolean as what a property slot holds */
+    private static flag(on: boolean): JSValue
+    {
+        return Value.bitsAsSlot(Value.fromBoolean(on));
+    }
+
+    /** `Object.getOwnPropertyDescriptor(target, key)`: undefined when there is no such own property */
+    static getOwnPropertyDescriptor(target: Value, key: Value): Value
+    {
+        if (Value.tagOf(target) !== 4)
+            return undefined as Value;
+        const object = Value.toPointer(target) as JSObject;
+        if (!object.isPlain())
+            return undefined as Value;
+        const name = ObjectRuntime.keyOf(key);
+        const current = JSObject.attributesOf(object, name);
+        if (current < 0)
+            return undefined as Value;
+        const attributes = current as u32;
+        const descriptor = JSObject.create(undefined as JSObject);
+        const slot = JSObject.ownSlot(object, name);
+        if ((attributes & (ObjectRuntime.accessor as u32)) !== (0 as u32))
+        {
+            const pair = slot as ptr as PropertyAccessor;
+            JSObject.define(descriptor, ObjectRuntime.field(4), pair.getter ? Value.bitsAsSlot(Value.fromPointer(5, pair.getter as ptr)) : undefined);
+            JSObject.define(descriptor, ObjectRuntime.field(5), pair.setter ? Value.bitsAsSlot(Value.fromPointer(5, pair.setter as ptr)) : undefined);
+        }
+        else
+        {
+            JSObject.define(descriptor, ObjectRuntime.field(0), slot);
+            JSObject.define(descriptor, ObjectRuntime.field(1), ObjectRuntime.flag((attributes & (ObjectRuntime.writable as u32)) !== (0 as u32)));
+        }
+        JSObject.define(descriptor, ObjectRuntime.field(2), ObjectRuntime.flag((attributes & (ObjectRuntime.enumerable as u32)) !== (0 as u32)));
+        JSObject.define(descriptor, ObjectRuntime.field(3), ObjectRuntime.flag((attributes & (ObjectRuntime.configurable as u32)) !== (0 as u32)));
+        return Value.fromPointer(4, descriptor as ptr);
+    }
+
+    /** `Object.getOwnPropertyNames(target)`: every own name, enumerable or not */
+    static getOwnPropertyNames(target: Value): JSValue[]
+    {
+        const result: JSValue[] = [];
+        const object = ObjectRuntime.recordOf(Value.toObject(target) as JSObject);
+        if (!object)
+            return result;
+        const names = JSObject.ownNames(object);
+        for (let i = 0; i < names.length; i++)
+            result.push(ObjectRuntime.fromKey(names[i]) as JSValue);
+        return result;
+    }
+
+    /** the plain object `value` holds, else null: `freeze` and the others leave anything else as it is */
+    private static plainOrNull(value: Value): JSObject
+    {
+        if (Value.tagOf(value) !== 4)
+            return undefined as JSObject;
+        const object = Value.toPointer(value) as JSObject;
+        return object.isPlain() ? object : undefined as JSObject;
+    }
+
+    static freeze(target: Value): Value
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        if (object)
+            JSObject.seal(object, true);
+        return target;
+    }
+
+    static seal(target: Value): Value
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        if (object)
+            JSObject.seal(object, false);
+        return target;
+    }
+
+    static preventExtensions(target: Value): Value
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        if (object)
+            JSObject.preventExtensions(object);
+        return target;
+    }
+
+    static isFrozen(target: Value): boolean
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        return object ? JSObject.isSealed(object, true) : true;
+    }
+
+    static isSealed(target: Value): boolean
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        return object ? JSObject.isSealed(object, false) : true;
+    }
+
+    static isExtensible(target: Value): boolean
+    {
+        const object = ObjectRuntime.plainOrNull(target);
+        return object ? JSObject.isExtensible(object) : false;
+    }
 }
+
+// the keys `value`, `writable`, `enumerable`, `configurable`, `get`, `set` (`ObjectRuntime.field`)
+let descriptorFields: ECMAScriptArray<ptr>;

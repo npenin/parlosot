@@ -11,8 +11,8 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { anyType, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
-import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams } from './_type-match.js';
-import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
+import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
+import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
 import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
@@ -499,8 +499,13 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 {
                     const ownerName = type.name ?? (type.base?.kind === 'typeRef' ? type.base.name : undefined);
                     const params = ownerName ? lookupTypeAliasParams(ownerName) : undefined;
-                    const declared = resolved.kind === 'typeRef' && !resolved.base && resolved.name ? context.lookupVariable(resolved.name)?.type : resolved;
-                    if (params?.length && declared?.kind === 'object')
+                    let declared: Type<any> | undefined = resolved.kind === 'typeRef' && !resolved.base && resolved.name ? context.lookupVariable(resolved.name)?.type : resolved;
+                    // (a member narrowed out of an applied alias, `Cls<number>` from `Kind<number>`, refers to `Cls` through a reference of its own)
+                    for (let i = 0; i < 8 && declared?.kind === 'typeRef' && declared.base && !declared.typeArgs?.length; i++)
+                        declared = declared.base;
+                    // (the body may be another alias applied to these parameters, `type Emit<X> = Support<'emit', X, X>`, or an intersection
+                    // of object types: bound as well, else the members read with the parameter names left open)
+                    if (params?.length && (declared?.kind === 'object' || declared?.kind === 'intersection' || declared?.kind === 'typeRef'))
                     {
                         const env = new Map<string, Type<any>>();
                         params.forEach((param, i) => { if (type.typeArgs![i]) bindAliasParam(env, param, type.typeArgs![i]!); });
@@ -689,6 +694,16 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         }
                     }
                     while (currentType?.kind === 'class');
+                    // a built-in typing surface (`Map`, `Set` written as a type: `_types.ts`) stands for the runtime class of that name:
+                    // runtime code reaches the members the surface does not list
+                    const runtimeClass = !isStaticAccess && typeof member === 'string' ? lookupRegisteredClass(sourceType.name) : undefined;
+                    if (runtimeClass && runtimeClass !== sourceType && runtimeClass.native === true)
+                        for (let current: Type<any> | undefined = runtimeClass; current?.kind === 'class'; current = current.superClass as Type<any> | undefined)
+                        {
+                            const found = current.instanceType.kind === 'object' ? current.instanceType.properties.get(member) : undefined;
+                            if (found)
+                                return found.type;
+                        }
                     // every object inherits `toString()` (Object.prototype)
                     if (member === 'toString')
                         return { kind: 'function', parameters: [], returnType: stringType };
@@ -716,6 +731,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     membersMember.push(TypeInferenceMemberExpressionWalkerPlugin.getMember(candidateType, member, context, loc));
                 if (!context.success)
                     return undefined;
+                // members of the same type are that type (`v.value` on `{ kind: 'a'; value: number } | { kind: 'b'; value: number }` is a `number`)
+                if (membersMember.every(found => found !== undefined))
+                    return unionOf(membersMember as Type<any>[]);
                 return { kind: 'union', members: membersMember as Type<any>[] }
             }
             case 'literal':

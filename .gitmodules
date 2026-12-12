@@ -1,3 +1,6 @@
 [submodule "vendor/bdwgc"]
 	path = vendor/bdwgc
 	url = https://github.com/bdwgc/bdwgc.git
+[submodule "vendor/test262"]
+	path = vendor/test262
+	url = https://github.com/tc39/test262.git

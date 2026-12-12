@@ -1,3 +1,4 @@
+import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { undefinedFor } from '../erasure.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -13,7 +14,6 @@ import type { NativeType } from '../../../semantic/plugins/type-inference/_types
 import { isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /** constructor priorities grow in emission (= dependency) order, so imported modules initialise first */
-let nextConstructorPriority = 1000;
 
 export class VariableDeclarationEmitPlugin
     extends LLVMEmitPlugin<Located & VariableDeclaration<LLVMIRType>>
@@ -148,7 +148,7 @@ export function moduleInitBlock(context: LLVMCodeGenContext): LLVMIRBasicBlock
         const block: LLVMIRBasicBlock = { kind: 'block', label: `${name}_entry`, instructions: [] };
         context.module.functions.push({ kind: 'function', name, returnType: llvmVoidType, parameters: [], blocks: [block], linkage: 'internal' });
         context.moduleInitBlock = block;
-        (context.module.constructors ??= []).push({ priority: nextConstructorPriority++, name });
+        (context.module.constructors ??= []).push({ priority: 1000 + nextInModule("constructor-priority"), name });
     }
     return context.moduleInitBlock;
 }

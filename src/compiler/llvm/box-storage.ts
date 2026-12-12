@@ -177,14 +177,11 @@ function hasBoxedSignature(func: LLVMIRFunction): boolean
 }
 
 /**
- * Parameters and results of the program's functions are slots too. The callers must agree, and an imported function is
- * declared before its module may be compiled: so this runs once over every module of the program, before they are written.
- * Functions of the runtime and of C keep machine values.
+ * The functions whose parameters and results become slots: other modules call them by name. Defined by the program, and by no
+ * runtime module (a generic specialised in both is one symbol after linking).
  */
-export function boxSignatures(modules: CompiledModule[]): void
+export function functionsTakingSlots(modules: CompiledModule[]): Set<string>
 {
-    // functions other modules call by name: defined by the program, and by no runtime module (a generic specialised in both
-    // is one symbol after linking)
     const exported = new Set<string>();
     const native = new Set<string>();
     for (const { source, ir } of modules)
@@ -193,6 +190,32 @@ export function boxSignatures(modules: CompiledModule[]): void
                 (isRuntimeSource(source) ? native : hasBoxedSignature(func) ? exported : new Set<string>()).add(func.name);
     for (const name of native)
         exported.delete(name);
+    return exported;
+}
+
+/** whether `boxSignatures` changes the runtime module `ir`: only when it names one of `takingSlots` (it calls the program) */
+export function boxesRuntimeModule(ir: LLVMIRModule, takingSlots: Set<string>): boolean
+{
+    for (const func of ir.functions)
+        if (takingSlots.has(func.name) && !func.blocks.length)
+            return true;
+    return false;
+}
+
+/**
+ * Parameters and results of the program's functions are slots too. The callers must agree, and an imported function is
+ * declared before its module may be compiled: so this runs once over every module of the program, before they are written.
+ * Functions of the runtime and of C keep machine values.
+ */
+export function boxSignatures(modules: CompiledModule[]): void
+{
+    const exported = functionsTakingSlots(modules);
+    const native = new Set<string>();
+    for (const { source, ir } of modules)
+        if (isRuntimeSource(source))
+            for (const func of ir.functions)
+                if (func.blocks.length && func.linkage !== 'internal' && func.linkage !== 'private')
+                    native.add(func.name);
 
     let counter = 0;
     const next = (): string => `abi.${counter++}`;

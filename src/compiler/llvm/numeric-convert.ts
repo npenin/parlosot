@@ -85,6 +85,12 @@ export function coercePlain(value: LLVMIRValue, targetType: LLVMIRType, context:
         return undefined;
     if (sourceWidth === targetWidth)
         return { ...value, type: targetType };
+    // a constant is the constant of the other width (a cast would first squeeze `2 ** 49` into the 32 bits it was typed with)
+    if (value.kind === 'const-int' && Number.isInteger(Number(value.value)))
+    {
+        const constant = Number(value.value);
+        return { kind: 'const-int', value: sourceWidth > targetWidth ? wrapInteger(constant, targetWidth, !unsignedInt(targetType)) : constant, type: targetType };
+    }
 
     const result = context.nextSSA();
     const op = sourceWidth > targetWidth
@@ -94,3 +100,26 @@ export function coercePlain(value: LLVMIRValue, targetType: LLVMIRType, context:
     return { kind: 'ssa', name: result, type: targetType };
 }
 
+/**
+ * `integer` kept to its low `width` bits, as `Number(BigInt.asUintN(width, integer))` does (`signed`: `asIntN`), with no BigInt
+ * (the natively compiled compiler has none). The magnitude is reduced first, which is exact: `magnitude / range` scales by a power
+ * of two, and `magnitude` and `whole * range` are within a factor of two of each other. The result is then at most one rounding
+ * away (when it needs more than 53 bits, as `2 ** 64 - 1` does), the rounding `Number` applies to the BigInt.
+ */
+export function wrapInteger(integer: number, width: number, signed: boolean): number
+{
+    const range = Math.pow(2, width);
+    const half = range / 2;
+    const magnitude = integer < 0 ? -integer : integer;
+    const whole = Math.floor(magnitude / range);
+    // `magnitude` modulo `range`, in [0, range)
+    const low = magnitude - whole * range;
+    if (low === 0)
+        return 0;
+    if (integer >= 0)
+        return signed && low >= half ? low - range : low;
+    // a negative integer: its low bits are those of `range - low`
+    if (signed)
+        return low <= half ? -low : range - low;
+    return range - low;
+}

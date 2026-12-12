@@ -43,6 +43,8 @@ export interface ClassMethod<TNative> extends ExpressionLite
     readonly visibility: MemberVisibility;
     readonly static: boolean;
     readonly body?: Located & BlockStatement | undefined;
+    /** `static inline name()`: see `FunctionSignature.isInline` */
+    readonly isInline?: boolean | undefined;
 }
 
 /**

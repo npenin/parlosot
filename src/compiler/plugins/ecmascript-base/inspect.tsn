@@ -10,7 +10,7 @@ import { Error } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { JSObject } from './js-object.js';
 import { ObjectRuntime } from './object-runtime.js';
-import { Value } from './value.js';
+import { Value, NativeMembers } from './value.js';
 
 // The two walkers of a value at run time: the text `console.log` prints (Node's `util.inspect`, default options) and
 // `JSON.stringify`. Both rely on the tags of `Value` and, for arrays, on the element kind in the header.
@@ -103,25 +103,6 @@ function isIdentifier(text: string): boolean
     return bytes.length > 0;
 }
 
-/** the fields of a `Map` and of a `Set` (collections.tsn) */
-class MapSlots
-{
-    keys: ECMAScriptArray<JSValue>;
-    values: ECMAScriptArray<JSValue>;
-    kind: number;
-    size: number;
-    keyShape: number;
-    valueShape: number;
-}
-
-class SetSlots
-{
-    values: ECMAScriptArray<JSValue>;
-    kind: number;
-    size: number;
-    shape: number;
-}
-
 export class Inspector
 {
     /** the objects being printed, outermost first */
@@ -146,7 +127,8 @@ export class Inspector
             return "[Function (anonymous)]";
         if (tag === 6)
             return "[object]";
-        if (tag !== 4 && tag !== 8 && tag !== 10 && tag !== 11)
+        // (a native object is walked when its class registered its members)
+        if (tag !== 4 && tag !== 8 && !Value.membersOf(value))
             return Value.toString(value);
 
         const pointer = Value.toPointer(value);
@@ -165,17 +147,12 @@ export class Inspector
                 prefix = type + " ";
             }
         }
-        else if (tag === 10)
+        // a native object whose class registered its members: `Map(2) `, `Set(1) `
+        const members: NativeMembers = Value.membersOf(value);
+        if (members && members.hasProperty("size"))
         {
-            const map = pointer as MapSlots;
-            type = "Map";
-            prefix = "Map(" + NumberRuntime.toString(map.size) + ") ";
-        }
-        else if (tag === 11)
-        {
-            const set = pointer as SetSlots;
-            type = "Set";
-            prefix = "Set(" + NumberRuntime.toString(set.size) + ") ";
+            type = members.name;
+            prefix = type + "(" + Value.toString(members.read(value, "size") as Value) + ") ";
         }
         if (depth > 2)
             return "[" + type + "]";
@@ -197,24 +174,23 @@ export class Inspector
             if (items.length > 100)
                 entries.push("... " + NumberRuntime.toString(items.length - 100) + " more items");
         }
-        else if (tag === 10)
+        else if (members && members.hasMethod("__iterator"))
         {
-            const map = pointer as MapSlots;
-            Value.stampArray(map.keys as ptr, map.keyShape);
-            Value.stampArray(map.values as ptr, map.valueShape);
-            for (let i = 0; i < map.size && i < 100; i++)
-                entries.push(this.format(Value.element(map.keys, i), depth + 1, indent + 2) + " => " + this.format(Value.element(map.values, i), depth + 1, indent + 2));
-            if (map.size > 100)
-                entries.push("... " + NumberRuntime.toString(map.size - 100) + " more items");
-        }
-        else if (tag === 11)
-        {
-            const set = pointer as SetSlots;
-            Value.stampArray(set.values as ptr, set.shape);
-            for (let i = 0; i < set.size && i < 100; i++)
-                entries.push(this.format(Value.element(set.values, i), depth + 1, indent + 2));
-            if (set.size > 100)
-                entries.push("... " + NumberRuntime.toString(set.size - 100) + " more items");
+            // what `for..of` walks, as values: a map's entries are `[key, value]` arrays, printed `key => value`
+            const items = Value.toPointer(members.call(value, "__iterator", []) as Value) as ECMAScriptArray<JSValue>;
+            for (let i = 0; i < items.length && i < 100; i++)
+            {
+                const item = Value.element(items, i);
+                if (tag === 10)
+                {
+                    const pair = Value.toPointer(item) as ECMAScriptArray<JSValue>;
+                    entries.push(this.format(Value.element(pair, 0), depth + 1, indent + 2) + " => " + this.format(Value.element(pair, 1), depth + 1, indent + 2));
+                }
+                else
+                    entries.push(this.format(item, depth + 1, indent + 2));
+            }
+            if (items.length > 100)
+                entries.push("... " + NumberRuntime.toString(items.length - 100) + " more items");
         }
         else
         {

@@ -7,33 +7,36 @@ import type { Located } from "../../../shared/extensions.js";
 import { numberType, u32, type FunctionType, type NativeType, type Operator, type Type } from "../../semantic/plugins/type-inference/_types.js";
 import { i1 } from "./i1.js";
 
-const binaryFunction = {
+/** The arithmetic, comparison and increment operators of one native integer type (`u8`, `u32`, `u64`, `i64`): the same declarations for each. */
+export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any, ExpressionLite>[]
+{
+    const binaryFunction = {
     kind: 'function',
     parameters: [
-        { name: 'left', rest: false, optional: false, type: u32 },
-        { name: 'right', rest: false, optional: false, type: u32 },
+        { name: 'left', rest: false, optional: false, type: integer },
+        { name: 'right', rest: false, optional: false, type: integer },
     ],
-    returnType: u32
+    returnType: integer
 } satisfies FunctionType<LLVMIRType>;
 
-const unaryFunction = {
+    const unaryFunction = {
     kind: 'function',
     parameters: [
-        { name: 'operand', rest: false, optional: false, type: u32 },
+        { name: 'operand', rest: false, optional: false, type: integer },
     ],
-    returnType: u32
+    returnType: integer
 } satisfies FunctionType<LLVMIRType>;
 
-const comparisonFunction = {
+    const comparisonFunction = {
     kind: 'function',
     parameters: [
-        { name: 'left', rest: false, optional: false, type: u32 },
-        { name: 'right', rest: false, optional: false, type: u32 },
+        { name: 'left', rest: false, optional: false, type: integer },
+        { name: 'right', rest: false, optional: false, type: integer },
     ],
     returnType: i1
 } satisfies FunctionType<LLVMIRType>;
 
-export const u32Operators: Operator<any, ExpressionLite>[] = [
+    return [
 
     {
         ...binaryFunction, operator: '+',
@@ -368,3 +371,7 @@ export const u32Operators: Operator<any, ExpressionLite>[] = [
         returnType: i1
     },
 ] satisfies Operator<LLVMIRType, ExpressionLite>[];
+}
+
+/** `+`, `-`, comparisons, `++` ... on the native unsigned 32 bit integer */
+export const u32Operators = integerOperators(u32);

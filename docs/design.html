@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TSN: design</title>
+<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<link rel="stylesheet" href="style.css"></head><body>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<a href="https://github.com/npenin/tsn">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+
+<div class="wrap doc"><div class="toc"><a href="#phases">Phases and plugins</a><a href="#worlds">Two worlds</a><a href="#values">Values and memory</a><a href="#generics">Generics</a><a href="#facets">Facets</a><a href="#port">Porting C</a></div>
+<article><span class="who b">For builders</span><h1>Design</h1>
+<p class="lead">A small core that knows nothing about the language it compiles, and extensions that supply everything else.</p>
+
+<h2 id="phases">Phases and plugins</h2>
+<p>The compiler is a pipeline of phases. Each phase has exactly one <em>root</em> plugin that dispatches nodes to the others. A plugin is an object with <code>can_&lt;phase&gt;</code> and <code>&lt;phase&gt;</code> methods. An <em>extension</em> is a named bundle of plugins, and a <code>compiler.config.json</code> picks the bundles:</p>
+<pre><code class="lang-plain">
+{
+  "extensions": ["compiler/base", "compiler/math", "compiler/logic",
+                 "compiler/core-statements", "compiler/typescript"],
+  "compiler": { "target": "compiler/llvm" }
+}
+</code></pre>
+<p>Three rules keep this honest. New features are added as plugins or operator declarations, never in the core. Narrowing stays local to the operator, through its <code>narrow</code> hook, instead of a central pattern-matcher. And the core must not know runtime types: no per-type emitters for <code>Array</code>, <code>Map</code> or <code>string</code>.</p>
+
+<h2 id="worlds">Two worlds</h2>
+<table><tr><th>Native</th><th>ECMAScript</th></tr>
+<tr><td>Strong static types, C layout, no object header. <code>Map</code> and <code>Set</code> included.</td><td>Behaves like a JavaScript engine (JavaScriptCore-like), with <code>any</code>, objects, closures.</td></tr>
+<tr><td><code>native</code> classes, fixed-width integers, <code>ptr</code></td><td>NaN-boxed values, <code>JSObject</code>, <code>ECMAScriptArray</code>, <code>ECMAScriptString</code></td></tr>
+<tr><td>FFI is a <code>native function</code>, a plain C function</td><td>Glue between the two worlds is <code>JSNative</code></td></tr></table>
+
+<h2 id="values">Values and memory</h2>
+<p>One rule: <strong>the stored form of a value must not depend on the static type of whoever reads it.</strong> Types are erased and can be wrong, so a typed fast path is only valid where nothing else can reach the storage: locals, registers, <code>native</code> classes. An <code>any</code> value is NaN-boxed, and the box, not a header on the string, says what it is.</p>
+<p>By default native programs link the Boehm collector (bdwgc, built once from a submodule). <code>--no-gc</code> drops it, and <code>owned</code> code frees deterministically.</p>
+
+<h2 id="generics">Generics <span class="from">Java + C#</span></h2>
+<p>TSN takes both classic approaches and applies each where it fits. Members that do not depend on <code>T</code> use <strong>erasure</strong>, an idea <span class="from">borrowed from Java</span>: one shared copy of the code. Members that do depend on it use <strong>specialisation</strong>, an idea <span class="from">borrowed from C#</span>: one copy per concrete type. Map and Set specialisation is under revision toward that mode.</p>
+
+<h2 id="facets">Facets <span class="tag plan">design only</span></h2>
+<p>A facet is a unit of data and behaviour that a host class is composed from, with no hierarchy and no hand-written forwarding. A bat and a bird both have <code>Flies</code>, a platypus and a bird both have <code>LaysEggs</code>. A facet declares what it requires of its host, so it can be checked alone.</p>
+<pre><code>
+facet Flies requires { weight: number } {
+    protected wingArea: number;
+    constructor(wingArea: number) { this.wingArea = wingArea; }
+    canFly(): boolean { return self.weight / this.wingArea < 25; }   // self: host, this: facet
+}
+</code></pre>
+<p class="note">The syntax is a placeholder and nothing in the compiler implements it yet. See <code>FACETS_PLAN.md</code>.</p>
+
+<h2 id="port">Porting C incrementally</h2>
+<p>A second goal is moving an existing C code base to TSN. Each C file is replaced by a <code>.tsn</code> file that exports the same C symbols with the same struct layouts, so the rest stays C and builds after every swap. The port uses <code>owned</code> classes and never calls <code>malloc</code> or <code>free</code>. It stays in the native world, with no JS runtime, because C callers need C layouts and small boards cannot afford one. Targets are native, WebAssembly and Android.</p>
+</article></div>
+<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<script src="site.js"></script>
+<script async defer src="https://buttons.github.io/buttons.js"></script></body></html>
