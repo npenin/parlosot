@@ -1,3 +1,5 @@
+import { isRuntimeSource } from '../../../../shared/source-root.js';
+import { opaqueHandle } from '../type-inference/_types.js';
 import { declareExport, declareExportWithImports, importedDeclarationResolver, setImportedDeclarationLoader } from '../type-inference/_declare.js';
 /**
  * Import Resolver - Semantic analyzer for multi-file compilation
@@ -152,6 +154,11 @@ export class ImportResolverWalkPlugin implements PhaseSupport<'resolveImport', I
     resolveImport(node: LocatedASTNode, context: ImportResolverContext<any>, composer: any): PipelineRunResult<LocatedASTNode>
     {
         const candidate = node as Record<string, any>;
+        // memory comes from `new ArrayBuffer(n)`: the C functions that allocate, copy or write through raw addresses are the runtime's alone
+        if (candidate.statementKind === 'import-declaration' && candidate.from === 'std:libc' && !isRuntimeSource(context.options.source ?? ''))
+            for (const specifier of (candidate.imports ?? []) as ImportSpecifier[])
+                if (rawMemoryFunctions.includes(specifier.name))
+                    context.reportRecoverableError(`'${specifier.name}' reaches raw memory: use new ArrayBuffer(n) and typed arrays`, candidate.loc?.start);
         for (const reference of getImportReferences(candidate))
             recordImport(context, reference.importPath, reference.imports, candidate.loc?.start);
 
@@ -213,7 +220,7 @@ export function resolveImportPath(importPath: string, baseDir: string): string
         return runtimeFile(shim);
 
     // `lib:name`: a module made from a C header, not a file (ffi/library-modules.ts)
-    if (isStandardLibrary(importPath) || importPath.startsWith('lib:'))
+    if (isStandardLibrary(importPath) || importPath.startsWith('lib:') || importPath === 'std:unsafe')
     {
         return importPath;
     }
@@ -504,6 +511,33 @@ setImportedDeclarationLoader((options, importerSource, from, exportedName) =>
 // a class has a name of its own in the whole compilation (two modules may declare `Node`): the module is renamed right after it is parsed
 ModuleScheduler.registerParsedHook((modulePath, program, modules) => qualifyOwnClasses(program, modulePath, modules));
 
+/**
+ * `std:unsafe` (as Go's `unsafe` package): the `Pointer` C hands to a callback, and `slice(View, pointer, length)`, a typed array view of the
+ * `length` elements the pointer points at, which the code vouches for. (`slice` is rewritten into `View.overPointer(pointer, length)`
+ * before inference: `_monomorphize.ts`.)
+ */
+ModuleScheduler.registerVirtualModules({
+    handles: modulePath => modulePath === 'std:unsafe',
+    create(_modulePath, options)
+    {
+        return {
+            success: true,
+            canContinue: true,
+            diagnostics: [],
+            executedPhases: {},
+            output: {
+                imports: {},
+                lastPhase: options.phases[options.phases.length - 1]!,
+                program: { statementKind: 'program', statements: [] },
+                exports: { Pointer: opaqueHandle('Pointer'), slice: { kind: 'primitive', name: 'any' } },
+            }
+        } as never;
+    }
+});
+
+/** the `std:libc` functions only the runtime's own modules may import */
+const rawMemoryFunctions = ['malloc', 'calloc', 'realloc', 'free', 'memcpy', 'strcpy', 'strcat', 'gets'];
+
 /** `std:libc` and the other standard libraries are not files: their module is built from their declarations */
 ModuleScheduler.registerVirtualModules({
     handles: modulePath => modulePath in StandardLibraries,
@@ -541,6 +575,8 @@ ModuleScheduler.registerVirtualModules({
                 parameters.push({ ...entry.parameters[parameterIndex], type: { kind: 'native', native: entry.parameters[parameterIndex].type } });
             libraryExports[libcName] = { kind: 'function', parameters, returnType: { kind: 'native', native: entry.returnType } } as FunctionType<any>;
         }
+        // (the handle `fopen` gives, `FILE*`)
+        libraryExports['FILE'] = opaqueHandle('FILE');
         return {
             success: true,
             canContinue: true,

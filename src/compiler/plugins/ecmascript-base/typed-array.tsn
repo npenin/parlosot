@@ -9,14 +9,14 @@ import { calloc, free, printf, exit } from 'std:libc';
 export native class ArrayBuffer
 {
     byteLength: u32;
-    private bytes: Pointer<u8>;
+    private bytes: RawPointer<u8>;
     // bytes that are somewhere else (a string's): this buffer only shows them, it does not own them
     private borrowed: boolean;
 
     constructor(byteLength: u32 = 0 as u32)
     {
         this.byteLength = byteLength;
-        this.bytes = calloc(byteLength, 1 as u32) as Pointer<u8>;
+        this.bytes = calloc(byteLength, 1 as u32) as RawPointer<u8>;
     }
 
     /** a buffer over `byteLength` bytes that are somewhere else (a string's): they are shared, not copied */
@@ -24,7 +24,7 @@ export native class ArrayBuffer
     {
         const buffer = new ArrayBuffer(0 as u32);
         free(buffer.bytes as ptr);
-        buffer.bytes = bytes as Pointer<u8>;
+        buffer.bytes = bytes as RawPointer<u8>;
         buffer.byteLength = byteLength;
         buffer.borrowed = true;
         return buffer;
@@ -68,7 +68,7 @@ export native class TypedArray<T>
     [index: number]: T;
     length: u32;
     // (where element 0 is: the buffer's bytes from `byteOffset` on, worked out once the view is known to fit)
-    private data: Pointer<T>;
+    private data: RawPointer<T>;
     buffer: ArrayBuffer;
     byteOffset: u32;
     // a view over a buffer it did not make (`subarray`, `new TypedArray(buffer)`): the buffer is not its to release
@@ -105,13 +105,19 @@ export native class TypedArray<T>
             this.length = count;
             this.isView = true;
         }
-        this.data = ((this.buffer.address() as Pointer<u8>) + this.byteOffset) as ptr as Pointer<T>;
+        this.data = ((this.buffer.address() as RawPointer<u8>) + this.byteOffset) as ptr as RawPointer<T>;
     }
 
     /** a new array of `length` zeroed elements, over a buffer of its own (what a literal `[1, 2]` stored as a `u32[]` is made with) */
     static ofLength(length: u32): TypedArray<T>
     {
         return new TypedArray<T>(length);
+    }
+
+    /** a view of the `length` elements at `data`, an address C gave (`slice` of `std:unsafe`): the length is the caller's word */
+    static overPointer(data: ptr, length: u32): TypedArray<T>
+    {
+        return new TypedArray<T>(0 as u32).over(data, length);
     }
 
     /** how many bytes the view covers */
@@ -142,7 +148,7 @@ export native class TypedArray<T>
         this.buffer = ArrayBuffer.over(data, length * this.data.stride);
         this.byteOffset = 0 as u32;
         this.length = length;
-        this.data = data as Pointer<T>;
+        this.data = data as RawPointer<T>;
         this.isView = false;
         return this;
     }

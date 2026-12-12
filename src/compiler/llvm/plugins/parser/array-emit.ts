@@ -100,7 +100,7 @@ export function sizeOfElement(type: LLVMIRType): number
     return storesRaw(type) ? byteSizes[type.kind] ?? slotSize : slotSize;
 }
 
-/** the width of the type itself, as a `Pointer<T>` is indexed by it (the `stride`); `undefined` when it is not a scalar */
+/** the width of the type itself, as a `RawPointer<T>` is indexed by it (the `stride`); `undefined` when it is not a scalar */
 export function strideOf(type: LLVMIRType): number | undefined
 {
     return type.kind === 'ptr' || type.kind === 'jsvalue' ? slotSize : byteSizes[type.kind];
@@ -620,7 +620,7 @@ export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRVa
 }
 
 
-/** whether a struct is a `TypedArray<T>` (typed-array.tsn): fixed length, raw elements behind a `Pointer<T>` in its `data` field */
+/** whether a struct is a `TypedArray<T>` (typed-array.tsn): fixed length, raw elements behind a `RawPointer<T>` in its `data` field */
 export function isTypedArrayStruct(type: LLVMIRType): boolean
 {
     return type.kind === 'struct' && /^%?class\.TypedArray(\$|$)/.test(String(type.name));

@@ -123,7 +123,7 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         if (!isValue(rightResult.output))
             return context.reportRecoverableError(`Right operand of '${expression.operator}' did not produce a value`, expression.loc);
 
-        // an operator declared with its own `emit` (`Pointer<T> + u32`): the overload the operand types select emits itself
+        // an operator declared with its own `emit` (`RawPointer<T> + u32`): the overload the operand types select emits itself
         const declared = (expression as { overloads?: Operator<LLVMIRType, ExpressionLite>[] }).overloads;
         if (declared?.some(candidate => typeof candidate.emit === 'function'))
         {

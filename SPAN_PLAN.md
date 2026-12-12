@@ -1,6 +1,6 @@
 # Plan: no pointers in the language, memory blocks and views instead
 
-Status (2026-12-11): steps 1 (value types) and 2 (`ArrayBuffer` and views) done; step 3 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
+Status (2026-12-12): steps 1 (value types), 2 (`ArrayBuffer` and views) and 3 (the C boundary) done; step 4 next. Follows JSVALUE_REFACTOR_PLAN.md (native arrays done there: `TypedArray<T>`, checked indexes).
 
 ## Decisions (the user's, 2026-12-11)
 
@@ -18,6 +18,8 @@ Status (2026-12-11): steps 1 (value types) and 2 (`ArrayBuffer` and views) done;
   - `subarray` is another view over the same buffer; `slice` copies into a new one.
   - **`DataView`** reads and writes any native type at any byte offset (unaligned, either byte order), later.
   - No address is ever a value: where something is in memory is always a buffer and an integer offset.
+- **The C boundary is Go's and Rust's (2026-12-12, user)**: a raw pointer exists only there, opaque, and naming it takes an explicit unsafe
+  import. The runtime stays without pointers (the earlier decision).
 - **C functions take handles and views**: a pointer that user code only passes back (`FILE*`, a `void*` result) is an opaque handle type;
   a buffer is a typed array (`Uint8Array`), whose address the compiler hands to C; a `char*` takes a string or a `Uint8Array`.
   Allocation (`calloc` / `free`) is no longer reachable as such: memory comes from `new ArrayBuffer(n)`.
@@ -71,7 +73,18 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
      native classes' layout from their declaration, written types lowered and `export`ed classes included (`class-declaration-emit.ts`).
    - Tests: `array-buffer.test.ts`.
    Open: `DataView`; a `number` (not only `u32`) for the lengths and offsets of the constructors; `BigInt64Array` / `BigUint64Array`.
-3. **C declarations**: opaque handle types, typed arrays for buffers, strings for `char*`. `calloc` / `free` / `memcpy` leave the user's reach.
+3. **The C boundary.** Done (2026-12-12):
+   - A typed array or `ArrayBuffer` given to a C function (`std:libc`, a `native function` without a body, a `lib:` import) is passed as the
+     address of its bytes (`c-buffers.ts`); a parameter of an external `native function` written as a typed array is declared a byte pointer.
+     An explicit cast (`this as ptr`) still means the object.
+   - `FILE` (`std:libc`) names the handle `fopen` gives.
+   - `std:unsafe`: `Pointer`, what C hands a callback, neither indexed nor offset; `slice(View, pointer, length)`, a view of the elements it
+     points at, the length being the code's word (rewritten into `View.overPointer(..)` by the monomorphizer).
+   - Ordinary code cannot import `malloc`, `calloc`, `realloc`, `free`, `memcpy`, `strcpy`, `strcat`, `gets` (`resolve-import/root.ts`).
+   - The internal element pointer is now `RawPointer<T>` (the name `Pointer` is `std:unsafe`'s).
+   - Tests: `ffi/c-boundary.test.ts`. The tests that built a `Pointer<T>` or `ptr` from `calloc` are gone with the ability.
+   Open: user code can still write `ptr` and cast to it (step 7); `lib:` header bindings still type pointers as `ptr`; `slice` and
+   `overPointer` trust their length; a `FILE` is only a name for the handle (nothing refuses another byte pointer where a `FILE` is wanted).
 4. **C strings**: property names and the other `char*` uses become `Uint8Array` views.
 5. **Identity hash and function references**: `addressOf` and the `fn` / `env` fields.
 6. **`JSValue` without pointers**: the word operations of `value.tsn` (`wordsOf`, `bitsOf`, `fromPointer`, ...) become compiler-provided

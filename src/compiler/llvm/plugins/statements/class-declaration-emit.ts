@@ -164,7 +164,7 @@ export class ClassDeclarationEmitPlugin
                     if (prop.static)
                         continue;
                     const propType = prop.type as { kind?: string; native?: LLVMIRType } | undefined;
-                    // (a field written with a dialect type, `u32`, `Pointer<u8>`, `boolean`: what it lowers to; a module of an import cycle
+                    // (a field written with a dialect type, `u32`, `RawPointer<u8>`, `boolean`: what it lowers to; a module of an import cycle
                     // that is not compiled yet still gives its native classes' layout this way)
                     const lowered = propType?.kind === 'native' ? propType : propType && context.executedPhases.llvmInferType
                         ? lowerSemanticType(propType as never, context.executedPhases.llvmInferType as LLVMTypeInferenceContext) as { kind?: string; native?: LLVMIRType } | undefined

@@ -57,11 +57,11 @@ export const identityOperators = ['===', '==', '!==', '!='].map((operator): Oper
     parsingModes: ['expressions'],
 } as unknown as Operator<LLVMIRType, ExpressionLite>));
 
-/** `Pointer<T>`, for the operators below */
-const pointerOfT = { kind: 'typeRef', name: 'Pointer', typeArgs: [{ kind: 'typeRef', name: 'T' }] } as unknown as Type<LLVMIRType>;
+/** `RawPointer<T>`, for the operators below */
+const pointerOfT = { kind: 'typeRef', name: 'RawPointer', typeArgs: [{ kind: 'typeRef', name: 'T' }] } as unknown as Type<LLVMIRType>;
 
 /**
- * `p + n` on a `Pointer<T>` and an unsigned count (`u8`, `u16`, `u32`): the pointer `n` elements of `T` further (a `getelementptr`).
+ * `p + n` on a `RawPointer<T>` and an unsigned count (`u8`, `u16`, `u32`): the pointer `n` elements of `T` further (a `getelementptr`).
  * What a view over part of a `TypedArray` is built from; the count is unsigned, so it never goes back before `p`.
  */
 export const pointerOffsetOperators = [u8, u16, u32].map((count): Operator<LLVMIRType, ExpressionLite> => ({

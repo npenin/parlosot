@@ -586,7 +586,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return context.pass({ kind: 'ssa', name: loadResult, type: memberType });
         }
 
-        // `pointer.stride`: how many bytes one element of a `Pointer<T>` takes (what the pointer is indexed by); the pointer itself is not read
+        // `pointer.stride`: how many bytes one element of a `RawPointer<T>` takes (what the pointer is indexed by); the pointer itself is not read
         if (sourceType?.kind === 'ptr' && expression.member instanceof ConstantExpression && String((expression.member as unknown as { value: unknown }).value) === 'stride' && strideOf(sourceType.to) !== undefined)
             return context.pass({ kind: 'const-int', value: strideOf(sourceType.to)!, type: { kind: 'u32' } } as LLVMIRValue);
 

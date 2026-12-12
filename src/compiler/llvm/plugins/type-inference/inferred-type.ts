@@ -180,8 +180,8 @@ export function lowerSemanticType(
         }
     }
 
-    // `Pointer<T>`: a pointer to `T` as it is stored, whatever width that is
-    if (type.kind === 'typeRef' && (type.base === PointerClassType as unknown || !type.base && type.name === 'Pointer') && type.typeArgs?.length)
+    // `RawPointer<T>`: a pointer to `T` as it is stored, whatever width that is
+    if (type.kind === 'typeRef' && (type.base === PointerClassType as unknown || !type.base && type.name === 'RawPointer') && type.typeArgs?.length)
     {
         const element = lowerSemanticType(type.typeArgs[0] as Type<LLVMIRType>, context);
         if (element?.kind === 'native')

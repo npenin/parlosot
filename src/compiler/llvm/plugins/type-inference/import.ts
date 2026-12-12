@@ -29,6 +29,9 @@ export class LLVMTypeInferenceImportStatementPlugin
                 const library = getStandardLibrary(expression.from);
                 for (const specifier of expression.imports)
                 {
+                    // (a handle type, `FILE`: compile time only)
+                    if (specifier.name === 'FILE')
+                        continue;
                     const definition = library[specifier.name];
                     if (!definition)
                     {

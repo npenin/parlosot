@@ -1,3 +1,4 @@
+import { ConstantExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 /**
  * Monomorphization of generic native classes, and of the generic functions / methods that cannot be erased.
@@ -227,6 +228,8 @@ export class Monomorphizer
     private readonly adopted = new Map<string, ClassTemplate>();
     /** local name of an imported template -> its declared name */
     private readonly aliases = new Map<string, string>();
+    /** the local names of `slice` from `std:unsafe` */
+    private readonly sliceNames = new Set<string>();
     /** imported names for a template applied to its arguments (`Uint8Array` for `TypedArray<u8>`): written as the copy they name */
     private readonly instantiations = new Map<string, Instantiation>();
     private path = '';
@@ -250,6 +253,15 @@ export class Monomorphizer
             this.adopt(template);
         for (const [local, template] of own.imported)
             this.adopt(template, local);
+        // `slice` of `std:unsafe`, under its local names: its calls are rewritten (`sliceCall`); the import binds nothing at run time
+        for (const statement of statements as Node[])
+            if (statement.statementKind === 'import-declaration' && statement.from === 'std:unsafe')
+            {
+                for (const specifier of statement.imports as ImportSpecifierNode[])
+                    if (specifier.name === 'slice')
+                        this.sliceNames.add(specifier.alias ?? specifier.name);
+                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => ({ ...specifier, typeOnly: true }));
+            }
         for (const [local, instantiation] of own.importedInstantiations)
         {
             this.adopt(instantiation.template);
@@ -516,6 +528,23 @@ export class Monomorphizer
     }
 
     /** rewrites the uses of class templates inside `root` */
+    /** `slice(View, pointer, length)` of `std:unsafe`, written as a call of the view class's static method */
+    private sliceCall(call: Node): void
+    {
+        const [view, pointer, length] = call.arguments as Node[];
+        let name = (view as { name?: unknown }).name;
+        const instantiation = typeof name === 'string' ? this.instantiations.get(name) : undefined;
+        if (instantiation)
+            name = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+        if (typeof name !== 'string')
+            return;
+        const loc = (call as { loc?: unknown }).loc;
+        const written = call as unknown as { source: unknown, method: unknown, arguments: unknown[] };
+        written.source = Object.assign(new ParameterExpression(name), { loc });
+        written.method = Object.assign(new ConstantExpression('overPointer'), { loc });
+        written.arguments = [pointer, length];
+    }
+
     rewrite(root: unknown): void
     {
         // a call expression is a `new` when an instantiate expression holds it
@@ -581,6 +610,9 @@ export class Monomorphizer
             }
             // `new Box<number>(..)`
             const method = value.method as Node | undefined;
+            // `slice(Int32Array, pointer, length)`: the view `Int32Array.overPointer(pointer, length)`
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.sliceNames.has(method.name) && Array.isArray(value.arguments) && value.arguments.length === 3)
+                this.sliceCall(value);
             // `new Uint8Array(n)` with an imported name for a copy: that copy
             if (!value.source && isObject(method) && typeof method.name === 'string' && this.instantiations.has(method.name) && 'arguments' in value && instantiations.has(value))
             {

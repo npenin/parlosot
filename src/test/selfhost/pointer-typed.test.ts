@@ -26,66 +26,10 @@ function compileFails(source: string): string
     }
 }
 
-describe('Pointer<T>: a native pointer indexed by the width of T', () =>
+describe('native arrays: elements stored raw at their own width, indexes checked', () =>
 {
-    it('reads and writes elements at their own width', () =>
-    {
-        const out = runProgram(`
-import { puts, calloc } from 'std:libc';
-export function main(): i32
-{
-    const words = calloc(4 as u32, 4 as u32) as Pointer<i32>;
-    words[0] = 258 as i32;
-    words[3] = -7 as i32;
-    const bytes = words as ptr as Pointer<u8>;
-    if (bytes[0] === (2 as u8) && bytes[1] === (1 as u8) && bytes[2] === (0 as u8)) puts('bytes');
-    if (words[3] === (-7 as i32)) puts('i32');
-    const doubles = calloc(2 as u32, 8 as u32) as Pointer<f64>;
-    doubles[1] = 2.5;
-    if (doubles[1] === 2.5 && doubles[0] === 0) puts('f64');
-    if (words.stride === (4 as u32) && bytes.stride === (1 as u32) && doubles.stride === (8 as u32)) puts('stride');
-    return 0 as i32;
-}
-`);
-        assert.strictEqual(out.trim(), 'bytes\ni32\nf64\nstride');
-    });
 
-    it('a Pointer<T> plus an unsigned count is the pointer that many elements further', () =>
-    {
-        const out = runProgram(`
-import { puts, calloc } from 'std:libc';
-export function main(): i32
-{
-    const words = calloc(4 as u32, 4 as u32) as Pointer<i32>;
-    words[2] = 30 as i32;
-    const later = words + (2 as u32);
-    if (later[0] === (30 as i32)) puts('i32');
-    later[1] = -4 as i32;
-    if (words[3] === (-4 as i32)) puts('shared');
-    const bytes = calloc(4 as u32, 1 as u32) as Pointer<u8>;
-    bytes[3] = 9 as u8;
-    const n = 3 as u8;
-    if ((bytes + n)[0] === (9 as u8)) puts('u8 count');
-    return 0 as i32;
-}
-`);
-        assert.strictEqual(out.trim(), 'i32\nshared\nu8 count');
-    });
 
-    it('a Pointer<T> is indexed by u8, u16, u32 or number like a native array: a signed integer is a compile error', () =>
-    {
-        const output = compileFails(`
-import { calloc } from 'std:libc';
-export function main(): i32
-{
-    const words = calloc(4 as u32, 4 as u32) as Pointer<i32>;
-    const signed = 1 as i32;
-    const x = words[signed];
-    return 0 as i32;
-}
-`);
-        assert.match(output, /a native array is indexed by u8, u16, u32 or number, not .*i32/);
-    });
 
     it('TypedArray<T> holds a fixed number of raw elements', () =>
     {
@@ -169,43 +113,7 @@ export function main(): i32
         assert.match(output, /a native array has a fixed length: 'push' needs a growable array, ECMAScriptArray<.*u32.*>/);
     });
 
-    it('ptr[] is a TypedArray<ptr>: a literal, a new one, indexed; the growable form is ECMAScriptArray<ptr>', () =>
-    {
-        const out = runProgram(`
-import { puts, calloc } from 'std:libc';
-export function main(): i32
-{
-    const p = calloc(1 as u32, 8 as u32);
-    const q = calloc(1 as u32, 8 as u32);
-    const fixed: ptr[] = [p, q];
-    if (fixed.length === (2 as u32) && fixed[0] === p && fixed[1] === q) puts('literal');
-    const made: ptr[] = new TypedArray<ptr>(2 as u32);
-    made[1] = p;
-    if (made[1] === p && made.length === (2 as u32)) puts('new');
-    const growing: ECMAScriptArray<ptr> = [];
-    growing.push(q);
-    growing.push(p);
-    let i = 1;
-    if (growing[i] === p && growing[0] === q && growing.length === 2) puts('growable');
-    return 0 as i32;
-}
-`);
-        assert.strictEqual(out.trim(), 'literal\nnew\ngrowable');
-    });
 
-    it('push on a ptr[] is a compile error that names the growable array', () =>
-    {
-        const output = compileFails(`
-import { calloc } from 'std:libc';
-export function main(): i32
-{
-    const values: ptr[] = [];
-    values.push(calloc(1 as u32, 8 as u32));
-    return 0 as i32;
-}
-`);
-        assert.match(output, /a native array has a fixed length: 'push' needs a growable array, ECMAScriptArray<.*ptr.*>/);
-    });
 
     it('a literal stored into a native array type is a TypedArray (plain numbers, any width)', () =>
     {

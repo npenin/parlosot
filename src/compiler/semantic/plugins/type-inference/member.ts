@@ -160,6 +160,21 @@ function mayUseProtected(context: TypeInferenceContext<Type<any>>, owner: ClassT
     return name !== undefined && derivesFrom(context, receiver, name);
 }
 
+/** an opaque handle (`FILE`, `Pointer`) has no members and no elements: says so, and returns true */
+function refuseOpaque(context: TypeInferenceContext<Type<any>>, type: Type<any>, loc: SourceSpan): boolean
+{
+    // (an annotation still written by name, `a: Pointer`: what the module binds it to)
+    let named = type.kind === 'typeRef' && !type.base && type.name ? context.lookupVariable(type.name)?.type : undefined;
+    // (imported: what its module exports)
+    if (named?.kind === 'typeRef' && named.modulePath)
+        named = context.modules.get(named.modulePath)?.output?.exports[named.name!] ?? named;
+    const handle = ((named ?? type) as { opaque?: string }).opaque;
+    if (!handle)
+        return false;
+    context.reportRecoverableError(handle === 'Pointer' ? 'a Pointer is read through a view: slice(Int32Array, pointer, length)' : `a ${handle} is a handle: it is only passed back to C`, loc);
+    return true;
+}
+
 function indexedValue(signature: { valueType: Type<any>; keyPrefix?: string } | undefined, member: string | number | symbol | Symbol): Type<any> | undefined
 {
     if (!signature)
@@ -350,6 +365,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         }
                     }
 
+                    if (refuseOpaque(context, sourceType, expression.loc))
+                        break;
                     // `TypedArray<T>` (and each copy made for a `T`) is indexed by the element type it was made for
                     const typedElement = indexedElement(sourceType);
                     if (typedElement)
@@ -543,6 +560,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
     {
         if (!sourceType)
             return undefined;
+        if (refuseOpaque(context, sourceType, loc))
+            return undefined;
         // `Ctx['tokens']`: the declared type of that property
         if (sourceType.kind === 'typeRef' && (sourceType as { indexedAccess?: unknown }).indexedAccess)
         {
@@ -563,6 +582,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 break;
 
             case 'native':
+                if (refuseOpaque(context, sourceType, loc))
+                    return undefined as unknown as Type<any>;
                 // `p[0]`: a constant index reads the pointee like a computed one
                 if (typeof member === 'number' && 'to' in sourceType.native)
                     return pointeeType((sourceType.native as unknown as { to: { kind: string } }).to);

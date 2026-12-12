@@ -90,7 +90,7 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     operator: string,
     tokenType: TokenTypes,
     replace?(context: TypeInferenceContext<Type<TNativeKind>>, ...args: ExpressionLite[]): ExpressionLite,
-    /** the result is of the type of the left operand, as it was written (`pointer + count` is the pointer's own `Pointer<T>`) */
+    /** the result is of the type of the left operand, as it was written (`pointer + count` is the pointer's own `RawPointer<T>`) */
     resultIsLeft?: boolean,
     // combine?<T extends TCombine>(...args: T[]): T,
     precedence: number,
@@ -367,12 +367,12 @@ ArrayClassType.instanceType.properties.set('push', {
 })
 
 /**
- * `Pointer<T>`: a native pointer to elements of type `T`, indexed by the width of `T` (it lowers to `T*`). The block it points at has
+ * `RawPointer<T>`: a native pointer to elements of type `T`, indexed by the width of `T` (it lowers to `T*`). The block it points at has
  * no header and no length; it is what `TypedArray<T>` is built over (JSVALUE_REFACTOR_PLAN.md, the array class).
  */
 export const PointerClassType = {
     kind: 'class',
-    name: 'Pointer',
+    name: 'RawPointer',
     // (a native class indexed by number: its indexes follow the native array rules)
     native: true,
     typeParams: [{ kind: 'typeParam', name: 'T' }],
@@ -895,7 +895,7 @@ export const BuiltInTypes = {
     ReadonlySet: SetClassType,
     ReadonlyArray: ArrayClassType,
     '##Mandatory': MandatoryType,
-    Pointer: PointerClassType,
+    RawPointer: PointerClassType,
     Error: ErrorClassType,
     RegExp: RegExpClassType,
     RegExpExecArray: stringArrayType,
@@ -941,6 +941,15 @@ export function isNativeElementType(type: { kind: string; name?: string; base?: 
 
 /** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */
 export const enclosingClassVariable = '#class';
+
+/**
+ * an opaque handle C gives and takes (`FILE`, and `Pointer` of `std:unsafe`): a byte pointer the code can hold and pass back, but not index
+ * or offset. A `Pointer` is read through a typed array view of a length the code states (`slice`).
+ */
+export function opaqueHandle(name: string): Type<any>
+{
+    return { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } }, opaque: name } as unknown as Type<any>;
+}
 
 /** the names a class declaration makes `visibility` (`private` or `protected`): the members of `groups` (its fields, methods and accessors, static or not) and its constructor parameter properties */
 export function memberNamesWithVisibility(visibility: string, groups: { name: unknown; visibility?: string }[][], parameters: { name: unknown; propertyModifiers?: { visibility?: string } }[] | undefined): Set<string>

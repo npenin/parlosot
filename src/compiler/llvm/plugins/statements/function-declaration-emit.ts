@@ -1,5 +1,6 @@
 
 import { foreignFunctions } from '../../../../shared/foreign-functions.js';
+import { isBufferType } from '../c-buffers.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import { enterParameterDrops, leaveParameterDrops } from '../ownership/drops.js';
 import { declareValueTypeIfUsed } from '../value-emit.js';
@@ -96,7 +97,8 @@ export class FunctionDeclarationEmitPlugin
         if (statement.isExternalDeclaration)
         {
             foreignFunctions.add(statement.name);
-            const parameters = statement.parameters.map((param, index) => ({ name: param.name as string, type: parameterTypes[index]! }));
+            // (a parameter written as a typed array is C's buffer: a byte pointer)
+            const parameters = statement.parameters.map((param, index) => ({ name: param.name as string, type: isBufferType(parameterTypes[index]!) ? { kind: 'ptr' as const, to: { kind: 'i8' as const } } : parameterTypes[index]! }));
             const known = context.module.functions.findIndex(existing => existing.name === statement.name && existing.blocks.length === 0);
             if (known >= 0)
                 context.module.functions.splice(known, 1);

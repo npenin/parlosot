@@ -30,6 +30,8 @@ import type { TypeInferenceContext } from '../../../semantic/plugins/type-infere
 import { expandFunctionAlias } from '../../../semantic/plugins/type-inference/call.js';
 import { typesEqual } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { foreignFunctions } from '../../../../shared/foreign-functions.js';
+import { getStandardLibrary } from '../stdlib-handler.js';
+import { bufferAddress } from '../c-buffers.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { pairArgumentAliasOf, singleArgumentAliasOf } from '../../../runtime-classes.js';
 import { arrayElementType, emitAppendAll, emitArrayPush, emitArrayValues } from './array-emit.js';
@@ -767,6 +769,12 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             const written = actualValue.type.kind === 'ptr' ? actualValue.type.to : undefined;
             if (foreign && written?.kind === 'struct' && written.name === 'class.Closure')
                 return context.reportUnrecoverableError(`'${emittedMethodName}' is a C function: pass it a named function, not a closure`, expression.loc);
+
+            // C takes a buffer as the address of its bytes: a typed array (or `ArrayBuffer`) given to a C function is passed as that
+            // (not when the code wrote its own cast, `free(this as ptr)`: that means the object itself)
+            if ((foreignFunctions.has(emittedMethodName) || getStandardLibrary('std:libc')[emittedMethodName])
+                && (typeContext ? getSemanticType(typeContext, arg as ASTNode as LocatedASTNode)?.kind : undefined) !== 'native')
+                actualValue = bufferAddress(context, actualValue) ?? actualValue;
 
             if (restParameter && i >= restParameterIndex)
             {

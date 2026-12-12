@@ -18,7 +18,7 @@ let dir: string;
 before(() => { dir = fs.mkdtempSync(path.join(repoRoot, 'tmp-ownership-boundary-')); });
 after(() => { fs.rmSync(dir, { recursive: true, force: true }); });
 
-const prelude = `import { puts, free } from 'std:libc';
+const prelude = `import { puts, strlen } from 'std:libc';
 native class Vec { x: i32; }
 owned copy native class Pair { x: i32; }
 owned native class Box { n: i32; public get(): i32 { return this.n; } }
@@ -90,7 +90,7 @@ describe('owned code', () =>
         ['an owned value to another function', 'let v = new Vec(); return plain(v);', /'plain' is not owned: it cannot be given 'v'/],
         ['a moved value to another function', 'let v = new Vec(); return plain(move v);', /cannot be given 'v'/],
         ['a new instance to another function', 'return plain(new Vec());', /cannot be given a new 'Vec'/],
-        ['an owned value to libc', 'let v = new Vec(); free(v); return 0 as i32;', /'free' is not owned/],
+        ['an owned value to libc', 'let v = new Vec(); strlen(v); return 0 as i32;', /'strlen' is not owned/],
     ] as const)
         it(`cannot give ${what}`, () => rejects(`${prelude}owned function f(): i32 { ${body} }\n${main}`, message));
 });
