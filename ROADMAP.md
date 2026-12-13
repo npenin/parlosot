@@ -28,6 +28,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
 - [ ] Module cache can make a second compile differ: on 2026-12-13 `compile-session.test.ts` ("compiles each program as it compiles alone", `typed-array.ll changed when compiled again`) failed on every run with one worktree's `build/module-cache`, and passed with empty caches. How that cache got into this state is not known. The failing caches are saved in
   `~/Library/Application Support/Claude/side-session-notes/local_0cd9c812-7a5a-4af3-972a-6bef17fccbee/task1-bad-module-cache.tgz`.
+- [ ] Unexplained hang (2026-12-13): `this-parameter.test.ts` through `pnpm test-specific`, before the fix, still ran after 10 minutes with no child process and was stopped before the 15-minute file limit; `node --test` on the same file took 41 s.
 - [ ] The self-compile comparison (compiler outputs of the native-built and the Node-built compiler) is not part of the test suite.
 
 ## 2. Open compiler bugs (LLVM backend)
