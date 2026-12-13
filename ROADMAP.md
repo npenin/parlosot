@@ -151,7 +151,8 @@ drop it here if it already passes.
 - [ ] A `function` inside a class method that uses `this` reads the method's `this`, like an arrow (silent; JavaScript does not), with or without a `this:` annotation.
   Outside a method it gives "Could not infer type for 'this'". A `this:` annotation neither types `this` nor binds it to the object of the call.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
-- [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
+- [x] `(x as any).y` is still typed as the class of `x` ("cannot access y on P"). (`any` matched the marker parameter of the `x!` overload of `as`, so the cast was read as `x!`; 2026-12-13, `src/test/as-cast.test.ts`)
+- [ ] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127).
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
