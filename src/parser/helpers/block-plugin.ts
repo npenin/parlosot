@@ -1,3 +1,4 @@
+import { sequenceOf } from './sequence.js';
 import type { NoPhaseSupport, PipelineContext, PipelineRunResult } from "../../pipeline/types.js";
 import { augmentResults } from "../../pipeline/runner.js";
 import type { Located, MaybeLocated } from "../../shared/extensions.js";
@@ -120,7 +121,7 @@ export abstract class BlockExpressionPlugin<T extends object = Located & Express
             case 'string':
                 {
                     const start = source.getPosition();
-                    const contents = source.exec(new RegExp(`((?:[^${this.escapeChar ?? ''}${escapeRegex(this.endToken.value)}]|(?:${this.escapeChar ?? ''}.))*)${escapeRegex(this.endToken.value)}`, 'gm'));
+                    const contents = source.exec(new RegExp(`((?:[^${this.escapeChar ?? ''}${escapeRegex(this.endToken.value)}]|(?:${this.escapeChar ?? ''}[\\s\\S]))*)${escapeRegex(this.endToken.value)}`, 'gm'));
                     if (contents === null)
                         return context.reportUnrecoverableError(`Expected '${this.endToken.value}'`, source.getPosition());
 
@@ -193,6 +194,25 @@ export abstract class BlockExpressionPlugin<T extends object = Located & Express
                         return parsed as unknown as ReturnType<ParserPlugin<Located & T, TNative>['parse']>;
 
                     result = parsed.output as Located & (T);
+                    // `(a, b)`: the comma operator
+                    if (this.startToken.value === '(' && this.mode.contextMode === 'expressions')
+                    {
+                        const sequence: (Located & ExpressionLite)[] = [parsed.output as Located & ExpressionLite];
+                        while (true)
+                        {
+                            source.skipWhitespaceAndComments(context.tokens);
+                            if (!source.read(','))
+                                break;
+                            source.skipWhitespaceAndComments(context.tokens);
+                            const next = parser.parseWithPostfix(source, context, 1);
+                            if (!next.success || !next.output)
+                                return next as unknown as ReturnType<ParserPlugin<Located & T, TNative>['parse']>;
+                            sequence.push(next.output as Located & ExpressionLite);
+                        }
+                        if (sequence.length > 1)
+                            result = sequenceOf(sequence) as unknown as Located & T;
+                    }
+                    source.skipWhitespaceAndComments(context.tokens);
 
                     if (!this.endToken.parse(source))
                         return context.reportUnrecoverableError(`Expected '${this.endToken.value}'`, source.getPosition());

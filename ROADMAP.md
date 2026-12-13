@@ -74,7 +74,7 @@ No pointers in the language (→ `SPAN_PLAN.md`):
 
 Encoding and memory:
 - [ ] Keep `null` apart from `undefined` in typed storage (a `null` type through inference and lowering).
-- [ ] Symbol (tag 12) and BigInt (tag 14) are committed on branch `test262`. Still open: `i64` / `u64` boxed as BigInt
+- [ ] Symbol (tag 12) and BigInt (tag 14) are done. Still open: `i64` / `u64` boxed as BigInt
   or kept out of boxed storage.
 - [ ] Remove the bare-pointer rule and `Value.rawSlot` (uniform closure entry).
 - [ ] Out-of-range reads of number and boolean arrays (and a generic `v?: T` holding a number) give garbage or `NaN`.
@@ -86,20 +86,27 @@ Encoding and memory:
 
 ## 4. ECMAScript runtime and test262
 
-→ `TEST262_PLAN.md` (branch `test262`, not merged into `shapes`), `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
+→ `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-12, branch
-`test262`: 200 of 4,073 (4.9%; 8.7% of the tests run). The whole suite has not been measured again.
+Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-12, with
+`test262` and `shapes` merged (`8f8f35a7`): 227 of 4,073 (5.6%). The whole suite has not been measured again.
 
-- [ ] Phase A, plain JavaScript (branch `test262`). Left: top-level statements as the entry point in the runner; `.js`
+- [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
+- [x] Merge `test262` back into `shapes` (2026-12-13).
+
+- [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
-  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`); `this` in plain functions; non-ASCII
+  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`, `RangeError`, `ReferenceError`);
+  object-literal `get` / `set` (parsed, then "not supported yet"; lower them onto the accessor properties); a `.js` catch
+  parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
   - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
   - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
     unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
   - [x] Untyped values in `.js` are `any`; `isNaN` / `isFinite`; `Symbol`; `BigInt` (arithmetic other than `+` on two
     values that are both only `any` still works on doubles).
+  - [ ] `BigInt`: `asIntN` / `asUintN`, `toString(radix)`; division by zero and a negative exponent throw `TypeError`
+    (should be `RangeError`).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
@@ -133,13 +140,12 @@ drop it here if it already passes.
 - [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
 - [ ] A `this:` parameter on a function expression shifts every argument.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
-- [ ] `any + any` gives a wrong sum (`0` or `NaN`) when the result is typed `number`: `values[0] + values[1]`, `o.a + o.b`.
 - [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
 - [ ] An `export const n = 8` imported inside a cycle is read as a double.
-- [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test on branch `test262`).
+- [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
 - [ ] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module.
@@ -259,7 +265,7 @@ Stages 0 to 6 are done.
 | `agent-guide/state-glossary.md` | sections 1, 2, 5 |
 | `JSVALUE_REFACTOR_PLAN.md`, `DYNAMIC_CALL_PLAN.md`, `VALUES_AND_GC.md` | section 3 |
 | `SPAN_PLAN.md` | section 3 |
-| `TEST262_PLAN.md` (branch `test262`) | section 4 |
+| `TEST262_PLAN.md` | section 4 |
 | `OWNERSHIP_PLAN.md` | section 6 |
 | `EXTERNAL_DEPS_PLAN.md` | section 7 |
 | `DIALDECK_PLAN.md` | section 8 |

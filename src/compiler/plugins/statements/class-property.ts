@@ -54,19 +54,22 @@ export class ClassPropertyPlugin<TNative = string> implements ParserWalkerPlugin
         view.skipWhitespaceAndComments(context.tokens);
 
         // Try to read an identifier
-        const identifier = readMemberName(parser, view);
+        const identifier = readMemberName(parser, view, context.clone());
         if (!identifier)
         {
             return false;
         }
 
+        const beforeGap = view.offset;
         view.skipWhitespaceAndComments(context.tokens);
+        // `x` alone on its line (`x\n y = 1`): a field without type nor initializer, as automatic semicolon insertion reads it
+        const lineBreak = /[\n\r\u2028\u2029]/.test(view.string.slice(beforeGap, view.offset));
 
         view.read('?');
         view.skipWhitespaceAndComments(context.tokens);
 
         // A property must be followed by ':' (not '(' which would be a method)
-        return view.char === ':' || view.char === '=';
+        return view.char === ':' || view.char === '=' || view.char === ';' || view.char === '}' || lineBreak && view.char !== '(' && view.char !== '<';
     }
 
     parse(
@@ -82,7 +85,7 @@ export class ClassPropertyPlugin<TNative = string> implements ParserWalkerPlugin
         // Parse visibility, static, and readonly modifiers
         const modifiers = parseModifiers(source, context, { visibility: true, customModifiers: parser.modifiersByScope.get('class-property') });
 
-        const name = readMemberName(parser, source);
+        const name = readMemberName(parser, source, context);
         if (!name)
         {
             return context.reportRecoverableError(`Expected property name`, source.getPosition());

@@ -92,6 +92,34 @@ export function registerBoxTag(className: string, tag: number): void
     boxTags.set(`class.${className}`, tag);
 }
 
+const typeofNames = new Map<string, string>();
+
+/** what `typeof` gives for an instance of the (native) runtime class `className`, when it is not "object" (`Symbol`: "symbol") */
+export function registerTypeofName(className: string, name: string): void
+{
+    typeofNames.set(`class.${className}`, name);
+}
+
+/** the `typeof` name registered for an LLVM struct (`class.Symbol`), if any */
+export function typeofNameOf(structName: string): string | undefined
+{
+    return typeofNames.get(structName);
+}
+
+const propertyKeyFunctions = new Map<string, string>();
+
+/** the runtime function giving the property key text of an instance of `className`, when it is not its string form (`Symbol.keyText`) */
+export function registerPropertyKeyFunction(className: string, functionName: string): void
+{
+    propertyKeyFunctions.set(`class.${className}`, functionName);
+}
+
+/** the property key function registered for an LLVM struct, if any */
+export function propertyKeyFunctionOf(structName: string): string | undefined
+{
+    return propertyKeyFunctions.get(structName);
+}
+
 /** the class a clone (`Set$String`) was made from: it is told apart from it by a type argument only */
 export function templateOf(name: string | undefined): string
 {

@@ -29,6 +29,7 @@ import { NewPlugin } from '../parser/plugins/new-plugin.js';
 // import { AsOperatorPlugin } from '../parser/plugins/as-operator-plugin.js';
 import { NonNullAssertionPlugin } from '../parser/plugins/non-null-assertion-plugin.js';
 import { stringOperators as stringOperators } from '../compiler/plugins/ecmascript-base/string.operators.js'
+import { bigintOperators } from '../compiler/plugins/ecmascript-base/bigint.operators.js';
 import { booleanOperators as booleanOperators } from "../compiler/plugins/ecmascript-base/boolean.js";
 import { intersectionOperator } from "../parser/plugins/type/intersection-plugin.js";
 import { unionOperator, prefix as prefixUnionOperator } from "../parser/plugins/type/union-plugin.js";
@@ -59,6 +60,9 @@ import { ConstantExpression } from '../parser/expressions/constant-expression.js
 
 // Statement plugins
 import { ClassDeclarationPlugin } from '../compiler/plugins/statements/class-declaration.js';
+import { ClassExpressionPlugin, liftClassExpressions } from '../compiler/plugins/statements/class-expression.js';
+import { liftLocalClasses } from '../compiler/plugins/statements/local-classes.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { ClassPropertyPlugin } from '../compiler/plugins/statements/class-property.js';
 import { ClassIndexSignaturePlugin } from '../compiler/plugins/statements/class-index-signature.js';
 import { ClassMethodPlugin } from '../compiler/plugins/statements/class-method.js';
@@ -148,6 +152,7 @@ export const TypeScriptExtension: Extension<any> = {
         new ImportResolverAnalyzer(),
         new RegexPlugin(),
         operatorPluginOf(stringOperators),
+        operatorPluginOf(bigintOperators),
         operatorPluginOf(booleanOperators),
         // Member access and calls
         new MemberPlugin(),
@@ -843,6 +848,7 @@ export const TypeScriptExtension: Extension<any> = {
         // TypeScript statements
         new ClassDeclarationPlugin(),
         new ClassIndexSignaturePlugin(),
+        new ClassExpressionPlugin(),
         new ClassPropertyPlugin(),
         new ClassMethodPlugin(),
         new ClassAccessorPlugin(),
@@ -898,3 +904,7 @@ export const TypeScriptExtension: Extension<any> = {
     ]
 };
 
+// a class expression is declared just before its statement: see class-expression.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => liftClassExpressions(program));
+// a class declared in a function that uses nothing of it is declared at module level: see local-classes.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => { liftLocalClasses(program, modulePath); });

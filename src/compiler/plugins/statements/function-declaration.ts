@@ -54,7 +54,8 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         parseModifiers(view, context, { customModifiers: parser.modifiersByScope.get('function') })
 
         view.skipWhitespaceAndComments(context.tokens);
-        return !!token.parse(view, /\s|\*/);
+        // `function f()`, `function* g()`, and the anonymous `function()` / `function(a)`
+        return !!token.parse(view, /\s|\*|\(/);
     }
 
     parse(source: StringCursor, context: ParseContext, parser: Parser<TNative>)

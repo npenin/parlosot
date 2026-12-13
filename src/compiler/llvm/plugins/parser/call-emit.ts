@@ -1,3 +1,4 @@
+import { declareRuntimeFunction } from '../runtime-declare.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
 import { isStructValue, structAddress } from '../value-types.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMEmitPlugin } from '../../emit-plugin.js';
@@ -657,6 +658,15 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
 
         // `import { f as g }`: the symbol keeps its exported name
         let emittedMethodName = expression.source ? methodName : context.resolveName(methodName);
+        // a built-in global called by name (`isNaN(x)`), not shadowed by a variable: the runtime function its type names
+        if (!expression.source && (expression.method as unknown as { type: unknown }).type === 'param' && !context.lookupVariable(methodName))
+        {
+            const builtInContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
+            const builtIn = builtInContext ? getSemanticType(builtInContext, expression.method as ASTNode as LocatedASTNode) : undefined;
+            const implementation = builtIn?.kind === 'function' ? (builtIn as { implementation?: string }).implementation : undefined;
+            if (implementation && declareRuntimeFunction(context, implementation))
+                emittedMethodName = implementation;
+        }
         let virtualSlot = -1;
         const argValues: LLVMIRValue[] = [];
         if (staticClassName)

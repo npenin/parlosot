@@ -147,6 +147,28 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 // `String(a?.b)` calls it on the value, absent or not: the call is no part of the `?.` chain
                 (expression as { chainGuarded?: boolean }).chainGuarded = true;
             }
+            // `Symbol(description)` -> `Symbol.create(description)` (a symbol is not made with `new`)
+            if (!expression.source && expression.method.type === ExpressionType.ParameterExpression && (expression.method as { name?: unknown }).name === 'Symbol'
+                && expression.arguments.length <= 1)
+            {
+                const bound = context.lookupVariable('Symbol')?.type;
+                if (!bound || bound.kind === 'class' && bound.name === 'Symbol' || bound.kind === 'typeRef' && bound.name === 'Symbol')
+                {
+                    const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
+                    expression.source = at(new ParameterExpression('Symbol')) as any;
+                    expression.method = at(new ConstantExpression('create')) as any;
+                    if (!expression.arguments.length)
+                        (expression.arguments as unknown[]).push(at(new ParameterExpression('undefined')));
+                }
+            }
+            // `BigInt(value)` -> `BigIntValue.from(value)`
+            if (!expression.source && expression.method.type === ExpressionType.ParameterExpression && (expression.method as { name?: unknown }).name === 'BigInt'
+                && expression.arguments.length === 1)
+            {
+                const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
+                expression.source = at(new ParameterExpression('BigIntValue')) as any;
+                expression.method = at(new ConstantExpression('from')) as any;
+            }
             // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `tsn_toNumber(x)` on strings
             if (!expression.source && expression.method.type === ExpressionType.ParameterExpression
                 && ((expression.method as { name?: unknown }).name === 'Boolean' || (expression.method as { name?: unknown }).name === 'Number')

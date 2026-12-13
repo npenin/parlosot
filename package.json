@@ -12,6 +12,7 @@
     "test": "node --enable-source-maps --test \"dist/**/*.test.js\"",
     "conformance": "node --enable-source-maps --test dist/test/conformance/conformance.test.js",
     "test262": "node --enable-source-maps dist/test/test262/run.js",
+    "test262:smoke": "node --enable-source-maps dist/test/test262/run.js --smoke --compare",
     "test:watch": "node --enable-source-maps --test --watch \"dist/**/*.test.js\""
   },
   "exports": {

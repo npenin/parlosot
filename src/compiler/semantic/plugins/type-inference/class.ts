@@ -164,10 +164,10 @@ export class TypeInferenceClassDeclarationPlugin
                 exported: classDecl.modifiers?.visibility === 'public'
             });
 
-            for (const prop of classDecl.properties)
+            // a static field initialized from the class itself (`static y = A.m()`, a `static {}` block) needs the methods: inferred after them
+            const deferredStatics: typeof classDecl.properties = [];
+            const inferProperty = (prop: typeof classDecl.properties[number]) =>
             {
-                if ((prop as { inherited?: boolean }).inherited || (prop as { synthetic?: boolean }).synthetic)
-                    continue;
                 // (before anything infers the initializer)
                 contextualizeLambdas(prop.initializer as unknown as ExpressionLite | undefined, prop.type as Type<any> | undefined, context);
                 augmentResults(context, composer.inferType(prop as Located & ClassProperty<Type<any>>, context, composer))
@@ -183,7 +183,10 @@ export class TypeInferenceClassDeclarationPlugin
                 }
                 const propType = prop.type!;
                 if (!propType)
+                {
                     context.reportRecoverableError(`Could not determine the type of property '${prop.name}' of class ${classDecl.name}`, (prop as unknown as { loc?: never }).loc as never);
+                    return;
+                }
                 if (prop.static)
                 {
                     if (self.staticType.kind === 'object')
@@ -205,6 +208,15 @@ export class TypeInferenceClassDeclarationPlugin
                         });
                     else
                         throw new Error('NotImplemented')
+            };
+            for (const prop of classDecl.properties)
+            {
+                if ((prop as { inherited?: boolean }).inherited || (prop as { synthetic?: boolean }).synthetic)
+                    continue;
+                if (prop.static && !prop.type && prop.initializer && mentionsName(prop.initializer, classDecl.name))
+                    deferredStatics.push(prop);
+                else
+                    inferProperty(prop);
             }
 
             // ════════════════════════════════════════════════════════════
@@ -337,6 +349,8 @@ export class TypeInferenceClassDeclarationPlugin
             }
 
             // accessor bodies were moved into the `__get_x` / `__set_x` methods (inferred above)
+            for (const prop of deferredStatics)
+                inferProperty(prop);
 
             if (classDecl.constructor)
             {
@@ -727,4 +741,18 @@ function monomorphicOriginOf(declaration: unknown): { templateName?: string; clo
 {
     const origin = (declaration as { monomorphicOrigin?: { template: { name: string }; typeArgs: Type<any>[] } }).monomorphicOrigin;
     return origin ? { templateName: origin.template.name, cloneTypeArgs: origin.typeArgs } : {};
+}
+
+/** whether `node` refers to `name` (a parameter expression of that name, not inside a nested function's own declarations) */
+function mentionsName(node: unknown, name: string, seen = new Set<object>()): boolean
+{
+    if (!node || typeof node !== 'object' || seen.has(node))
+        return false;
+    seen.add(node);
+    if (Array.isArray(node))
+        return node.some(item => mentionsName(item, name, seen));
+    const record = node as Record<string, unknown>;
+    if (record['type'] === 'param' && record['name'] === name)
+        return true;
+    return Object.keys(record).some(key => key !== 'loc' && mentionsName(record[key], name, seen));
 }

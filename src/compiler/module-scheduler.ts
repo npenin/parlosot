@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { StringCursor } from '../parser/parser.js';
 import type { Program } from '../parser/statements/index.js';
 import
@@ -193,9 +194,11 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
         if (!remaining.length || !record.output)
             return record;
 
+        // the file given to the compiler, when it is a `.js` script, runs its top-level statements as the program (no `main` needed)
+        const isScript = options.isScript !== false && modulePath.endsWith('.js') && !!options.source && resolvePath(options.source) === modulePath;
         const run = (phases: PhaseName[], artifact: unknown) => this.inModule(modulePath, () => new PipelineRunner({
             ...options,
-            isScript: false,
+            isScript,
             phases,
             allPhases: all,
             source: modulePath,

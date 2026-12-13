@@ -71,6 +71,8 @@ export interface VariableDeclarationNode<TNative>
     readonly optional: boolean
     initializer: (ExpressionLite) | undefined;
     readonly exported: boolean;
+    /** declared with `var`: function-scoped and hoisted (`hoistVarDeclarations` turns it into an assignment) */
+    readonly isVar?: boolean;
 }
 
 export interface IfStatement extends Statement

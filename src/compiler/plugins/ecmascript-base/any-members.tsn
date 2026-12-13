@@ -9,7 +9,7 @@ import { Error } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { JSObject } from './js-object.js';
 import { ObjectRuntime } from './object-runtime.js';
-import { Value, SlotValues } from './value.js';
+import { Value, Symbol, SlotValues } from './value.js';
 import { FunctionObject } from './js-object.js';
 
 // `x.name` and `x.name(..)` where `x` is `any`: only the value knows what it is. A plain object has its own properties
@@ -180,11 +180,36 @@ export class AnyMembers
             return Value.fromBits(JSObject.functionProps(Value.toPointer(value as Value)).get(name));
         if (property === "length")
             return Value.lengthOf(value as Value);
+        if (property === "description" && tag === 12)
+            return Value.symbolOf(value as Value).description;
         // a native object: what its class registered (collections.tsn)
         const members = Value.membersOf(value as Value);
         if (members && members.hasProperty(property))
             return members.read(value, property);
         return undefined;
+    }
+
+    /** `value[key] = stored` on a value known only at run time: an own property of a plain object or of a function */
+    static write(value: any, key: ptr, stored: any): void
+    {
+        const tag = Value.tagOf(value as Value);
+        if (tag === 4)
+        {
+            (Value.toPointer(value as Value) as JSObject).set(key, Value.bitsAsSlot(stored as Value));
+            return;
+        }
+        if (tag === 5)
+        {
+            JSObject.functionProps(Value.toPointer(value as Value)).set(key, Value.bitsAsSlot(stored as Value));
+            return;
+        }
+        const property = ObjectRuntime.fromKey(key) as unknown as string;
+        if (tag === 0 || tag === 9)
+        {
+            const what: string = tag === 9 ? "null" : "undefined";
+            throw new Error("Cannot set properties of " + what + " (setting '" + property + "')");
+        }
+        throw new Error("Setting '" + property + "' on this kind of value is not supported yet (value tag " + NumberRuntime.toString(tag) + ")");
     }
 
     /** `value.name(args)` for anything that is not a function held by a plain object */

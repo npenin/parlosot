@@ -1,3 +1,4 @@
+import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
 import type { FunctionType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -147,7 +148,23 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const inferred = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
         const cls = lookupRegisteredClass(String(source.name).replace(/^#/, '')) ?? (inferred?.kind === 'class' ? inferred : undefined);
         const descriptor = cls?.staticType.kind === 'object' ? cls.staticType.properties.get(fieldName) : undefined;
-        if (!cls || !descriptor || cls.accessors?.get(fieldName)?.static)
+        // `static get x()`: a call of the static method `Class.__get_x`
+        const accessor = cls?.accessors?.get(fieldName);
+        if (cls && accessor?.static && accessor.get)
+        {
+            const getter = ensureFunctionDeclared(context, `${cls.name}.__get_${fieldName}`);
+            if (!getter)
+                return context.reportRecoverableError(`Unable to find the static getter '${cls.name}.${fieldName}'`, expression.loc);
+            const result = context.nextSSA();
+            context.currentBlock!.instructions.push({
+                kind: 'call', result,
+                func: { kind: 'var', name: getter.name, type: { kind: 'function', returnType: getter.returnType, parameters: getter.parameters } },
+                args: [], type: getter.returnType,
+            });
+            const expected = context.getType(expression) ?? getter.returnType;
+            return context.pass(convertResult(context, { kind: 'ssa', name: result, type: getter.returnType }, expected));
+        }
+        if (!cls || !descriptor || accessor?.static)
             return undefined;
         // (a static method is its function, also in a plain class: the closure on the constructor object expects a receiver)
         if (descriptor.type.kind === 'function' && !cls.staticFields?.has(fieldName))
@@ -360,7 +377,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // `o[key]` on a boxed value (`unknown` narrowed to an object by a type guard) with a string key: the box holds a plain object
         const keyType = isIndexAccess ? context.getType(expression.member) : undefined;
         let boxedObject: LLVMIRValue | undefined = undefined;
-        if (isIndexAccess && isTaggedBox(plainSource) && keyType?.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value'))
+        if (isIndexAccess && isTaggedBox(plainSource) && keyType?.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value' || propertyKeyFunctionOf(String(keyType.to.name))))
             boxedObject = asPlainObject(context, plainSource!);
         const objectSource = boxedObject ?? plainSource;
         // `o[key]` on a plain object with a runtime (string) key
@@ -371,11 +388,8 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             if (!keyResult.success || !isValue(keyResult.output))
                 return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.loc) : keyResult;
             const expected = context.getType(expression) ?? i32Type;
-            // a key held in a box (`phase: TPhase`) is read as the string it holds
-            const keyValue = keyResult.output.type.kind === 'ptr' && keyResult.output.type.to.kind === 'struct' && keyResult.output.type.to.name === 'class.Value'
-                ? convertResult(context, keyResult.output, { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } })
-                : keyResult.output;
-            const key = emitDynamicKey(context, keyValue);
+            // (a key held in a box, `phase: TPhase` or a symbol, becomes its property key at run time: `emitDynamicKey`)
+            const key = emitDynamicKey(context, keyResult.output);
             if (this.readsBoxedSlot(expression, context))
                 return context.pass(convertResult(context, readPropertyByKey(context, objectSource, key, valuePointer), expected));
             return context.pass(readPropertyByKey(context, objectSource, key, expected));

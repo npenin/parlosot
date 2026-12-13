@@ -235,7 +235,7 @@ function exportedClassName(program: Program, name: string, dir: string, programO
 }
 
 /** renames the references to the classes `renames` (old name → new name): identifiers, type names and the declarations themselves */
-function renameReferences(root: unknown, renames: Map<string, string>): void
+export function renameReferences(root: unknown, renames: Map<string, string>): void
 {
     const seen = new Set<object>();
     const visit = (node: unknown, renames: Map<string, string>): void =>

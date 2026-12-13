@@ -1,0 +1,30 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { puts, exit } from 'std:libc';
+
+// How a runtime module that must not link the exception machinery (`value.tsn`, `bigint.tsn`) fails: with a hook that
+// `error.tsn` installs (a program that can catch anything links it), else by stopping the program as an uncaught error.
+
+let typeErrorHook: ((message: string) => void) | undefined;
+
+export class RuntimeFailure
+{
+    static onTypeError(hook: (message: string) => void): void
+    {
+        typeErrorHook = hook;
+    }
+
+    static typeError(message: string): void
+    {
+        const hook = typeErrorHook;
+        if (hook)
+        {
+            hook(message);
+            return;
+        }
+        puts("Uncaught TypeError: " + message);
+        exit(1 as u32);
+    }
+}

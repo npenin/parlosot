@@ -98,6 +98,8 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     follow?: RegExp,
     assignable?: boolean,
     appliesTo?(previous: MaybeLocated): boolean,
+    /** an extra type-time gate: the overload is a candidate only for operand types it accepts (e.g. only when one is `any`) */
+    acceptsArguments?(argumentTypes: Type<TNativeKind>[]): boolean,
     // Shared across EVERY operator kind — infix, prefix, etc. Takes the
     // operand type(s) (already-widened value types, or a NarrowType if the
     // caller wants this operator to see an existing narrowing — see boolean.ts's
@@ -941,7 +943,9 @@ export const BuiltInTypes = {
     tsn_toNumber: parseTextType,
     true: { kind: 'literal', parent: booleanType, value: true, tokenType: 'constant' },
     false: { kind: 'literal', parent: booleanType, value: false, tokenType: 'constant' },
-    isFinite: { kind: 'function', parameters: [{ name: 'input', optional: false, rest: false, type: numberType }], returnType: booleanType },
+    // (any value: converted to a number by ToNumber at run time)
+    isFinite: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isFiniteOf' } as FunctionType<PrimitiveKind>,
+    isNaN: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isNaNOf' } as FunctionType<PrimitiveKind>,
     /** `bitcast<u64>(x)`: the same bits seen as another type of the same size (`number` and `u64`, `u64` and `ptr` ...): llvm/plugins/parser/call-emit.ts */
     bitcast: {
         kind: 'function',

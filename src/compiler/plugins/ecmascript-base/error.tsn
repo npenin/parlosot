@@ -2,6 +2,7 @@
 
 // js-object first: this module is a plain (prototype based) class and needs the JSObject runtime emitted before it.
 import { JSObject } from './js-object';
+import { RuntimeFailure } from './failure.js';
 import { strlen } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
@@ -61,4 +62,10 @@ JSObject.onRefusal((key: JSValue, reason: u32): void =>
     if (reason === (3 as u32))
         throw new TypeError("Cannot add property " + name + ", object is not extensible");
     throw new TypeError("Cannot delete property '" + name + "' of #<Object>");
+});
+
+// ... and so do the failures of the runtime modules that do not link this one (failure.tsn)
+RuntimeFailure.onTypeError((message: string): void =>
+{
+    throw new TypeError(message);
 });
