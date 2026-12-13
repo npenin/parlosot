@@ -91,6 +91,17 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                             const assigned = (expression.left as unknown as { name?: unknown }).name;
                             contextualizeObjectLiteral(expression.right, typeof assigned === 'string' ? context.lookupVariable(assigned)?.type : context.getType(expression.left), context);
                         }
+                        // `if (x === undefined) x = load();`: what was known about `x` no longer holds
+                        const assignedName = (expression.left as unknown as { name?: unknown }).name;
+                        if (expression.operator === '=' && typeof assignedName === 'string')
+                        {
+                            const variable = context.lookupVariable(assignedName);
+                            if (variable?.declaredType)
+                            {
+                                context.registerVariable({ name: assignedName, type: variable.declaredType, declaredType: variable.declaredType, mutable: variable.mutable, exported: false });
+                                context.setType(expression.left, variable.declaredType);
+                            }
+                        }
                         if (expression.operator === '=')
                         {
                             adoptDeclaredTypeArguments(context, expression.right, context.getType(expression.left));

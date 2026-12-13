@@ -128,6 +128,18 @@ import { runtimeFile } from '../shared/source-root.js';
 registerImplicitImport({ name: 'Reflect', from: runtimeFile('reflect.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Proxy', from: runtimeFile('proxy.tsn'), when: 'used' });
 
+/** is the type written after `as` a `Map` or a `Set` (alone or in a union)? */
+function namesCollection(written: unknown): boolean
+{
+    // (`Map<K, V>` is a reference to the class, `base`, with its arguments)
+    const type = written as { name?: unknown; base?: { name?: unknown }; members?: unknown[] } | undefined;
+    const name = type?.name ?? type?.base?.name;
+    if (name === 'Map' || name === 'Set' || name === 'ReadonlyMap' || name === 'ReadonlySet')
+        return true;
+    const members: unknown[] = type?.members ?? [];
+    return members.some(member => namesCollection(member));
+}
+
 export const TypeScriptExtension: Extension<any> = {
     metadata: {
         name: 'typescript',
@@ -266,7 +278,8 @@ export const TypeScriptExtension: Extension<any> = {
                 }
                 // A literal is simply retyped; a runtime value needs a real conversion at emit time.
                 const numericTarget = (right as any)?.kind === 'native' || ((right as any)?.kind === 'primitive' && (right as any)?.name === 'number');
-                if (!numericTarget || (left as ExpressionLite).type === ExpressionType.ConstantExpression)
+                // ... and so does a cast to a collection: a plain object type holds it in its wrapper (`Value.toPlainObject`)
+                if (!numericTarget && !namesCollection(right) || (left as ExpressionLite).type === ExpressionType.ConstantExpression)
                 {
                     // the cast leaves the tree: a tree walked again (a clone of a template) reads its type from here
                     (left as { castType?: unknown }).castType = right;

@@ -10,7 +10,7 @@ import type { Statement } from '../../../../parser/statements/index.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
+import { anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
 import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
@@ -904,4 +904,24 @@ export function memberTypeOf(sourceType: Type<any> | undefined, member: string |
 function resolveGenericOf(context: TypeInferenceContext<Type<any>>, base: Type<any>, typeArgs: Type<any>[] | undefined): Type<any>
 {
     return context.resolveGenericOf!(base, typeArgs ?? []) as Type<any>;
+}
+
+/** the type a `typeof a.b` (`typeof xs[number]`) written in a type position stands for; undefined for any other type, or when the value is not known */
+export function resolveTypeQuery(type: unknown, context: TypeInferenceContext<any>): Type<any> | undefined
+{
+    const query = type as { typeQuery?: boolean; name?: string } | undefined;
+    if (!query?.typeQuery || !query.name)
+        return undefined;
+    let name = query.name;
+    let indexes = 0;
+    for (; name.endsWith('[]'); indexes++)
+        name = name.slice(0, -2);
+    let found = TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(name, context);
+    for (let index = 0; index < indexes; index++)
+    {
+        // (an optional property is indexed where it is there)
+        const present: Type<any> | undefined = found?.kind === 'union' ? found.members.find(part => part.kind !== 'primitive' || part.name !== 'undefined') : found;
+        found = arrayElementOf(present);
+    }
+    return found;
 }

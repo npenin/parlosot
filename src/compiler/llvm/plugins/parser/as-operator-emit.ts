@@ -9,7 +9,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { PhaseSupport, PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { TypeExpression } from '../../../../parser/types.js';
-import { boxingEnabled, isValuePointer } from '../value-emit.js';
+import { boxingEnabled, isValuePointer, unwrapCollection } from '../value-emit.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import type { LLVMCodeGenerator } from '../../codeGenerator.js';
 import { irKind, isBytePointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -46,6 +46,10 @@ export class AsOperatorEmitPlugin
         // `x as JSValue`, `x as ptr`: the same `i8*`, now meant as the other
         if (isBytePointer(result.output.type) && isBytePointer(targetType))
             return context.pass({ ...result.output, type: targetType });
+        // `node as Map<..>` on a plain object type: what holds the collection there may be its wrapper (`Value.toPlainObject`)
+        const collection = unwrapCollection(context, result.output, targetType);
+        if (collection)
+            return context.pass(collection);
         if (irKind(result.output.type) === irKind(targetType))
             return result;
 

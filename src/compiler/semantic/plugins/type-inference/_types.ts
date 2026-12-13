@@ -955,6 +955,8 @@ export const BuiltInTypes = {
     parseFloat: parseTextType,
     /** what `Number(text)` on a string is rewritten into */
     tsn_toNumber: parseTextType,
+    /** what `Number(value)` on anything else that is not a number is rewritten into: ToNumber at run time */
+    tsn_anyToNumber: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: numberType, implementation: 'Value.toNumberValue' } as FunctionType<PrimitiveKind>,
     true: { kind: 'literal', parent: booleanType, value: true, tokenType: 'constant' },
     false: { kind: 'literal', parent: booleanType, value: false, tokenType: 'constant' },
     // (any value: converted to a number by ToNumber at run time)

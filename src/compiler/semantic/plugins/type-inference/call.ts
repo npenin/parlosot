@@ -189,7 +189,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 expression.source = at(new ParameterExpression('BigIntValue')) as any;
                 expression.method = at(new ConstantExpression('from')) as any;
             }
-            // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `tsn_toNumber(x)` on strings
+            // `Boolean(x)` -> `!!x`; `Number(x)`: identity on numbers, `tsn_toNumber(x)` on strings, `tsn_anyToNumber(x)` on the rest
             if (!expression.source && expression.method.type === ExpressionType.ParameterExpression
                 && ((expression.method as { name?: unknown }).name === 'Boolean' || (expression.method as { name?: unknown }).name === 'Number')
                 && expression.arguments.length === 1)
@@ -215,6 +215,11 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (plain && ((plain.kind === 'primitive' && plain.name === 'string') || (plain.kind === 'class' && plain.name === 'String')))
                 {
                     expression.method = at(new ParameterExpression('tsn_toNumber')) as any;
+                }
+                else if (plain && (plain.kind === 'union' || plain.kind === 'primitive'
+                    && (plain.name === 'boolean' || plain.name === 'null' || plain.name === 'undefined' || plain.name === 'any' || plain.name === 'unknown')))
+                {
+                    expression.method = at(new ParameterExpression('tsn_anyToNumber')) as any;
                 }
             }
             // `Number.parseInt(s, radix)` / `Number.parseFloat(s)` are the globals

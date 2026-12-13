@@ -122,6 +122,8 @@ export interface VariableInfo<TNative = string>
     isParameter?: boolean;
     /** Module-level variable stored in an LLVM global (`@name`) instead of a stack slot */
     isGlobal?: boolean;
+    /** set on a narrowed shadow of a variable: the type it was declared with, which an assignment gives back */
+    declaredType?: Type<TNative> | undefined;
     exported: boolean;
 }
 

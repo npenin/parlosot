@@ -299,8 +299,11 @@ function markEntryLiterals(argument: unknown): void
             return;
         if (candidate.statementKind === 'return')
         {
-            if (candidate.value?.newType === '[' && candidate.value.init?.length === 2)
-                (candidate.value as { entryTuple?: boolean }).entryTuple = true;
+            // (`[k, v] as const` is the same pair)
+            const written = candidate.value as { operator?: string; left?: unknown; newType?: string; init?: unknown[] } | undefined;
+            const pair = (written?.operator === 'as' ? written.left : written) as { newType?: string; init?: unknown[]; entryTuple?: boolean } | undefined;
+            if (pair?.newType === '[' && pair.init?.length === 2)
+                pair.entryTuple = true;
             return;
         }
         for (const [key, child] of Object.entries(node))

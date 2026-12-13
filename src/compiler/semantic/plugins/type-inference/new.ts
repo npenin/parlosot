@@ -13,7 +13,7 @@ import { anyType, ArrayClassType, neverType, undefinedType, unknownType, type Ty
 import type { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { resolveNamed } from './interface.js';
 import { collectionAsArray } from './_implicit-casts.js';
-import { isAssignableTo } from './_type-match.js';
+import { isAssignableTo, typesEqual } from './_type-match.js';
 import type { ParameterExpression } from '../../../../parser/expressions/index.js';
 
 export class TypeInferenceNewExpressionWalkerPlugin
@@ -150,7 +150,7 @@ export class TypeInferenceNewExpressionWalkerPlugin
                     if (expType?.kind === 'literal')
                         expType = expType.parent as Type<any>;
                     const widened = expType;
-                    if (widened && !distinctSubTypes.some(existing => existing === widened || (existing.kind === 'primitive' && widened.kind === 'primitive' && existing.name === widened.name)))
+                    if (widened && !distinctSubTypes.some(existing => existing === widened || typesEqual(existing, widened) || (existing.kind === 'primitive' && widened.kind === 'primitive' && existing.name === widened.name)))
                         distinctSubTypes.push(widened);
                 }
                 // a pair marked as a map entry (`new Map(xs.map(x => [k, v]))`): a tuple of the two element types
