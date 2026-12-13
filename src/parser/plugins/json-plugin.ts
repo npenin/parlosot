@@ -355,6 +355,9 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     objectMembers.push(key === undefined
                         ? new MemberExpression(method.output as any, identifier.output as any, false)
                         : new MemberExpression(method.output as any, { name: key, type: ExpressionType.ParameterExpression, loc: identifier.output.loc } as any, false));
+                    // `[k]` is the value of `k`, not the name `k`
+                    if (key === undefined)
+                        Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
                     if (commaToken.parse(source))
                         source.skipWhitespaceAndComments(context.tokens);
                     continue;
@@ -376,6 +379,8 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                 // `[1 + 1]: v`: a constant key is the property it names (`"2"`), like a written one
                 const constantKey = readMode === 'expressions' ? constantKeyOf(identifier.output) : undefined;
                 objectMembers.push(new MemberExpression(memberResult.output as any, (constantKey === undefined ? identifier.output : { name: constantKey, type: ExpressionType.ParameterExpression, loc: identifier.output.loc }) as any, optional));
+                if (readMode === 'expressions' && constantKey === undefined)
+                    Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
 
             }
             else

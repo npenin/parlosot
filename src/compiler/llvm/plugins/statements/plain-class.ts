@@ -421,7 +421,7 @@ export function writePropertyByKey(context: LLVMCodeGenContext, object: LLVMIRVa
 }
 
 /** a value going into a property slot: the `undefined` literal is the null slot (an integer -1 would read back as a pointer) */
-function slotValueOf(context: LLVMCodeGenContext, value: LLVMIRValue, semantic: Type<any> | undefined): LLVMIRValue
+export function slotValueOf(context: LLVMCodeGenContext, value: LLVMIRValue, semantic: Type<any> | undefined): LLVMIRValue
 {
     if ((value as { undefinedLiteral?: boolean }).undefinedLiteral && !(value as { nullLiteral?: boolean }).nullLiteral)
         return { kind: 'const-null', type: slotType };
