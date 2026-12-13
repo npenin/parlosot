@@ -4,7 +4,7 @@ import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 import { isBoxedTypeParamName, isTypeParamName } from '../../semantic/plugins/type-inference/_inheritance.js';
 import { coerceNumeric } from '../numeric-coerce.js';
 import { boxingEnabled, isValuePointer } from './value-emit.js';
-import { cast, fromSlot, toSlot } from './slots.js';
+import { cast, fromSlot, isStringPointer, toSlot } from './slots.js';
 import { irKind, isBytePointer, isPointer } from '../../../llvm-adapter/llvm-ir-ast.js';
 
 /**
@@ -65,6 +65,17 @@ export function concreteForSlot(context: LLVMCodeGenContext, value: LLVMIRValue,
         && (semantic.kind === 'primitive' && semantic.name === 'number'
             || semantic.kind === 'literal' && semantic.parent.kind === 'primitive' && semantic.parent.name === 'number');
     return isNumber && value.type.kind !== 'double' ? coerceNumeric(value, f64Type, context) ?? value : value;
+}
+
+/**
+ * An integer going into a slot whose type at this call is `number` or `string` (`m.has(n)` with an `i32`): it goes in as a
+ * number. As a bare integer it would not be equal to the same number, and would read as an address where text is expected.
+ */
+export function numberForSlot(context: LLVMCodeGenContext, value: LLVMIRValue, expected: LLVMIRType): LLVMIRValue
+{
+    if (!/^[iu](8|16|32|64)$/.test(value.type.kind) || (value as { undefinedLiteral?: boolean }).undefinedLiteral || (value as { nullLiteral?: boolean }).nullLiteral)
+        return value;
+    return expected.kind === 'double' || isStringPointer(expected) ? coerceNumeric(value, f64Type, context) ?? value : value;
 }
 
 /** a call returned a slot but the caller expects a concrete type */

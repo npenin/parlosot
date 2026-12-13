@@ -65,7 +65,8 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - In typed storage `null` and `undefined` are the same empty pointer, so `x === null` is true for a missing value (it made every class without a base skip inference).
 - ~~`puts(c ? 'literal' : text)` (and a nested ternary with `??`) passes the string object itself to `puts`.~~ 2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.
 - `new Map(pairs)` without type arguments, with the pairs written `as const`, still compares string keys by pointer.
-- A string-keyed `Map` / `Set` asked for a number (`string | number` key) reads it as a string and crashes, where JavaScript just does not find it.
+- FIXED 2026-12-13: a string-keyed `Map` / `Set` asked for a number (`string | number` key) read it as a string and crashed. `get` / `has` / `delete` now find nothing, and an integer passed where the key type of the call is `number` or `string` goes in as a number (`numberForSlot`; a `Map<number, ..>` asked with an `i32` used to miss).
+  Still open: `add` / `set` with a number on a non-empty string-keyed collection crashes.
 - Callbacks returning a non-boolean where a boolean is wanted are coerced only for arrows typed by their callee (`p => p.name`); a named function or an arrow with every parameter annotated is not.
 - A `new Map()` nested in a literal typed by an unimported interface may get no key type (compiler property maps now spell `<PropertyKey, any>`).
 - FIXED 2026-12-13: `export const n = 8` imported inside an import cycle was read as a double while the module stores an integer. The declaration pass (`_declare.ts`) now gives a `const` its literal type, as the inference does.
