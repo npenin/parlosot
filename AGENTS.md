@@ -67,9 +67,9 @@ Things to know about the language:
 
 ```bash
 pnpm build                     # tsc -> dist/   (check for "error TS" lines!)
-pnpm test                      # node --test dist/**/*.test.js, with the hang guard
+pnpm test                      # every dist/**/*.test.js, one process per file
 pnpm test:watch
-pnpm test-specific dist/test/precedence.test.js   # one test file
+pnpm test-specific dist/test/precedence.test.js   # one test file (or globs, and node options)
 
 # CLI (after building)
 node dist/cli.js examples/hello-world.tsn -o out.ll         # LLVM IR
@@ -80,7 +80,9 @@ node dist/cli.js file.tsn --import-tree                     # print import graph
 node dist/cli.js --batch jobs.jsonl                        # many programs, runtime compiled once (5.4)
 ```
 
-The test scripts stop hung tests (`src/test/support/hang-guard.ts`): 5 min for a synchronous child process (`TSN_TEST_CHILD_TIMEOUT`, ms), 10 min for a test or hook (`--test-timeout` in `package.json`), 15 min for a test file (`TSN_TEST_FILE_TIMEOUT`, ms). `test:watch` cannot use `--test-force-exit`, so there a hung test that keeps a handle open lasts until the file limit. Plain `node --test` has none of this.
+`pnpm test`, `test-specific` and `conformance` use `src/test/support/run-tests.ts`, **not `node --test`**: its parent process loops forever at full CPU (`#drainRawBuffer`, node 24 and 25) when a test process ends with a report message half written, which `--test-force-exit`, a crash or a kill can do, and `SIGTERM` does not stop it. The runner runs each file in its own process, which writes to files, and prints the totals and the failing tests of all files. Node options go to the test processes (`--test-name-pattern=x`); `TSN_TEST_CONCURRENCY` sets the number of files at once.
+
+Hung tests are stopped: 5 min for a synchronous child process (`TSN_TEST_CHILD_TIMEOUT`, ms, `src/test/support/hang-guard.ts`), 10 min for a test or hook (`--test-timeout`), 15 min for a test file (`TSN_TEST_FILE_TIMEOUT`, ms; the runner kills the file and what it started). `test:watch` still uses `node --test --watch`, so it can hang that way; plain `node --test` also has none of the limits.
 
 CLI flags (from `src/cli.ts`):
 - `-o, --output`
