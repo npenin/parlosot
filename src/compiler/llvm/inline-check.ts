@@ -47,7 +47,8 @@ export function impurityOf(fn: LLVMIRFunction, isInline: (name: string) => boole
     const shown = (name: string): string =>
     {
         const bare = name.replace(/^@/, '');
-        if (/^strlit_\d+$/.test(bare))
+        // (`strlit_N` an ECMAScript string's, `cstring.N` a C one: what a literal given to a C function makes)
+        if (/^(strlit_|cstring\.)\d+$/.test(bare))
             return 'a string literal';
         if (/^js(key|cache)_\d+$/.test(bare))
             return 'a property of an object';

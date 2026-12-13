@@ -67,7 +67,8 @@ export class ArrayTypePlugin<NativeKind> implements PostfixPlugin<Type<NativeKin
         const loc = { start: baseType.loc?.start ?? start, end: source.getPosition() };
         // `u32[]`: a `TypedArray<u32>`, written as that is: a reference to the class with the element as its type argument
         // (its module is always imported); any other element makes an `Array<T>`
-        if (isNativeElementType(baseType as never))
+        // (`u8[33]`, with a length, is an inline array, stored in its struct: not a `TypedArray`)
+        if (!length && isNativeElementType(baseType as never))
             return context.pass({
                 kind: 'typeRef',
                 base: { kind: 'typeRef', name: 'TypedArray', typeArgs: [] } as Type<NativeKind>,

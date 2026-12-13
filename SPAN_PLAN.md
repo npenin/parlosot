@@ -85,6 +85,8 @@ About 180 uses in the runtime (`js-object.tsn` 87, `ecmascript-array.tsn` 41, `v
    - Tests: `ffi/c-boundary.test.ts`. The tests that built a `Pointer<T>` or `ptr` from `calloc` are gone with the ability.
    Open: user code can still write `ptr` and cast to it (step 7); `lib:` header bindings still type pointers as `ptr`; `slice` and
    `overPointer` trust their length; a `FILE` is only a name for the handle (nothing refuses another byte pointer where a `FILE` is wanted).
+   Added by the DialDeck merge (2026-12-13), landed as written, to settle by step 7: `ptr.add(bytes)`, `cstring`, inline C arrays
+   (`inline id: u8[33]`, which decay to their address where C wants a pointer) and the `ptr` parameters of `@wasmInterop` / `std:wasm`.
 4. **C strings**: property names and the other `char*` uses become `Uint8Array` views.
 5. **Identity hash and function references**: `addressOf` and the `fn` / `env` fields.
 6. **`JSValue` without pointers**: the word operations of `value.tsn` (`wordsOf`, `bitsOf`, `fromPointer`, ...) become compiler-provided

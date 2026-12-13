@@ -383,8 +383,13 @@ export class Monomorphizer
                 && (statement.imports as ImportSpecifierNode[]).some(other => (other.alias ?? other.name) === local));
             if (bound)
                 continue;
-            if (statements.some(statement => declaredName(statement) === local))
+            const own = statements.find(statement => declaredName(statement) === local);
+            if (own)
             {
+                // (a C function the module declares itself, `native function free(..);`, is the one the template imports: one C symbol)
+                const declaration = (isObject(own.expression) ? own.expression : own) as Node;
+                if (from === 'std:libc' && local === specifier.name && declaration.isExternalDeclaration)
+                    continue;
                 this.errors.push(`The generic class '${template.name}' uses '${local}' of its module, which this module declares too`);
                 continue;
             }
