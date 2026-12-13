@@ -29,11 +29,11 @@ function declaredName(declaration: AnyDeclaration): string | undefined
 
 /**
  * The type an exported variable declares without running inference: its annotation, else what its written-out initializer says
- * (`export const f = (x: A): R => ..` is a function, `export const n = 10` a number, `export const s = 'x'` a string).
+ * (`export const f = (x: A): R => ..` is a function, `export const n = 10` the literal `10`, `export let s = 'x'` a string).
  */
 function declaredVariableType(declaration: AnyDeclaration): Type<any> | undefined
 {
-    const variable = declaration as unknown as { declaredType?: Type<any>; initializer?: { type?: string; value?: unknown; returnType?: Type<any>; parameters?: { declaredType?: Type<any>; rest?: boolean; optional?: boolean }[] } };
+    const variable = declaration as unknown as { mutable?: boolean; declaredType?: Type<any>; initializer?: { type?: string; value?: unknown; returnType?: Type<any>; parameters?: { declaredType?: Type<any>; rest?: boolean; optional?: boolean }[] } };
     if (variable.declaredType)
         return variable.declaredType;
     const initializer = variable.initializer;
@@ -42,12 +42,11 @@ function declaredVariableType(declaration: AnyDeclaration): Type<any> | undefine
     if (initializer?.type === 'const')
     {
         const value = initializer.value;
-        if (typeof value === 'number')
-            return numberType;
-        if (typeof value === 'string')
-            return stringType;
-        if (typeof value === 'boolean')
-            return booleanType;
+        const primitive = typeof value === 'number' ? numberType : typeof value === 'string' ? stringType : typeof value === 'boolean' ? booleanType : undefined;
+        // the type the module's own inference gives (`variable-declaration.ts`): a `const` keeps the literal type, which decides how the
+        // global is stored (`8` is an i32, a `number` a double); a `let` is widened
+        if (primitive)
+            return variable.mutable ? primitive : { kind: 'literal', parent: primitive, value: value as number | string | boolean };
     }
     return undefined;
 }

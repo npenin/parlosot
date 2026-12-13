@@ -84,4 +84,36 @@ export function load(name: string): string | undefined
         });
         assert.equal(out, 'none\nloaded b\n');
     });
+
+    it('an unannotated exported const imported inside a cycle has the type its module stores', () =>
+    {
+        // `lib` is compiled while `main`'s other import, `user`, is in progress: it sees `user`'s constants before their inference
+        const out = runProgram(`import { report } from './user';
+export function main(): i32
+{
+    report();
+    return 0 as i32;
+}
+`, {
+            'user.tsn': `import { puts } from 'std:libc';
+import { check } from './lib';
+export const whole = 3;
+export const fraction = 1.5;
+export const text = 'str';
+export let widened = 7;
+export function report(): void { check(); }
+`,
+            'lib.tsn': `import { puts } from 'std:libc';
+import { whole, fraction, text, widened } from './user';
+export function check(): void
+{
+    puts("" + whole);
+    puts("" + (whole * 2 + fraction));
+    puts(text);
+    puts("" + widened);
+}
+`,
+        });
+        assert.equal(out, '3\n7.5\nstr\n7\n');
+    });
 });

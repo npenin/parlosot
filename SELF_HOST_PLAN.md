@@ -58,7 +58,8 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - Indexed-access types (`ParseContext['tokens']` written before the class, `FunctionType<any>['parameters']`) are not resolved natively: array methods are then looked up as on an `any` (worked around with named types).
 - `new Set([x])` / `new Map([[k, v]])` (no iterable constructor argument); iterator helpers (`.values().map(...)` on Map/Set, `Object.entries(...).map`).
 - `typeof x === 'function'` on an `any` value (`typeof` is static: no run-time tags).
-- A TypeScript `this:` parameter on a function expression is compiled as a real parameter, shifting every argument (silent). Removed from the walker functions of the compiler.
+- ~~A TypeScript `this:` parameter on a function expression is compiled as a real parameter, shifting every argument (silent).~~ Fixed 2026-12-13: the signature parser drops it.
+  Still open: `this` is not typed or bound by the annotation; in a `function` inside a class method it is the method's `this`, like in an arrow (silent).
 - The native `RegExp` has no backreferences: `\\1` silently matches the digit (`NATIVE_DIRECTIVE` rewritten without one).
 - A string held as `any` has no `replace` / `replaceAll` (runtime `AnyMembers.onString` throws).
 - In typed storage `null` and `undefined` are the same empty pointer, so `x === null` is true for a missing value (it made every class without a base skip inference).
@@ -67,7 +68,8 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - A string-keyed `Map` / `Set` asked for a number (`string | number` key) reads it as a string and crashes, where JavaScript just does not find it.
 - Callbacks returning a non-boolean where a boolean is wanted are coerced only for arrows typed by their callee (`p => p.name`); a named function or an arrow with every parameter annotated is not.
 - A `new Map()` nested in a literal typed by an unimported interface may get no key type (compiler property maps now spell `<PropertyKey, any>`).
-- `export const n = 8` imported inside an import cycle: the importer reads it as a `number` (double) while the module stores an integer (silent garbage). Annotate `: number`.
+- FIXED 2026-12-13: `export const n = 8` imported inside an import cycle was read as a double while the module stores an integer. The declaration pass (`_declare.ts`) now gives a `const` its literal type, as the inference does.
+- Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
 - Destructuring defaults (`{x = 1}`) and a call spread into non-rest parameters (rest parameters are handled since 2026-11-30).
 - `X ?? []` on arrays of a generic reads `never` (cast workaround in `_type-match.ts`; other `?? []` sites may hit it).
 - Indexed access on a boxed `any` / `class.Value` ("Indexed access is not supported on class.Value"): needs `Value.indexAt`.
@@ -122,8 +124,9 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
   `join` is a `reduce` desugar; OPEN BUG: a lambda returning a bare string element in `reduce` with `""` initial returns garbage (element `String` vs accumulator `string`).
 - Map/Set: iteration protocol beyond `for..of`, `forEach`, WeakMap; missing key reads as null slot.
 - Wide natives (i128/u128) wider than a slot: box with a warning (not done).
-- Strings: empty string is truthy (needs a length check); `substring()` length bug (`strLength 0`); `u32.toString()` has no receiver type;
-  `x.toString()` on a number inside an IMPORTED module may link to a missing `NumberRuntime.toString`.
+- Strings (done, `src/test/selfhost/string-truthiness.test.ts`): the empty string is falsy in conditions (`__truthy`), `substring()`,
+  `u32.toString()` and `toString()` on a number in an imported module behave as in JavaScript; `a && b` now keeps a falsy `a` when the
+  result can hold it. Left: `||=` / `&&=`, `a && b` of unlike types, `toString()` on 64-bit integers and `toString(radix)` (see `ROADMAP.md`).
 - Overloads: `u32` vs `number` operands give AmbiguousOverloadError (`i < arr.length`); cast for now, tie-break in `findOverload` later.
 - Script-mode top-level variables are stack locals of `main` (not visible to functions).
 - Array-typed public fields of imported classes (`r.caps[0]`) fail with "No typeRef base specified".

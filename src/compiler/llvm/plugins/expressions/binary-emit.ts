@@ -53,6 +53,16 @@ const floatComparisons: Record<string, LLVMIRFCmp['cond']> = {
     '>=': 'oge',
 };
 
+/** whether a value of type `value` is held as it is by a slot of type `slot` */
+function isSameOperandType(value: LLVMIRType, slot: LLVMIRType): boolean
+{
+    if (value.kind !== slot.kind)
+        return false;
+    if (value.kind !== 'ptr' || slot.kind !== 'ptr')
+        return true;
+    return value.to.kind === 'struct' && slot.to.kind === 'struct' && value.to.name === slot.to.name;
+}
+
 export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryExpression<any>>
 {
     can_emit(node: LocatedASTNode, context: PipelineContext<any>): node is Located & BinaryExpression<any>
@@ -374,7 +384,10 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
     }
 
     /** `a && b` / `a || b` on any operands (JS truthiness); `b` is only evaluated when `a` does not decide */
-    /** `a && b` is `b` when `a` is truthy, else the absent value; `a || b` is `a` when truthy, else `b`: the value lives in a slot of the result type */
+    /**
+     * `a && b` is `b` when `a` is truthy, else `a` (`""`, `0`) if the result can hold it, else the absent value;
+     * `a || b` is `a` when truthy, else `b`: the value lives in a slot of the result type
+     */
     private emitShortCircuitValue(expression: BinaryExpression<ExpressionLite>, left: LLVMIRValue, leftTruth: LLVMIRValue, resultType: LLVMIRType, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult
     {
         const instructions = () => context.currentBlock!.instructions;
@@ -385,8 +398,10 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         const isAnd = expression.operator === '&&';
         // the `undefined` literal is the absent value of a pointer result
         const toResult = (value: LLVMIRValue): LLVMIRValue => value.kind === 'const-int' && isPointer(resultType) ? { kind: 'const-null', type: resultType } : isValuePointer(resultType) && !isValuePointer(value.type) ? convertArgument(context, value, resultType) : convertResult(context, value, resultType);
-        // the operand kept as the result when the test decides: `a` for `||`, the absent value for `&&`
-        instructions().push({ kind: 'store', value: isAnd ? absent : toResult(left), ptr: slotValue });
+        // the operand kept as the result when the test decides. An `a` of another type (`flag && name`) has no
+        // place in the slot of `b`'s type: the absent value stands for it
+        const keepsLeft = !isAnd || isValuePointer(resultType) || isSameOperandType(left.type, resultType);
+        instructions().push({ kind: 'store', value: keepsLeft ? toResult(left) : absent, ptr: slotValue });
         const rightLabel = context.nextLabel('sc_right'), endLabel = context.nextLabel('sc_end');
         instructions().push(isAnd
             ? { kind: 'condbr', condition: leftTruth, thenLabel: rightLabel, elseLabel: endLabel }

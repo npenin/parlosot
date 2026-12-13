@@ -328,6 +328,10 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
 
         source.skipWhitespaceAndComments(context.tokens);
 
+        // TypeScript's `this: T` declares the type of `this`: it is not a parameter, no argument goes to it
+        if (parameters[0]?.name === 'this')
+            parameters.shift();
+
         let returnType: Type<TNative> | undefined;
         let returnBorrow: BorrowSyntax | undefined;
         if (options?.parseReturnType !== false && source.read(':'))

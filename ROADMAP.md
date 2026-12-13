@@ -27,6 +27,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Some compiler files fail to compile alone (module order).
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
 - [x] Module cache can make a second compile differ (`typed-array.ll changed when compiled again`, 2026-12-13): the SSA counter is global, so the temporaries of a module that loads another while it is lowered went on from the other's end when that one was compiled, and not when it came from the cache. A cache with a dependency's entry but not its user's (a killed build) showed it. `emit` now puts the counter back; `module-cache.test.ts` removes each entry in turn.
+- [ ] Unexplained hang (2026-12-13): `this-parameter.test.ts` through `pnpm test-specific`, before the fix, still ran after 10 minutes with no child process and was stopped before the 15-minute file limit; `node --test` on the same file took 41 s.
+- [ ] The self-compile comparison (compiler outputs of the native-built and the Node-built compiler) is not part of the test suite.
 
 ## 2. Open compiler bugs (LLVM backend)
 
@@ -53,6 +55,8 @@ Generics (C# style):
 - [ ] Step (d): remove the remaining `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
 - [ ] Generic iterator classes (`SetIterator<T>`), once step (c) covers all generic classes.
 - [ ] Native generics: `new Box(5)` without explicit type arguments, generic methods and functions, plain (non-native) generic classes.
+- [ ] Rebase or redo the unmerged local branch `shapes-constraints` (commit `26d4f466`): the C# constraint rule for generic classes, `Array.isArray` as a
+  value, `Set` / `Map` `forEach`, `flat`, `Object.hasOwnProperty`.
 
 Native arrays as `TypedArray<T>`:
 - [x] `ptr[]` is a `TypedArray<ptr>`; the runtime's growing lists are `ECMAScriptArray<ptr>`.
@@ -95,6 +99,8 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).
+- [ ] Re-check the `built-ins/Array` subset run (before 2026-12-13): 22 of 2,676 passed. The main compile errors were untyped JS inference, `function` as an
+  object property value, numeric object keys, and `assert.throws(TypeError, ..)` (a constructor as a value). Some may be fixed since.
 
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
@@ -142,13 +148,17 @@ drop it here if it already passes.
 - [ ] `o[key]` on an `any` compiles to pointer arithmetic; indexed access on a boxed `any` needs `Value.indexAt`.
 - [ ] Indexed-access types (`X['tokens']`) are not resolved natively.
 - [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
-- [ ] A `this:` parameter on a function expression shifts every argument.
+- [x] A `this:` parameter on a function expression shifts every argument (2026-12-13: it is type-only in every signature).
+- [ ] A `function` inside a class method that uses `this` reads the method's `this`, like an arrow (silent; JavaScript does not), with or without a `this:` annotation.
+  Outside a method it gives "Could not infer type for 'this'". A `this:` annotation neither types `this` nor binds it to the object of the call.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
-- [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
+- [x] `(x as any).y` is still typed as the class of `x` ("cannot access y on P"). (`any` matched the marker parameter of the `x!` overload of `as`, so the cast was read as `x!`; 2026-12-13, `src/test/as-cast.test.ts`)
+- [ ] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127).
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
-- [ ] An `export const n = 8` imported inside a cycle is read as a double.
+- [x] An `export const n = 8` imported inside a cycle is read as a double.
+- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
 - [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
@@ -165,7 +175,11 @@ drop it here if it already passes.
 - [ ] Exceptions: `catch (e)` is always `Error`; `e.name`; stack traces.
 - [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
 - [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
-- [ ] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module.
+- [x] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module (2026-12-13; only `&&` still needed a fix, see `SELF_HOST_PLAN.md`).
+- [ ] `||=` / `&&=` are lowered as `||` / `&&` to a boolean: `let n = 0; n ||= 3` gives `1`; on a string or an object they do not compile.
+- [ ] `a && b` of unlike types (`n && "x"` with `n === 0`) is `undefined`, not `a`.
+- [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
+- [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.
 - [ ] Overloads: `u32` vs `number` is ambiguous (`i < arr.length`); add a tie-break in `findOverload`.
 - [ ] Script-mode top-level variables are not visible to functions.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).
@@ -215,6 +229,8 @@ Stages 0 to 6 are done.
 
 - [ ] Update the plan to match `EXTERNAL_DEPS_PLAN.md` (`native function`, `lib:` imports instead of `declare function` and `.d.tsn`).
 - [ ] Phase 0: baseline tests on the C code (`json`, `caps`, `store`, `input`, `eink`).
+- [ ] The `cardprog` test (`src/test/ffi/cardprog-imports.test.ts`) locates `~/dev/dialdeck` relative to the checkout, so it is silently skipped from
+  `~/dev/compiler`. `wasm-interop.test.ts` and `wasm3-harness.ts` in the same folder use the same relative path.
 - [ ] Phase 1: C interop (C string literals, `sizeof`, C function pointers, layout asserts).
 - [ ] Phase 2: one object per module, `--freestanding`, fixed-size arrays and constant initializers.
 - [ ] Phase 2b: ownership ready (section 6, stage 7) and a leak check on every native test.
@@ -254,6 +270,7 @@ Stages 0 to 6 are done.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
+  - [ ] It shows only the first test262 subset (`docs/status.html`, run of 2026-12-10).
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [x] The CLI `--help` says the default preset is `full`; it is `none`.
 - [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
