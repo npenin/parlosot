@@ -38,8 +38,7 @@ Still-open design items from then:
 - Still open, not in 13b: 
   `a?.b` on a number is boxed even when the source can never be absent; errors of a module imported only for types are not reported
   any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level; `A.prototype` is unsupported;
-  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; some compiler files
-  fail to compile alone (module order); no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
+  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
   `node --test --test-timeout=300000` to be safe.
 
 ---
@@ -48,11 +47,9 @@ Still-open design items from then:
 
 Remove an entry when it is fixed, with a test.
 
-1. Self-compile: a member of a generic class can keep the bare type parameter (`expression.left` stays `T` on a
-   `BinaryExpression<ExpressionLite>` after the `if` chain in `emitAssignment`), depending on module order. Workaround: an explicit type.
-2. A barrel (an `index` module that only re-exports: `export { x } from './m.js'`) still compiles and links the imported module, even when nothing it exports is used. (`import type`, or an
+1. A barrel (an `index` module that only re-exports: `export { x } from './m.js'`) still compiles and links the imported module, even when nothing it exports is used. (`import type`, or an
    import whose names are all type-only, no longer does.) A limitation until tree shaking is implemented.
-3. Fixed (2026-12-10): after the `incremental-build` merge (`36a24eb`) the natively built compiler threw while compiling the compiler.
+2. Fixed (2026-12-10): after the `incremental-build` merge (`36a24eb`) the natively built compiler threw while compiling the compiler.
    Cause: calls on a shared `Map` reached through a ternary, a `Map | undefined`, or an alias (`type ModuleCounters = Map<string, number>`)
    skipped the boxing, so `nextInModule` repeated labels. Fixed in `ternary.ts` and LLVM `type-inference/call.ts`, tests in
    `shared-collection-receivers.test.ts`. The Node- and native-built compilers now write the same IR for all 396 files.
@@ -62,7 +59,7 @@ Remove an entry when it is fixed, with a test.
    (`wrapInteger`, `exactIntegerText`, `cloneIR`); and what it compiles must type: a call of a `x is T` function narrows, an alias of an
    alias keeps its arguments across modules. **Whoever adds code to `src/` should run the native self-compile** (`tmp-selfhost-drv2`,
    `agent-guide/architecture.md`): the suite passes without it.
-4. Classes through a re-export (`export { Node } from './b.js'`), and `import * as ns` then `new ns.Node()`, are not handled by the
+3. Classes through a re-export (`export { Node } from './b.js'`), and `import * as ns` then `new ns.Node()`, are not handled by the
    same-name renaming (`resolve-import/_qualify-classes.ts`); neither are exported functions reached that way.
 
 Fixed on 2026-12-09, each with a test in `src/test/selfhost/`: `x?.replace(/re/, y)` with `x` absent (`optional-regex-replace`); `replace` /

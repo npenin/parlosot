@@ -88,8 +88,8 @@ Encoding and memory:
 
 → `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-12, with
-`test262` and `shapes` merged (`8f8f35a7`): 227 of 4,073 (5.6%). The whole suite has not been measured again.
+Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-13, with
+`test262` and `shapes` merged: 231 of 4,073 (5.7%). The whole suite has not been measured again.
 
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).

@@ -28,12 +28,13 @@ export class LiteralExpressionPlugin extends JavaScriptExpressionPlugin<NewExpre
         {
             if (item.source instanceof SpreadExpression || hasExpressionType(item.source, 'spread'))
                 return root.expression(item.source, context);
-            const parameterName = item.member instanceof ParameterExpression || hasExpressionType(item.member, ExpressionType.ParameterExpression)
+            const computed = (item as { computed?: boolean }).computed;
+            const parameterName = !computed && (item.member instanceof ParameterExpression || hasExpressionType(item.member, ExpressionType.ParameterExpression))
                 ? (item.member as ParameterExpression<unknown>).name
                 : undefined;
             const key = parameterName !== undefined
                 ? isIdentifierName(parameterName) ? parameterName : JSON.stringify(parameterName)
-                : item.member && typeof item.member === 'object' && 'value' in item.member && typeof item.member.value === 'string'
+                : !computed && item.member && typeof item.member === 'object' && 'value' in item.member && typeof item.member.value === 'string'
                     ? sourceStringLiteral(item.member.value, item.member, sourceText, commentTokens)
                     : `[${root.expression(item.member, context)}]`;
             const accessor = (item as { accessor?: 'get' | 'set' }).accessor;

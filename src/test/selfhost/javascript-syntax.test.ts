@@ -373,4 +373,32 @@ export function run() {
 `});
         assert.equal(out, '13 7 30 3 1 1000 -10 -11 true\nfalse true true true 12676506002282294014967032053760 -5 2 11 9\n6 64 9 true bigint true 31\n3 1a 123456789012345678901234567891 42\n');
     });
+
+    it('object literals: `[k]` is the value of `k`, and a property after an accessor of its name replaces it', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    const key = "k";
+    const f = { [key]: 1, [key + "m"]() { return 2; } };
+    console.log(Object.keys(f).join(" "), f.k, f.km());
+    const c = { get [key]() { return this.n; }, set [key](v) { this.n = v; }, n: 3 };
+    console.log(c.k);
+    c.k = 4;
+    console.log(c.n);
+    const d = { get a() { return 1; }, a: 2 };
+    const e = { a: 2, get a() { return 1; } };
+    console.log(d.a, e.a);
+}
+`});
+        assert.equal(out, 'k km 1 2\n3\n4\n2 1\n');
+    });
 });

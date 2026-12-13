@@ -130,8 +130,10 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
   share 1.2 %), 0 regressions, 72 newly passing.
 - [x] Class members: `static {}` blocks, `;` elements, bare fields, string / number / constant computed names;
   static fields that use their own class are inferred after its methods; `static get` on a known class.
-- [x] Object literals: constant computed keys and computed method names. `get`/`set` and `*` parse but report
-  "not supported yet" (accessors wait for the object-model work of the other session; generator methods for phase E).
+- [x] Object literals: constant computed keys and computed method names. `*` methods parse but report
+  "not supported yet" (phase E).
+- [x] Object literals: `get` / `set` (2026-12-13), lowered onto accessor properties with the object as `this` (on `shapes`, 60190632); a computed
+  key that is a plain variable (`{ [k]: v }`) is its value, not the name `k`. Smoke: 231 / 4 073, 0 regressions.
 - [x] Function declarations inside functions and blocks (`function-hoisting.ts`, a parsed-module hook): each becomes a
   `const` closure at the start of its statement list, callees first.
 - [x] In `.js` modules a parameter or variable the inference cannot type is `any` (`_javascript.ts`); `.tsn` still errors.
@@ -180,8 +182,7 @@ Still to do:
 ### Phase B — the ECMAScript object model (~5 000 `propertyHelper` tests plus most of `built-ins/`)
 
 > **Merged from `shapes` (2026-12-12):** property attributes, accessor properties, descriptor validation, the `Object.*`
-> functions and `TypeError` are now in this branch. Object-literal `get`/`set` still report "not supported yet": lower
-> them onto those accessor properties. Smoke after the merge: 227 / 4 073, 0 regressions.
+> functions and `TypeError` are now in this branch. Smoke after the merge: 227 / 4 073, 0 regressions.
 
 - Property descriptors (writable / enumerable / configurable, accessors), `[[Prototype]]` chains, own-key order
   (integer keys, strings, symbols), `delete`, `in`, non-extensible / sealed / frozen objects.
