@@ -141,7 +141,9 @@ drop it here if it already passes.
 - [ ] `o[key]` on an `any` compiles to pointer arithmetic; indexed access on a boxed `any` needs `Value.indexAt`.
 - [ ] Indexed-access types (`X['tokens']`) are not resolved natively.
 - [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
-- [ ] A `this:` parameter on a function expression shifts every argument.
+- [x] A `this:` parameter on a function expression shifts every argument (2026-12-13: it is type-only in every signature).
+- [ ] A `function` inside a class method that uses `this` reads the method's `this`, like an arrow (silent; JavaScript does not), with or without a `this:` annotation.
+  Outside a method it gives "Could not infer type for 'this'". A `this:` annotation neither types `this` nor binds it to the object of the call.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
 - [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.

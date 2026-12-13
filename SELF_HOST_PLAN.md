@@ -58,7 +58,8 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - Indexed-access types (`ParseContext['tokens']` written before the class, `FunctionType<any>['parameters']`) are not resolved natively: array methods are then looked up as on an `any` (worked around with named types).
 - `new Set([x])` / `new Map([[k, v]])` (no iterable constructor argument); iterator helpers (`.values().map(...)` on Map/Set, `Object.entries(...).map`).
 - `typeof x === 'function'` on an `any` value (`typeof` is static: no run-time tags).
-- A TypeScript `this:` parameter on a function expression is compiled as a real parameter, shifting every argument (silent). Removed from the walker functions of the compiler.
+- ~~A TypeScript `this:` parameter on a function expression is compiled as a real parameter, shifting every argument (silent).~~ Fixed 2026-12-13: the signature parser drops it.
+  Still open: `this` is not typed or bound by the annotation; in a `function` inside a class method it is the method's `this`, like in an arrow (silent).
 - The native `RegExp` has no backreferences: `\\1` silently matches the digit (`NATIVE_DIRECTIVE` rewritten without one).
 - A string held as `any` has no `replace` / `replaceAll` (runtime `AnyMembers.onString` throws).
 - In typed storage `null` and `undefined` are the same empty pointer, so `x === null` is true for a missing value (it made every class without a base skip inference).
