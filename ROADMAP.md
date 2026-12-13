@@ -164,7 +164,11 @@ drop it here if it already passes.
 - [ ] Exceptions: `catch (e)` is always `Error`; `e.name`; stack traces.
 - [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
 - [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
-- [ ] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module.
+- [x] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module (2026-12-13; only `&&` still needed a fix, see `SELF_HOST_PLAN.md`).
+- [ ] `||=` / `&&=` are lowered as `||` / `&&` to a boolean: `let n = 0; n ||= 3` gives `1`; on a string or an object they do not compile.
+- [ ] `a && b` of unlike types (`n && "x"` with `n === 0`) is `undefined`, not `a`.
+- [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
+- [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.
 - [ ] Overloads: `u32` vs `number` is ambiguous (`i < arr.length`); add a tie-break in `findOverload`.
 - [ ] Script-mode top-level variables are not visible to functions.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).
