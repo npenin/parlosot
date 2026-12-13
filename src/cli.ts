@@ -31,6 +31,7 @@ import
     ImportResolverAnalyzer,
     type NativeRuntime,
 } from './compiler/index.js';
+import { targetTripleDefinition } from './compiler/llvm/process-entry.js';
 import { boxesRuntimeModule, boxSignatures, functionsTakingSlots } from './compiler/llvm/box-storage.js';
 import { CompileSession } from './compiler/compile-session.js';
 import { DiskModuleCache } from './shared/module-cache.js';
@@ -573,6 +574,23 @@ function serializeJavaScriptSourceMap(sourceMap: JavaScriptOutput['sourceMap'], 
     });
 }
 
+/** (64 bit: a slot is a 64 bit word kept in a pointer, and the layouts count 8 byte pointers) */
+function targetTriple(targetArch: string, runtime: NativeRuntime, wasm: boolean): string
+{
+    const arch = targetArch === 'arm64' ? 'arm64' : 'x86_64';
+    if (wasm)
+        return 'wasm64-unknown-unknown';
+    if (runtime === 'musl')
+        return `${arch}-unknown-linux-musl`;
+    return os.platform() === 'darwin' ? `${arch}-apple-macos` : `${arch}-unknown-linux-gnu`;
+}
+
+/** what the root module has to define for the `node:os` shim, when the program imports it */
+function targetDefinitions(modules: Map<string, unknown>, triple: string): string
+{
+    return [...modules.keys()].some(modulePath => modulePath.endsWith('node-os.tsn')) ? targetTripleDefinition(triple) : '';
+}
+
 async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session?: BatchState): Promise<void>
 {
     const outputPath = options.output ?? 'out.ll';
@@ -582,7 +600,7 @@ async function handleLLVMOutput(ir: LLVMIRModule, options: CLIOptions, modules: 
         console.error(`Serialization failed: ${serialized.diagnostics.map(x => formatAnalysisError(x)).join(', ')}`);
         return;
     }
-    await fs.writeFile(outputPath, serialized.output!);
+    await fs.writeFile(outputPath, serialized.output! + targetDefinitions(modules, targetTriple(os.arch(), options.runtime ?? 'libc', false)));
     console.log(`Generated: ${outputPath}`);
 
     if (modules.size > 0)
@@ -619,13 +637,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
         throw new Error('WebAssembly output links no C runtime or library: its C functions are imports from "env".');
     if (runtime === 'musl' && os.platform() !== 'linux')
         throw new Error('The musl runtime is supported only when linking on a Linux host.');
-    // (64 bit: a slot is a 64 bit word kept in a pointer, and the layouts count 8 byte pointers)
-    const triple = wasm ? 'wasm64-unknown-unknown'
-        : runtime === 'musl'
-        ? `${arch}-unknown-linux-musl`
-        : os.platform() === 'darwin'
-            ? `${arch}-apple-macos`
-            : `${arch}-unknown-linux-gnu`;
+    const triple = targetTriple(targetArch, runtime, wasm);
 
     // Intermediates are private to this invocation: concurrent builds may share a working directory
     const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tsn-build-'));
@@ -634,7 +646,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     // bdwgc is not built for musl yet
     const collector = !wasm && options.gc !== false && runtime !== 'musl' ? collectorFiles(targetArch) : undefined;
     const allocating = (llvm: string): string => collector ? useCollectorAllocator(llvm) : llvm;
-    await fs.writeFile(llFile, allocating(serialized.output!));
+    await fs.writeFile(llFile, allocating(serialized.output!) + targetDefinitions(modules, triple));
 
     // Write imported modules
     const modulePathOfFile = new Map<string, string>();

@@ -190,9 +190,11 @@ const shimModules: Record<string, string> = {
     'node:path': 'node-path.tsn',
     'node:fs': 'node-fs.tsn',
     'node:process': 'node-process.tsn',
+    'node:os': 'node-os.tsn',
     'node:console': 'node-console.tsn',
     'node:crypto': 'node-crypto.tsn',
     'fs': 'node-fs.tsn',
+    'os': 'node-os.tsn',
 };
 
 /** where a relative import ended up (probing the extensions opens up to four files): a source file does not move during a compilation */

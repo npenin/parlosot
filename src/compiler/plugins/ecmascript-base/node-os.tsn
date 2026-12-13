@@ -1,0 +1,56 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `node:os` (subset) written in the language itself. Arch and platform are those of the LLVM target triple the
+// program was built for (`cli.ts` defines `tsn_target_triple`), as a Node binary knows its own.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { tsn_target_triple, getenv, strlen } from 'std:libc';
+
+/** the first `length` bytes of a C string as a `string` */
+function fromBytes(bytes: ptr, length: u32): string
+{
+    const result = new Uint8Array(length);
+    for (let i = 0 as u32; i < length; i++)
+        result[i] = bytes[i] as u8;
+    return new ECMAScriptString(result, 0 as u32);
+}
+
+/** part `index` of `arch-vendor-system` */
+function triplePart(index: number): string
+{
+    const triple = tsn_target_triple() as ptr;
+    return fromBytes(triple, strlen(triple) as u32).split("-")[index]!;
+}
+
+export function platform(): string
+{
+    const vendor = triplePart(1);
+    if (vendor === "apple")
+        return "darwin";
+    return triplePart(2);
+}
+
+export function arch(): string
+{
+    const name = triplePart(0);
+    if (name === "x86_64")
+        return "x64";
+    if (name === "aarch64")
+        return "arm64";
+    return name;
+}
+
+/** `$TMPDIR` without its trailing slash, else `/tmp` */
+export function tmpdir(): string
+{
+    const value = getenv("TMPDIR");
+    if (value === null)
+        return "/tmp";
+    const bytes = value as ptr;
+    let length = strlen(bytes) as u32;
+    if (length > 1 && (bytes[(length - 1) as u32] as u8) === (47 as u8))  // '/'
+        length--;
+    if (length === 0)
+        return "/tmp";
+    return fromBytes(bytes, length);
+}
