@@ -261,12 +261,18 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     return context.reportUnrecoverableError(`Expected a method name`, source.getPosition());
                 const keyEnd = source.getPosition();
                 const accessor = prefix[1] as 'get' | 'set' | undefined;
-                // (accessor properties need property attributes in the object model: not there yet)
-                if (accessor)
-                    context.reportRecoverableError(`An accessor ('${accessor} ${key ?? '[...]'}() {}') in an object literal is not supported yet`, keyStart);
                 const method = this.parseObjectMethod(source, context, parser, start, !!prefix[2], !accessor);
                 if (!method.success || !method.output)
                     return asFailure(method);
+                // an accessor takes the object read or written as its first parameter, `this` (object-runtime.tsn calls it so)
+                if (accessor)
+                {
+                    const any = { kind: 'primitive', name: 'any' } as unknown as Type<TNative>;
+                    const declared = method.output.parameters as unknown as { name: unknown; declaredType?: unknown }[];
+                    for (const parameter of declared)
+                        parameter.declaredType ??= any;
+                    declared.unshift({ name: 'this', declaredType: any });
+                }
                 const memberKey = computedKey ?? { name: key!, type: ExpressionType.ParameterExpression, loc: { start: keyStart, end: keyEnd } } satisfies ParameterExpression<any>;
                 objectMembers.push(Object.assign(new MemberExpression(method.output as any, memberKey as any, false), computedKey ? { computed: true } : {}, accessor ? { accessor } : {}));
             }
@@ -349,6 +355,9 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     objectMembers.push(key === undefined
                         ? new MemberExpression(method.output as any, identifier.output as any, false)
                         : new MemberExpression(method.output as any, { name: key, type: ExpressionType.ParameterExpression, loc: identifier.output.loc } as any, false));
+                    // `[k]` is the value of `k`, not the name `k`
+                    if (key === undefined)
+                        Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
                     if (commaToken.parse(source))
                         source.skipWhitespaceAndComments(context.tokens);
                     continue;
@@ -370,6 +379,8 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                 // `[1 + 1]: v`: a constant key is the property it names (`"2"`), like a written one
                 const constantKey = readMode === 'expressions' ? constantKeyOf(identifier.output) : undefined;
                 objectMembers.push(new MemberExpression(memberResult.output as any, (constantKey === undefined ? identifier.output : { name: constantKey, type: ExpressionType.ParameterExpression, loc: identifier.output.loc }) as any, optional));
+                if (readMode === 'expressions' && constantKey === undefined)
+                    Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
 
             }
             else

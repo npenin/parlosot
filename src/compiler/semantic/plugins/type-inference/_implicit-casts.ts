@@ -259,7 +259,8 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
         for (const entry of literal.init ?? [])
         {
             const key = typeof entry.member?.name === 'string' ? entry.member.name : typeof entry.member?.value === 'string' ? entry.member.value : undefined;
-            if (key === undefined)
+            // (an accessor is not the value of its property: the property's type says nothing about the function)
+            if (key === undefined || (entry as { accessor?: string }).accessor || (entry as { computed?: boolean }).computed)
                 continue;
             let declaredProperty = declaredPropertyOf(target, key, context);
             // an alias named in the declaring module only (`tokenType: TokenTypes`): the backend cannot look it up, so it is expanded here

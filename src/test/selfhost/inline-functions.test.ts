@@ -94,9 +94,8 @@ export function main(): i32
 export function main(): i32
 {
     const values: any[] = [1.5, -0.25, 0 / 0, 1e300, true, false];
-    // (each read typed: \`values[0] + values[1]\` on \`any\` gives a wrong sum today, a separate bug)
-    const a: number = values[0], b: number = values[1];
-    console.log(a + b, values[2], values[3], values[4], values[5]);
+    const sum: number = values[0] + values[1];
+    console.log(sum, values[2], values[3], values[4], values[5]);
     const n: number = values[0];
     console.log(n * 2);
     return 0 as i32;

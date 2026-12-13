@@ -9,7 +9,7 @@ import { i32Type, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.j
 import { extendWalker } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { ArrayClassType, neverType, undefinedType, unknownType, type Type } from './_types.js';
+import { anyType, ArrayClassType, neverType, undefinedType, unknownType, type Type } from './_types.js';
 import type { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { resolveNamed } from './interface.js';
 import { collectionAsArray } from './_implicit-casts.js';
@@ -33,7 +33,7 @@ export class TypeInferenceNewExpressionWalkerPlugin
             {
                 // `{ [expr]: v }`: the computed key is an expression of its own
                 const key = initExpr.member as unknown as { name?: unknown; value?: unknown; type?: unknown } | undefined;
-                if (key && typeof key === 'object' && key.type !== undefined && typeof key.name !== 'string' && typeof key.value !== 'string')
+                if (key && typeof key === 'object' && key.type !== undefined && ((initExpr as { computed?: boolean }).computed || typeof key.name !== 'string' && typeof key.value !== 'string'))
                 {
                     const inferredKey = walker.inferType(key as unknown as LocatedASTNode, context, walker);
                     augmentResults(context, inferredKey);
@@ -105,8 +105,17 @@ export class TypeInferenceNewExpressionWalkerPlugin
                             if (!sourceType)
                                 context.reportRecoverableError('unable to determine type', (m.source as unknown as Located).loc);
                             // a computed key names no static property
-                            if (typeof (m.member as ParameterExpression<any>).name !== 'string' && typeof (m.member as unknown as { value?: unknown }).value !== 'string')
+                            if ((m as { computed?: boolean }).computed || typeof (m.member as ParameterExpression<any>).name !== 'string' && typeof (m.member as unknown as { value?: unknown }).value !== 'string')
                                 continue;
+                            // `get x()` / `set x(v)`: the property holds what the getter returns (`any` for a setter alone), not the function
+                            const accessor = (m as { accessor?: 'get' | 'set' }).accessor;
+                            if (accessor)
+                            {
+                                const name = (m.member as ParameterExpression<any>).name;
+                                if (accessor === 'get' || !properties.has(name))
+                                    properties.set(name, { optional: false, type: accessor === 'get' && sourceType?.kind === 'function' ? sourceType.returnType as Type<any> : anyType, readonly: false });
+                                continue;
+                            }
                             properties.set((m.member as ParameterExpression<any>).name, {
                                 optional: !!sourceType && isAssignableTo(sourceType, undefinedType),
                                 // `{ x: 1 }` has `x: number`, not the literal type 1

@@ -9,11 +9,9 @@ describe('inline property cache', () =>
     it('reads and writes through one site seeing several shapes, in the object and past its inline slots', () =>
     {
         const output = runProgram(`
-// (each read typed: \`o.a + o.b\` on \`any\` returned as a \`number\` gives NaN today, a separate bug)
 function readAll(o: any): number
 {
-    const a: number = o.a, b: number = o.b, c: number = o.c, d: number = o.d, e: number = o.e, f: number = o.f;
-    return a + b + c + d + e + f;
+    return o.a + o.b + o.c + o.d + o.e + o.f;
 }
 function bump(o: any): void { o.f = o.f + 1; o.a = o.a + 1; }
 

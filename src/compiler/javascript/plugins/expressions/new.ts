@@ -3,7 +3,8 @@ import { NewExpression } from '../../../../parser/expressions/new-expression.js'
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { SpreadExpression } from '../../../../parser/expressions/spread-expression.js';
 import { JavaScriptExpressionPlugin } from '../../emit-plugin.js';
-import { hasExpressionType, isIdentifierName, sourceStringLiteral } from '../../syntax.js';
+import { block, hasExpressionType, isIdentifierName, parameters, sourceStringLiteral } from '../../syntax.js';
+import type { FunctionDeclaration } from '../../../../parser/statements/index.js';
 import type { LocatedASTNode } from '../../../../shared/extensions.js';
 import type { PipelineRunResult } from '../../../../pipeline/types.js';
 import type { JavaScriptContext } from '../../context.js';
@@ -27,14 +28,22 @@ export class LiteralExpressionPlugin extends JavaScriptExpressionPlugin<NewExpre
         {
             if (item.source instanceof SpreadExpression || hasExpressionType(item.source, 'spread'))
                 return root.expression(item.source, context);
-            const parameterName = item.member instanceof ParameterExpression || hasExpressionType(item.member, ExpressionType.ParameterExpression)
+            const computed = (item as { computed?: boolean }).computed;
+            const parameterName = !computed && (item.member instanceof ParameterExpression || hasExpressionType(item.member, ExpressionType.ParameterExpression))
                 ? (item.member as ParameterExpression<unknown>).name
                 : undefined;
             const key = parameterName !== undefined
                 ? isIdentifierName(parameterName) ? parameterName : JSON.stringify(parameterName)
-                : item.member && typeof item.member === 'object' && 'value' in item.member && typeof item.member.value === 'string'
+                : !computed && item.member && typeof item.member === 'object' && 'value' in item.member && typeof item.member.value === 'string'
                     ? sourceStringLiteral(item.member.value, item.member, sourceText, commentTokens)
                     : `[${root.expression(item.member, context)}]`;
+            const accessor = (item as { accessor?: 'get' | 'set' }).accessor;
+            if (accessor)
+            {
+                const fn = item.source as unknown as FunctionDeclaration<unknown>;
+                // (without the `this` parameter the parser added)
+                return `${accessor} ${key}(${parameters(fn.parameters.slice(1), root, context)}) ${block(fn.body!, root, context)}`;
+            }
             return `${key}: ${root.expression(item.source, context)}`;
         }).join(', ')}}`);
     }
