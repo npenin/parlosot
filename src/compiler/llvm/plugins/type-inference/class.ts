@@ -27,6 +27,26 @@ export class LLVMTypeInferenceClassDeclarationPlugin
 
 }
 
+/** `u8[3][4]` anywhere in the type (a length is only meaningful on an inline property) */
+function hasFixedLength(type: Type<LLVMIRType>): boolean
+{
+    return type.kind === 'typeRef' && (type.fixedLength !== undefined || !!type.typeArgs?.some(hasFixedLength));
+}
+
+/** The type of an inline property: `[N x T]`, nested for `T[M][N]`. */
+function lowerInlineType(type: Type<LLVMIRType>, context: LLVMTypeInferenceContext): Type<LLVMIRType> | undefined
+{
+    if (type.kind === 'typeRef' && type.fixedLength !== undefined && type.typeArgs?.length === 1)
+    {
+        const element = lowerInlineType(type.typeArgs[0]!, context);
+        if (element?.kind !== 'native')
+            return undefined;
+        return { kind: 'native', native: { kind: 'array', elementType: element.native, count: type.fixedLength } };
+    }
+    const lowered = lowerSemanticType(type, context);
+    return lowered?.kind === 'native' ? lowered : undefined;
+}
+
 export function inferClassDeclarationLLVMTypes(
     classDecl: Located & ClassDeclaration<LLVMIRType>,
     context: LLVMTypeInferenceContext,
@@ -39,7 +59,21 @@ export function inferClassDeclarationLLVMTypes(
         augmentResults(context, composer.llvmInferType(baseCall as LocatedASTNode, context, composer));
     for (const prop of classDecl.properties)
     {
+        // `inline id: u8[33]`: the declared type, read before inference turns `u8` into a native type
+        const declared = prop.type;
+        if (!prop.inline && declared && hasFixedLength(declared))
+            return context.reportRecoverableError(`Property '${prop.name}' has a length: only an \`inline\` property can (inline ${prop.name}: ...)`, prop.loc);
+        // `inline origin: Point` (no length): a native class stored by value, checked once the property is typed
+        const inlineStruct = !!prop.inline && !(declared && hasFixedLength(declared));
         augmentResults(context, composer.llvmInferType(prop as Located & ClassProperty<LLVMIRType>, context, composer))
+        if (prop.inline && declared && !inlineStruct)
+        {
+            const stored = lowerInlineType(declared, context);
+            if (!stored)
+                return context.reportRecoverableError(`Cannot store property '${prop.name}' inline: its element type is not a native type`, prop.loc);
+            prop.type = stored;
+            continue;
+        }
         let propType = getInferredLLVMType(context, prop)
             ?? (prop.type ? lowerSemanticType(prop.type, context) : undefined)
             ?? prop.type!;
@@ -59,6 +93,8 @@ export function inferClassDeclarationLLVMTypes(
             }
         }
 
+        if (inlineStruct && !(propType.kind === 'native' && propType.native.kind === 'ptr' && propType.native.to.kind === 'struct'))
+            return context.reportRecoverableError(`Inline property '${prop.name}' needs a length (\`inline ${prop.name}: u8[33]\`) or a native class type (\`inline ${prop.name}: Point\`)`, prop.loc);
         if (propType.kind !== 'native')
             return context.reportRecoverableError(`Cannot lower property '${prop.name}' type '${propType.kind}' to LLVM`, prop.loc);
 

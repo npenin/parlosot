@@ -168,3 +168,21 @@ export function emitECMAScriptStringToCString(
     // TODO: the copy is never freed; the caller should free it after puts
     return { ...allocated, type: { kind: 'cstring' } };
 }
+
+/** `"text"` as a `cstring`: the bytes and a NUL, in a private constant of the module (no allocation, no runtime string) */
+export function emitCStringLiteral(context: LLVMCodeGenContext, text: string): LLVMIRValue
+{
+    const arrayType: LLVMIRType = { kind: 'array', elementType: { kind: 'i8' }, count: Buffer.byteLength(text, 'utf8') + 1 };
+    const name = context.nextLabel('cstring');
+    context.module.globals.push({
+        kind: 'global', name, type: arrayType, isConst: true, linkage: 'internal',
+        value: { kind: 'const-string', value: `${text}\0`, type: arrayType },
+    });
+    const first = context.nextSSA();
+    context.currentBlock!.instructions.push({
+        kind: 'gep', result: first, type: arrayType,
+        ptr: { kind: 'var', name: `@${name}`, type: { kind: 'ptr', to: arrayType } },
+        indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: 0, type: i32Type }],
+    });
+    return { kind: 'ssa', name: first, type: { kind: 'cstring' } };
+}

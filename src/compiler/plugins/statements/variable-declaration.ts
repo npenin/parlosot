@@ -25,6 +25,7 @@ export const varToken = new Token('var');
 export const constToken = new Token('const');
 const assignToken = new Token('=');
 const exportToken = new Token('export');
+const inlineToken = new Token('inline');
 
 export function toTokenModifiers<T extends string>(modifiers: Modifiers<T>): string[]
 {
@@ -59,6 +60,7 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         exportToken.registerKeyword(parser);
         letToken.registerKeyword(parser);
         varToken.registerKeyword(parser);
+        inlineToken.registerKeyword(parser);
         constToken.registerKeyword(parser);
         assignToken.registerKeyword(parser);
     }
@@ -66,6 +68,14 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
     can_parse(source: StringCursor, context: ParseContext, parser: Parser<TNative>, previous?: ExpressionLite): boolean
     {
         if (context.currentMode !== 'statements' && context.currentMode !== 'exports') return false;
+        if (inlineToken.can_parse(source, /\s/))
+        {
+            // `inline let` / `inline const`: the variable is the storage (an array), not a pointer to it
+            const ahead = source.freeze();
+            inlineToken.parse(ahead);
+            ahead.skipWhitespaceAndComments(context.tokens);
+            return letToken.can_parse(ahead, /\s/) || constToken.can_parse(ahead, /\s/);
+        }
         return letToken.can_parse(source, /\s/) || constToken.can_parse(source, /\s/) || varToken.can_parse(source, /[\s[{]/);
 
         // const frozen = source.freeze();
@@ -186,6 +196,12 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
 
         const isExported = context.currentMode === 'exports';
 
+        const isInline = inlineToken.parse(source);
+        if (isInline)
+        {
+            context.tokens.push({ start: source.offset - inlineToken.value.length, end: source.offset, type: 'keyword' });
+            source.skipWhitespaceAndComments(context.tokens);
+        }
         const isConst = constToken.parse(source);
         const isVar = !isConst && varToken.parse(source);
         if (context.currentMode !== 'parameter' && !isConst && !isVar && !letToken.parse(source))
@@ -278,6 +294,7 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
                 mutable: !isConst,
                 optional: decl.output.optional,
                 exported: !!isExported,
+                inline: isInline,
                 declaredType: decl.output.declaredType,
                 initializer: decl.output.initializer,
                 ...(isVar ? { isVar: true } : {}),

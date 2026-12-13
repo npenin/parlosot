@@ -28,7 +28,8 @@ export class TypeInferenceEnumDeclarationPlugin
             const type: EnumType = {
                 kind: 'enum',
                 name: declaration.name,
-                members
+                members,
+                underlying: declaration.underlying
             };
 
             context.registerVariable({

@@ -25,6 +25,8 @@ export interface ClassProperty<TType> extends PropertyDeclaration<TType>
     readonly visibility: MemberVisibility;
     readonly static: boolean;
     readonly readonly: boolean;
+    /** `inline id: u8[33]`: stored inside the struct (a native class), so the layout is the C one */
+    readonly inline?: boolean | undefined;
     initializer?: ExpressionLite | undefined;
 }
 

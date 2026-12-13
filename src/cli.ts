@@ -79,6 +79,10 @@ interface CLIOptions
     /** list where a JSValue and a `ptr` meet without a conversion */
     checkValues?: boolean;
     debug?: boolean;
+    /** write one relocatable object (no `main`, no executable) that C links against */
+    object?: boolean;
+    /** with `object`: refuse code that needs the JS runtime (strings, arrays, objects, closures, the collector) */
+    freestanding?: boolean;
     extensions: string[];
     run?: boolean;
     configPath?: string;
@@ -92,9 +96,12 @@ interface CLIOptions
 }
 
 /** `any` runs anywhere: WebAssembly for the LLVM backend, JavaScript as it is */
-type TargetArch = 'any' | 'x64' | 'arm64';
+type TargetArch = 'any' | 'x64' | 'arm64' | 'wasm32';
 
-const architectures: TargetArch[] = ['any', 'x64', 'arm64'];
+const architectures: TargetArch[] = ['any', 'x64', 'arm64', 'wasm32'];
+
+/** the clang / llc target of `--arch wasm32`: what Emscripten links (32 bit pointers) */
+const wasm32Triple = 'wasm32-unknown-emscripten';
 
 function parseArgs(args: string[]): CLIOptions
 {
@@ -161,6 +168,13 @@ function parseArgs(args: string[]): CLIOptions
         } else if (arg === '-O' || arg === '--optimize')
         {
             options.optimize = true;
+        } else if (arg === '--object')
+        {
+            options.object = true;
+        } else if (arg === '--freestanding')
+        {
+            options.freestanding = true;
+            options.object = true;
         } else if (arg === '-g' || arg === '--debug')
         {
             options.debug = true;
@@ -224,6 +238,10 @@ function unsupportedArch(options: CLIOptions): string | undefined
         return `${options.target} only supports --arch any`;
     if (options.target === CompilationTarget.LLVM_IR && options.arch === 'any' && options.run)
         return '-r cannot run WebAssembly (--arch any): build it and load it from a host';
+    if (options.arch === 'wasm32' && !options.object)
+        return '--arch wasm32 builds objects only for now: add --object (wasm-ld or Emscripten links them)';
+    if (options.arch === 'wasm32' && options.run)
+        return '-r cannot run WebAssembly (--arch wasm32)';
     return undefined;
 }
 
@@ -237,7 +255,7 @@ Usage: compiler [options] <input>
 Options:
   -o, --output <file>     Output file path
   -t, --target <target>   Backend extension (compiler/llvm, compiler/javascript)
-      --arch <arch>       What the output runs on (any, x64, arm64)
+      --arch <arch>       What the output runs on (any, x64, arm64; wasm32 with --object)
       --runtime <runtime> Native runtime for executable targets (libc, musl)
   -O, --optimize          Optimize native output (whole program, link time)
       --no-gc             Native output without the garbage collector (nothing is ever freed)
@@ -377,6 +395,7 @@ async function setupCompiler(options: CLIOptions): Promise<Compiler<any, any>>
     const compiler = new Compiler({
         ...loader.options,
         ...options,
+        ...(options.arch === 'wasm32' ? { pointerBytes: 4, cTarget: wasm32Triple } : {}),
         outputPath: options.output,
     });
 
@@ -506,7 +525,9 @@ async function writeProgram(result: PipelineRunResult<CompiledModuleInfo<any>>, 
     switch (options.target)
     {
         case CompilationTarget.LLVM_IR:
-            if (options.run || options.arch)
+            if (options.object)
+                await handleObjectOutput(result.output!.ir! as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>);
+            else if (options.run || options.arch)
                 await handleNativeOutput(result.output!.ir! as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session);
             else
                 await handleLLVMOutput(result.output!.ir as LLVMIRModule, options, compiledModules as Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>, session);
@@ -706,8 +727,11 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
             await renumber(moduleLl, rank + 1);
         await renumber(llFile, moduleOrder.length + 2);
     }
-    const compileObject = (source: string, object: string): Promise<number> =>
-        runCommand(`${compileTool} ${compileOptions} "${source}" -o "${object}"`);
+    const compileObject = async (source: string, object: string): Promise<number> =>
+    {
+        await inlineMarkedFunctions(source);
+        return runCommand(`${compileTool} ${compileOptions} "${source}" -o "${object}"`);
+    };
 
     console.log('Compiling to object file...');
     await compileObject(llFile, objFile);
@@ -769,6 +793,71 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     }
 }
 
+/**
+ * `--object`: the program's modules become one relocatable object (`ld -r`) with no `main`, for a C program to link.
+ * `--freestanding` leaves the runtime modules out and fails when the program uses any symbol they define.
+ */
+async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>): Promise<void>
+{
+    const objectFile = options.output ?? 'out.o';
+    const serialized = llvmSerialize(ir, options.loader!);
+    if (!serialized.success)
+        throw new Error(`Serialization failed: ${serialized.diagnostics.map(x => formatAnalysisError(x)).join(', ')}`);
+
+    const arch = (options.arch === 'x64' ? 'x86_64' : options.arch === 'arm64' ? 'arm64' : os.arch() === 'arm64' ? 'arm64' : 'x86_64');
+    const triple = options.arch === 'wasm32' ? wasm32Triple
+        : options.arch === 'any' ? 'wasm64-unknown-unknown'
+            : os.platform() === 'darwin' ? `${arch}-apple-macos` : `${arch}-unknown-linux-gnu`;
+
+    const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tsn-object-'));
+    const rootLl = path.join(buildDir, 'out.ll');
+    await fs.writeFile(rootLl, serialized.output!);
+    const modulePathOfFile = new Map<string, string>();
+    const moduleLls = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile);
+    const isRuntime = (file: string): boolean => /\/ecmascript-base\//.test(modulePathOfFile.get(file) ?? '');
+    const programLls = [rootLl, ...moduleLls.filter(file => !isRuntime(file))];
+    const runtimeLls = moduleLls.filter(isRuntime);
+
+    if (options.freestanding)
+    {
+        const defined = new Set<string>();
+        for (const file of runtimeLls)
+            for (const match of (await fs.readFile(file, 'utf8')).matchAll(/^(?:define|@)[^\n@]*@("[^"]+"|[\w.$-]+)/gm))
+                defined.add(match[1]!);
+        for (const file of programLls)
+        {
+            const text = await fs.readFile(file, 'utf8');
+            for (const match of text.matchAll(/@("[^"]+"|[\w.$-]+)/g))
+                if (defined.has(match[1]!))
+                {
+                    await fs.rm(buildDir, { recursive: true, force: true });
+                    const owner = file === rootLl ? options.source : modulePathOfFile.get(file);
+                    throw new Error(`Cannot build ${path.basename(options.source ?? 'module')} freestanding: ${path.relative(process.cwd(), owner ?? '')} needs the JS runtime (${match[1]!.replace(/"/g, '')})`);
+                }
+        }
+    }
+
+    const compile = async (file: string): Promise<string> =>
+    {
+        const object = file.replace(/\.ll$/i, '.o');
+        await inlineMarkedFunctions(file);
+        const code = await runCommand(`llc ${options.optimize ? '-O2 ' : ''}-filetype=obj -relocation-model=pic -mtriple=${triple} "${file}" -o "${object}"`);
+        if (code !== 0)
+            throw new Error(`llc failed on ${file}`);
+        return object;
+    };
+    const objects: string[] = [];
+    for (const file of options.freestanding ? programLls : [...runtimeLls, ...programLls])
+        objects.push(await compile(file));
+    // (a WebAssembly object is joined by wasm-ld, which the system `ld` does not read)
+    const code = await runCommand(`${options.arch === 'wasm32' || options.arch === 'any' ? 'wasm-ld' : 'ld'} -r ${objects.map(object => `"${object}"`).join(' ')} -o "${objectFile}"`);
+    if (code !== 0)
+        throw new Error('ld -r failed');
+    if (process.env.TSN_KEEP !== '1')
+        await fs.rm(buildDir, { recursive: true, force: true });
+    console.log(`Generated object: ${objectFile}`);
+}
+
 function writeModuleOutputs(
     modules: Map<string, PipelineRunResult<{ ir: LLVMIRModule }>>,
     loader: ExtensionLoader<LLVMIRType>,
@@ -803,6 +892,17 @@ function writeModuleOutputs(
         fsSync.writeFileSync(moduleOutputPath, serialized.output!);
     }
     return outputs;
+}
+
+/**
+ * `inline function`: the module marks it `alwaysinline`; `llc` runs no inliner, so LLVM's `opt` does it first
+ * (without `opt` the calls stay calls, which gives the same results).
+ */
+async function inlineMarkedFunctions(file: string): Promise<void>
+{
+    if (!(await fs.readFile(file, 'utf8')).includes('alwaysinline'))
+        return;
+    await runCommand(`opt -passes=always-inline -S "${file}" -o "${file}"`).catch(() => undefined);
 }
 
 function runCommand(cmd: string): Promise<number>

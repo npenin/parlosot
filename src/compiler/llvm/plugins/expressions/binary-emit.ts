@@ -23,6 +23,7 @@ import { erasedSlotType } from '../type-inference/inferred-type.js';
 import { emitMethodCallOn } from '../statements/vtable.js';
 import { definingRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { elementAddress, inlineArrayTypeOf } from '../parser/inline-array-emit.js';
 import { MemberExpression } from '../../../../parser/expressions/member-expression.js';
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import type { Statement } from '../../../../parser/statements/index.js';
@@ -309,6 +310,14 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
     }
 
     /** `o[key] = ...` where `o` is a plain object and `key` is not a name/number constant */
+    /** `a[i]` where `a` is an inline array (a field stored in the struct) */
+    private inlineElementTarget(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
+    {
+        const member = left.member as unknown as { type: unknown; value?: unknown };
+        const isIndexAccess = member.type !== ExpressionType.ConstantExpression || typeof member.value !== 'string';
+        return isIndexAccess && !!inlineArrayTypeOf(left.source as ASTNode, context);
+    }
+
     private dynamicKeyTarget(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
     {
         const member = left.member as { type?: string; value?: unknown };
@@ -593,6 +602,15 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                 context.module.globals.push({ kind: 'global', name: target, type, external: true });
             targetType = type;
             pointer = { kind: 'var', name: target, type: { kind: 'ptr', to: type } };
+        }
+        else if (expression.left instanceof MemberExpression && this.inlineElementTarget(expression.left, context))
+        {
+            // `p.id[i] = v` on an inline array: the element of the array stored in the struct
+            const element = elementAddress(expression.left, context, walker);
+            if ('failure' in element)
+                return element.failure;
+            targetType = element.element;
+            pointer = element.address;
         }
         else if (expression.left instanceof MemberExpression)
         {

@@ -207,7 +207,7 @@ export class ClassDeclarationEmitPlugin
         const classStructName = `class.${classDecl.name}`;
         const llvmFieldTypes: { name: string; type: NativeType<LLVMIRType> }[] = [];
         for (const prop of instanceProperties)
-            llvmFieldTypes.push({ name: prop.name as string, type: prop.type as NativeType<LLVMIRType> });
+            llvmFieldTypes.push({ name: prop.name as string, type: storedType(prop) });
         const llvmFieldMap = new Map<string, LLVMIRType>();
         for (const field of llvmFieldTypes)
             llvmFieldMap.set(field.name, field.type.native);
@@ -259,7 +259,7 @@ export class ClassDeclarationEmitPlugin
 
         const instanceFields: { name: string; type: LLVMIRType }[] = [];
         for (const prop of instanceProperties)
-            instanceFields.push({ name: prop.name as string, type: (prop.type as NativeType<LLVMIRType>).native });
+            instanceFields.push({ name: prop.name as string, type: storedType(prop).native });
         context.registerClassFields(classDecl.name, instanceFields);
 
         }
@@ -532,4 +532,11 @@ export class ClassDeclarationEmitPlugin
             shareDefinitions(context.module, `${classDecl.name}.`);
         return context;
     }
+}
+
+/** the type a property occupies in the struct: `inline origin: Point` stores the `Point` itself, not a pointer to it */
+function storedType(prop: { inline?: boolean | undefined; type?: unknown }): NativeType<LLVMIRType>
+{
+    const type = prop.type as NativeType<LLVMIRType>;
+    return prop.inline && type.native.kind === 'ptr' && type.native.to.kind === 'struct' ? { kind: 'native', native: type.native.to } : type;
 }

@@ -34,6 +34,9 @@ function isLLVMIRValue(value: unknown): value is LLVMIRValue
     }
 }
 
+import { constantStringOf } from '../parser/member-emit.js';
+import { emitCStringLiteral } from '../operators/ecmascript-string-cstring.js';
+
 export class UnaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & UnaryExpressionWithOverloads>
 {
     can_emit(node: LocatedASTNode, _context: PipelineContext<any>): node is Located & UnaryExpressionWithOverloads
@@ -52,6 +55,15 @@ export class UnaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & UnaryExp
         const operator = expression.overloads?.find(candidate => typeof candidate.emit === 'function');
         if (!operator?.emit)
             return context.reportRecoverableError(`Unary operator '${expression.operator}' has no LLVM emit handler`, expression.loc);
+
+        // text known at compile time (`"x"`, `Gesture.Tap`) read as a `cstring`: bytes in the program, no string object built
+        const converted = (operator as { returnType?: { kind?: string; native?: { kind?: string } } }).returnType;
+        if (expression.operator === '<>' && converted?.kind === 'native' && converted.native?.kind === 'cstring')
+        {
+            const text = constantStringOf(expression.operand, context);
+            if (text !== undefined)
+                return context.pass(emitCStringLiteral(context, text));
+        }
 
         const operandResult = walker.emit(expression.operand, context, walker);
         if (!operandResult.success)

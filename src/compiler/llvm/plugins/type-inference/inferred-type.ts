@@ -188,6 +188,13 @@ export function lowerSemanticType(
             return { kind: 'native', native: { kind: 'ptr', to: element.native } };
     }
 
+    // `u8[33]` (an inline property): `[33 x i8]`, nested for `u8[4][3]`
+    if (type.kind === 'typeRef' && type.fixedLength !== undefined && type.typeArgs?.length === 1)
+    {
+        const element = lowerSemanticType(type.typeArgs[0], context);
+        return element?.kind === 'native' ? { kind: 'native', native: { kind: 'array', elementType: element.native, count: type.fixedLength } } : undefined;
+    }
+
     let resolvedType: Type<LLVMIRType> = type;
     const seen = new Set<Type<LLVMIRType>>();
     while (resolvedType.kind === 'typeRef' && !seen.has(resolvedType))
@@ -323,6 +330,12 @@ export function lowerSemanticType(
             return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: 'class.Value', fields: new Map() } } };
         return undefined;
     }
+
+    // `enum Key: u8` / `enum Gesture: cstring`: stored as the native type it names
+    if (resolvedType.kind === 'enum' && resolvedType.underlying)
+        return resolvedType.underlying === 'cstring'
+            ? { kind: 'native', native: { kind: 'cstring' } }
+            : lowerSemanticType({ kind: 'typeRef', name: resolvedType.underlying } as Type<LLVMIRType>, context);
 
     // a value of a string enum is a string
     if (resolvedType.kind === 'enum' && resolvedType.members.size > 0 && [...resolvedType.members.values()].every(value => typeof value === 'string'))

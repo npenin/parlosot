@@ -564,6 +564,8 @@ export interface EnumType
     kind: "enum";
     name: string;
     members: Map<string, number | string>;
+    /** `enum Key: u8`: the native type its values are stored as */
+    underlying?: string | undefined;
 }
 
 // ─── Reference (unresolved yet) ───────────────────────────────────
@@ -574,6 +576,8 @@ export interface TypeReference<NativeKind>
     base?: Type<NativeKind> | undefined;
     typeArgs?: Type<NativeKind>[] | undefined;
     modulePath?: string;          // filled in by import resolution
+    /** `u8[33]`: a length, accepted only on an `inline` property of a native class (the array is stored in the struct) */
+    fixedLength?: number | undefined;
 }
 
 // ─── infer binder (inside a conditional's extendsType) ────────────
@@ -852,6 +856,14 @@ const parseTextType: Type<PrimitiveKind> = {
     returnType: numberType,
 };
 
+/** a built-in type by name; `usize` is as wide as a pointer of the target (`pointerBytes`: 4 for `--arch wasm32`) */
+export function builtInType(name: string, pointerBytes: number | undefined): unknown
+{
+    if (name === 'usize' && pointerBytes === 4)
+        return u32;
+    return (BuiltInTypes as Record<string, unknown>)[name];
+}
+
 export const BuiltInTypes = {
     void: voidType,
     never: neverType,
@@ -871,6 +883,8 @@ export const BuiltInTypes = {
     u16: u16,
     i64: i64,
     u64: u64,
+    // `size_t`: 64 bits here; the type plugins read it as `u32` for a 32 bit target (`--arch wasm32`)
+    usize: u64,
     f32: f32,
     f64: f64,
     cstring: cstring,

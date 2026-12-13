@@ -27,6 +27,8 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 import { cast, fromSlot, slotType } from '../slots.js';
 import { isStructValue, structAddress } from '../value-types.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { emitCStringLiteral } from '../operators/ecmascript-string-cstring.js';
+import { elementAddress, inlineArrayAddress, inlineArrayTypeOf, storesStructInline } from './inline-array-emit.js';
 import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange, strideOf, isTypedArrayStruct, typedArrayData, unsignedIndex } from './array-emit.js';
 import { pointeeOf, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
@@ -285,17 +287,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
     /** the constant of `Enum.Member` when `Enum` is an enum (declared here or exported by another module) */
     private enumMemberValue(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext): string | number | undefined
     {
-        const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
-        let sourceType = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
-        if (sourceType?.kind === 'typeRef' && !sourceType.base && sourceType.modulePath && sourceType.name)
-        {
-            const exported = context.options.compiledModules?.get(sourceType.modulePath)?.output?.exports?.[sourceType.name];
-            if (exported)
-                sourceType = exported as typeof sourceType;
-        }
-        if (sourceType?.kind !== 'enum')
-            return undefined;
-        return sourceType.members.get(String((expression.member as ConstantExpression<unknown>).value));
+        return enumMemberValueOf(expression, context);
     }
 
     emit(expression: Located & (MemberExpression<any, any, any>), context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
@@ -312,9 +304,34 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         if (!isIndexAccess)
         {
             const enumValue = this.enumMemberValue(expression, context);
+            if (typeof enumValue === 'string' && isCStringEnumMember(expression, context))
+                return context.pass(emitCStringLiteral(context, enumValue));
             if (enumValue !== undefined)
                 return walker.emit(Object.assign(new ConstantExpression(enumValue), { loc: expression.loc }) as unknown as LocatedASTNode, context, walker);
         }
+
+        // an element of an inline array (`p.id[i]`), or its length: read through the address of the array in the struct
+        if (isIndexAccess && inlineArrayTypeOf(expression.source as ASTNode, context))
+        {
+            const element = elementAddress(expression, context, walker);
+            if ('failure' in element)
+                return element.failure;
+            // a row (`t.rows[r]`) is only used to index further: its address stands for it
+            if (element.element.kind === 'array')
+                return context.pass(element.address);
+            const loaded = context.nextSSA();
+            context.currentBlock!.instructions.push({ kind: 'load', result: loaded, type: element.element, ptr: element.address });
+            return context.pass({ kind: 'ssa', name: loaded, type: element.element });
+        }
+        // `p.id` on its own (a call argument): an inline array decays to the address of its first element, as in C
+        if (!isIndexAccess && inlineArrayTypeOf(expression as ASTNode, context))
+        {
+            const address = inlineArrayAddress(expression, context, walker);
+            return 'failure' in address ? address.failure : context.pass(address.address);
+        }
+        const inlineLength = !isIndexAccess && (expression.member as ConstantExpression<unknown>).value === 'length' ? inlineArrayTypeOf(expression.source as ASTNode, context) : undefined;
+        if (inlineLength)
+            return context.pass({ kind: 'const-int', value: inlineLength.count, type: i32Type });
 
         const sourceResult = walker.emit(expression.source as ASTNode as LocatedASTNode, context, walker);
         if (!sourceResult?.success || !sourceResult.output)
@@ -669,6 +686,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             ]
         });
 
+        // an inline struct (`inline origin: Point`) is the field itself: its address is the value
+        if (storesStructInline(context, structType, memberName))
+            return context.pass({ kind: 'ssa', name: gepResult, type: context.getType(expression) as LLVMIRType ?? { kind: 'ptr', to: structType } });
+
         const expectedType = context.getType(expression) ?? i32Type;
         // a field declared with a type parameter (`v: T`) holds a slot; the use site sees the concrete type
         const erased = accessorClass?.instanceType.kind === 'object'
@@ -739,4 +760,44 @@ function declaredPropertyOf(start: Type<any> | undefined, name: string, typeCont
             source = undefined;
     }
     return declared;
+}
+
+/** the enum `expression.source` names, if `expression` reads a member of one */
+function enumTypeOf(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext)
+{
+    const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
+    let sourceType = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
+    if (sourceType?.kind === 'typeRef' && !sourceType.base && sourceType.modulePath && sourceType.name)
+    {
+        const exported = context.options.compiledModules?.get(sourceType.modulePath)?.output?.exports?.[sourceType.name];
+        if (exported)
+            sourceType = exported as typeof sourceType;
+    }
+    return sourceType?.kind === 'enum' ? sourceType : undefined;
+}
+
+/** the value of `Enum.Member` (a compile-time constant), if `expression` is one */
+export function enumMemberValueOf(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext): string | number | undefined
+{
+    return enumTypeOf(expression, context)?.members.get(String((expression.member as ConstantExpression<unknown>).value));
+}
+
+/** is `expression` a member of a `cstring` enum (`enum Gesture: cstring`)? Its value is bytes of the program. */
+function isCStringEnumMember(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
+{
+    return enumTypeOf(expression, context)?.underlying === 'cstring';
+}
+
+/** the text of a string literal, or of a string enum member (`Gesture.Tap`): what a `cstring` can be a program constant for */
+export function constantStringOf(expression: unknown, context: LLVMCodeGenContext): string | undefined
+{
+    const node = expression as { type?: unknown; value?: unknown } | undefined;
+    if (node?.type === ExpressionType.ConstantExpression)
+        return typeof node.value === 'string' ? node.value : undefined;
+    if (node?.type === ExpressionType.MemberExpression && (node as { member?: { type?: unknown; value?: unknown } }).member?.type === ExpressionType.ConstantExpression)
+    {
+        const value = enumMemberValueOf(node as Located & MemberExpression<any, any, any>, context);
+        return typeof value === 'string' ? value : undefined;
+    }
+    return undefined;
 }

@@ -10,7 +10,7 @@
 
 import { VoidToken } from "../../../compiler/plugins/ecmascript/void-operator.js";
 import { constToken } from "../../../compiler/plugins/statements/variable-declaration.js";
-import { BuiltInTypes, TypedArrayClassType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
+import { BuiltInTypes, builtInType, TypedArrayClassType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
 
 import type { Located } from "../../../shared/extensions.js";
 import type { ParserPlugin } from "../../../shared/parser-plugin.js";
@@ -38,7 +38,7 @@ export class TypeDefinitionNamePlugin<NativeKind extends string> implements Pars
                 context.tokens.push({ start: source.offset - typeId.length, end: source.offset, type: 'keyword' });
             else
                 context.tokens.push({ start: source.offset - typeId.length, end: source.offset, type: 'constant', modifiers: ['readonly'] });
-            return context.pass(BuiltInTypes[typeId as keyof typeof BuiltInTypes]);
+            return context.pass(builtInType(typeId, parser.options.pointerBytes) as Type<NativeKind>);
         }
         if (typeId === VoidToken.value || typeId === constToken.value)
             context.tokens.push({ start: source.offset - typeId.length, end: source.offset, type: 'keyword' });

@@ -467,8 +467,9 @@ export const LLVMExtension: Extension<LLVMIRType> = createLLVMExtension('full');
 
 export default LLVMExtension;
 // the linked program has one symbol per name: an exported function that another module also exports is named after its module (LLVM only, the JavaScript output keeps the source names)
-ModuleScheduler.registerParsedHook((modulePath, program, modules, target) =>
+ModuleScheduler.registerParsedHook((modulePath, program, modules, target, options) =>
 {
     if (target !== CompilationTarget.JavaScript)
-        qualifyOwnFunctions(program, modulePath, modules);
+        // (`--object` is for C to link: what it exports keeps the name C calls it by)
+        qualifyOwnFunctions(program, modulePath, modules, !!(options as { object?: boolean }).object);
 });

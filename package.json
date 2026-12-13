@@ -22,6 +22,8 @@
     "./logic": "./dist/extensions/logic.js",
     "./core-statements": "./dist/extensions/core-statements.js",
     "./typescript": "./dist/extensions/typescript.js",
+    "./decorators": "./dist/extensions/decorators.js",
+    "./wasm-interop": "./dist/extensions/wasm-interop.js",
     "./llvm": "./dist/extensions/llvm.js",
     "./javascript": "./dist/extensions/javascript.js",
     "./extensions": "./dist/extensions/index.js",

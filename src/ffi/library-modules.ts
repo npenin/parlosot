@@ -85,11 +85,13 @@ function generateHeader(manifest: string): string
     return header;
 }
 
-function load(library: LibrarySpecifier): { header: CHeader; link: string[] }
+function load(library: LibrarySpecifier, options: { pointerBytes?: number; cTarget?: string }): { header: CHeader; link: string[] }
 {
+    const ilp32 = options.pointerBytes === 4;
+    const target = options.cTarget ? [`--target=${options.cTarget}`] : [];
     if (library.kind === 'system')
         return {
-            header: readCHeader(library.header ?? `${library.name}.h`, pkgConfig(library.name, '--cflags')),
+            header: readCHeader(library.header ?? `${library.name}.h`, [...target, ...(pkgConfig(library.name, '--cflags') ?? [])], ilp32),
             link: pkgConfig(library.name, '--libs') ?? [`-l${library.name}`],
         };
 
@@ -102,11 +104,11 @@ function load(library: LibrarySpecifier): { header: CHeader; link: string[] }
     if (library.kind === 'cargo')
     {
         const built = buildCrate(library.name);
-        return { header: readCHeader(named ?? generateHeader(library.name)), link: [`"${built.library}"`, ...built.systemLibraries] };
+        return { header: readCHeader(named ?? generateHeader(library.name), target, ilp32), link: [`"${built.library}"`, ...built.systemLibraries] };
     }
     if (!named)
         throw new Error(`a library file carries no types: name its header with { header: '..' }`);
-    return { header: readCHeader(named), link: [`"${library.name}"`] };
+    return { header: readCHeader(named, target, ilp32), link: [`"${library.name}"`] };
 }
 
 ModuleScheduler.registerVirtualModules({
@@ -116,7 +118,7 @@ ModuleScheduler.registerVirtualModules({
         let loaded: ReturnType<typeof load>;
         try
         {
-            loaded = load(parseLibrarySpecifier(modulePath)!);
+            loaded = load(parseLibrarySpecifier(modulePath)!, options);
         }
         catch (error)
         {

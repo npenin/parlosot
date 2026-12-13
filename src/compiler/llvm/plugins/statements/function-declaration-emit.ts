@@ -114,6 +114,7 @@ export class FunctionDeclarationEmitPlugin
             returnType: returnNative,
             parameters: statement.parameters.map((param, index) => ({ name: param.name as string, type: parameterTypes[index]! })),
             blocks: [],
+            ...(statement.isInline ? { attributes: ['alwaysinline'] } : {}),
             // a module-private function must not clash with the same name in another module at link time
             ...(statement.exported || statement.isNative || statement.name === 'main' ? {} : { linkage: 'internal' as const }),
             // `inline function`: checked pure once the module is emitted, copied into the modules that call it (inline-check.ts)

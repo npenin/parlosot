@@ -1,0 +1,42 @@
+/**
+ * What `@wasmInterop` functions and the code the extension generates for them use: the wasm3 calls and `GuestCall`.
+ * (the extension imports this file itself; a program imports `GuestCall` from it to type a first parameter)
+ */
+
+native function calloc(count: usize, size: usize): ptr;
+native function free(block: ptr): void;
+native function m3_GetUserData(runtime: ptr): ptr;
+native function m3_GetMemorySizeAt(memory: ptr): usize;
+export native function m3_LinkRawFunction(module: ptr, moduleName: cstring, name: cstring, signature: cstring, fn: ptr): cstring;
+
+/** The call a host function is serving: the guest's memory, the runtime's user data, and the trap it may raise. */
+export native class GuestCall
+{
+    memory: ptr;
+    size: u32;
+    user: ptr;
+    /** set to a message to end the guest with that trap (null: no trap) */
+    trap: cstring;
+
+    /** whether `length` bytes at `address` lie inside the guest's memory */
+    contains(address: u32, length: u32): boolean
+    {
+        return address <= this.size && length <= this.size - address;
+    }
+}
+
+export function startGuestCall(runtime: ptr, memory: ptr): GuestCall
+{
+    const call = new GuestCall();
+    call.memory = memory;
+    call.size = m3_GetMemorySizeAt(memory) as u32;
+    call.user = m3_GetUserData(runtime);
+    return call;
+}
+
+export function endGuestCall(call: GuestCall): cstring
+{
+    const trap = call.trap;
+    free(call as ptr);
+    return trap;
+}

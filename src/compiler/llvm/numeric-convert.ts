@@ -1,5 +1,6 @@
 import type { LLVMIRType, LLVMIRValue } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from './codeGenContext.js';
+import { emitECMAScriptStringToCString } from './plugins/operators/ecmascript-string-cstring.js';
 import { irKind, isPointer } from '../../llvm-adapter/llvm-ir-ast.js';
 
 // (plain: no `any` boxing, see numeric-coerce.ts) Implicit int<->int, int<->float and float<->float conversion shared by binary ops and calls.
@@ -17,6 +18,12 @@ export function coercePlain(value: LLVMIRValue, targetType: LLVMIRType, context:
             return { ...value, type: targetType };
         if (value.kind === 'const-int' && (value.value === 0 || value.value === -1))
             return { kind: 'const-null', type: targetType };
+        // a string is an object, not the bytes `cstring` points at: its text is copied out (NUL-terminated)
+        if (targetType.kind === 'cstring' && value.kind === 'ssa' && value.type.kind === 'ptr' && value.type.to.kind === 'struct' && /(^|\.)ECMAScriptString$/.test(value.type.to.name))
+        {
+            const converted = emitECMAScriptStringToCString(value, context, false);
+            return 'error' in converted ? undefined : converted;
+        }
         if (isPointer(value.type) || value.type.kind === 'cstring')
         {
             const result = context.nextSSA();

@@ -10,7 +10,7 @@
 
 import { VoidToken } from "../../../compiler/plugins/ecmascript/void-operator.js";
 import { constToken } from "../../../compiler/plugins/statements/variable-declaration.js";
-import { BuiltInTypes, TypedArrayClassType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
+import { BuiltInTypes, builtInType, TypedArrayClassType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
 
 import type { Located } from "../../../shared/extensions.js";
 import type { ParserPlugin } from "../../../shared/parser-plugin.js";
@@ -44,7 +44,7 @@ export class TypeNamePlugin<TNative extends string> implements ParserPlugin<Loca
             else
                 context.tokens.push({ start: source.offset - typeId.length, end: source.offset, type: 'constant', modifiers: ['readonly'] });
             // (a string-keyed view of the table: a key typed `keyof typeof BuiltInTypes` does not survive native compilation)
-            return context.pass((BuiltInTypes as Record<string, unknown>)[typeId] as Type<TNative>);
+            return context.pass(builtInType(typeId, parser.options.pointerBytes) as Type<TNative>);
         }
         if (typeId === VoidToken.value || typeId === constToken.value)
             context.tokens.push({ start: source.offset - typeId.length, end: source.offset, type: 'keyword' });

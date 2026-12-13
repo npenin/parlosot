@@ -11,6 +11,8 @@ import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { NativeType } from '../../../semantic/plugins/type-inference/_types.js';
+import { constantStringOf } from '../parser/member-emit.js';
+import { emitCStringLiteral } from '../operators/ecmascript-string-cstring.js';
 import { isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /** constructor priorities grow in emission (= dependency) order, so imported modules initialise first */
@@ -66,6 +68,13 @@ export class VariableDeclarationEmitPlugin
         // a module-level initializer is emitted into a scratch block: constants become the global's value,
         // anything else runs in the module's initialisation function (before `main`)
         const scratch: LLVMIRBasicBlock | undefined = isGlobal ? { kind: 'block', label: context.nextLabel('init'), instructions: [] } : undefined;
+        // `const s: cstring = "text"`: a constant of the program, not a string object copied at run time
+        const text = !isGlobal && type.kind === 'cstring' ? constantStringOf(decl.initializer, context) : undefined;
+        if (text !== undefined)
+        {
+            block.instructions.push({ kind: 'store', value: emitCStringLiteral(context, text), ptr: { kind: 'ssa', name: context.getVariableSSA(decl.name)!, type: { kind: 'ptr', to: type } } });
+            return context;
+        }
         if (decl.initializer)
         {
             const outer = context.currentBlock;
@@ -103,7 +112,7 @@ export class VariableDeclarationEmitPlugin
         if (isGlobal)
         {
             const isConstant = initial === undefined || initial.kind === 'const-int' || initial.kind === 'const-float' || initial.kind === 'const-bool' || initial.kind === 'const-null';
-            const zero: LLVMIRValue = isPointer(type) ? { kind: 'const-null', type } : type.kind === 'double' || type.kind === 'float' ? { kind: 'const-float', value: 0, type } : { kind: 'const-int', value: 0, type };
+            const zero: LLVMIRValue = isPointer(type) || type.kind === 'array' ? { kind: 'const-null', type } : type.kind === 'double' || type.kind === 'float' ? { kind: 'const-float', value: 0, type } : { kind: 'const-int', value: 0, type };
             const needsInitialiser = !isConstant || (scratch?.instructions.length ?? 0) > 0;
             context.module.globals.push({
                 kind: 'global',
@@ -127,7 +136,9 @@ export class VariableDeclarationEmitPlugin
         }
 
         // `let x: T | undefined;` reads as `undefined` until assigned (not the garbage of a fresh stack slot)
-        const stored = initial ?? (!decl.initializer && type.kind !== 'void' && type.kind !== 'opaque' ? undefinedFor(type) : undefined);
+        if ((decl as { inline?: boolean }).inline && type.kind !== 'array')
+            return context.reportRecoverableError(`Inline variable '${decl.name}' needs a length, as in \`inline let ${decl.name}: u8[16]\``, decl.loc);
+        const stored = initial ?? (!decl.initializer && type.kind !== 'void' && type.kind !== 'opaque' ? type.kind === 'array' ? { kind: 'const-null' as const, type } : undefinedFor(type) : undefined);
         if (stored)
             block.instructions.push({
                 kind: 'store',

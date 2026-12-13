@@ -25,7 +25,7 @@ export function hasRuntimeImport(importInfo: ImportInfo): boolean
 }
 
 /** a step on a parsed module: its path, its program and the module table of the compilation */
-export type ParsedModuleHook = (modulePath: string, program: Program, modules: object, target: CompilationTarget | null | undefined) => void;
+export type ParsedModuleHook = (modulePath: string, program: Program, modules: object, target: CompilationTarget | null | undefined, options: object) => void;
 
 export type ModuleRecord<TNative = any> = PipelineRunResult<CompiledModuleInfo<TNative>>;
 
@@ -343,7 +343,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
             return undefined;
         this.modules.set(modulePath, record);
         for (const hook of ModuleScheduler.parsedHooks)
-            hook(modulePath, record.output!.program, this.modules, options.target);
+            hook(modulePath, record.output!.program, this.modules, options.target, options);
         const loaded = this.source!.loads.get(modulePath);
         if (loaded)
         {
@@ -430,7 +430,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
         {
             record.output.lastPhase = 'parse';
             for (const hook of ModuleScheduler.parsedHooks)
-                hook(modulePath, record.output.program, this.modules, options.target);
+                hook(modulePath, record.output.program, this.modules, options.target, options);
         }
     }
 }

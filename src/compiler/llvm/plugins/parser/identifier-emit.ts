@@ -115,6 +115,11 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         if (variable && !(variable.isExternal && !variable.ssa && !variable.isGlobal))
         {
             const type = variable.type.kind === 'native' ? variable.type.native : { kind: 'opaque' as const };
+            // an inline array (`inline let b: u8[16]`) is the storage itself: its value is its address
+            if (type.kind === 'array' && !variable.isParameter)
+                return context.pass(variable.isGlobal
+                    ? { kind: 'var', name: String((variable as { ssa?: string }).ssa ?? expression.name), type: { kind: 'ptr', to: type } }
+                    : { kind: 'ssa', name: variable.ssa, type: { kind: 'ptr', to: type } });
             if (variable.isGlobal)
             {
                 // a global of another module: declared here, defined there

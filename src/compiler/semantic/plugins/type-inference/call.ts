@@ -26,7 +26,7 @@ import { declareFromAnyModule } from './_declare.js';
 import { resolveDeclared } from './interface.js';
 import { resolveImportedFunction } from './class.js';
 import { rewriteCallAndBind } from './_function-methods.js';
-import { arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType } from './_types.js';
+import { arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType, i32 as nativeI32 } from './_types.js';
 import type { ClassDeclaration } from '../../../../parser/statements/index.js';
 
 
@@ -73,6 +73,19 @@ function textComparator(loc: Located['loc']): unknown
     });
 }
 
+/** `sizeof<T>()` and `offsetof<T>("field")`: compile-time constants over the layout of a native class */
+export function isLayoutIntrinsic(expression: CallExpression<any, any>): 'sizeof' | 'offsetof' | undefined
+{
+    const name = (expression.method as { name?: unknown }).name;
+    if (expression.typeArgs?.length !== 1)
+        return undefined;
+    if (name === 'sizeof' && expression.arguments.length === 0)
+        return 'sizeof';
+    if (name === 'offsetof' && expression.arguments.length === 1)
+        return 'offsetof';
+    return undefined;
+}
+
 export class TypeInferenceCallExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & CallExpression<any, any>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
         function (expression: LocatedASTNode,
@@ -106,6 +119,13 @@ export class TypeInferenceCallExpressionWalkerPlugin
 
             if (!expression.source && (expression.method as { name?: unknown }).name === 'super')
                 return inferSuperCall(expression, context, walker);
+
+            // `sizeof<T>()` / `offsetof<T>("field")`: the C layout of a native class, a constant (answered at emit time)
+            if (!expression.source && isLayoutIntrinsic(expression))
+            {
+                context.setType(expression, nativeI32 as Type<any>);
+                return context;
+            }
 
             expandTupleSpreads(expression, context);
 
@@ -310,6 +330,19 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     // the same member read through several union parts (`op.precedence` on an operator union) has one type
                     if (present.length >= 1 && present.every(candidate => typesEqual(candidate, present[0]!)))
                         plainType = present[0];
+                }
+                // `p.add(n)` on a `ptr`: the pointer moved by n bytes (its address is computed at emit time)
+                if (plainType?.kind === 'native' && (plainType.native as { kind?: string }).kind === 'ptr' && expression.arguments.length === 1
+                    && expression.method.type === ExpressionType.ConstantExpression && (expression.method as ConstantExpression<string>).value === 'add')
+                {
+                    const offsetResult = walker.inferType(expression.arguments[0] as ASTNode as LocatedASTNode, context, walker);
+                    augmentResults(context, offsetResult);
+                    if (!offsetResult.success)
+                        return offsetResult as never;
+                    (expression.arguments as unknown[])[0] = offsetResult.output ?? expression.arguments[0];
+                    (expression as { pointerAdd?: boolean }).pointerAdd = true;
+                    context.setType(expression, plainType as Type<any>);
+                    return context;
                 }
                 // `a.sort()` sorts by the text of the elements: `a.sort((x, y) => ECMAScriptString.compare(String(x), String(y)))`
                 if (expression.arguments.length === 0 && plainType && isArrayLike(plainType)

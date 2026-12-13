@@ -34,6 +34,9 @@ export class ClassPropertyPlugin<TNative = string> implements ParserWalkerPlugin
     initializeParser(parser: Parser<TNative>): void
     {
         parser.registerScopedModifier({ token: new Token('readonly'), modifier: 'Readonly' }, 'class-property');
+        // `inline id: u8[33]`: the value is stored inside the struct, not behind a pointer
+        parser.registerScopedModifier({ token: new Token('inline'), modifier: 'Inline' }, 'class-property');
+        parser.nonReservedKeywords.add('inline');
     }
 
     can_parse(source: StringCursor, context: ParseContext, parser: Parser<TNative>, previous?: ExpressionLite): boolean
@@ -107,6 +110,7 @@ export class ClassPropertyPlugin<TNative = string> implements ParserWalkerPlugin
             visibility: modifiers.visibility ?? 'public',
             static: modifiers.isStatic ?? false,
             readonly: modifiers.isReadonly ?? false,
+            ...(modifiers.isInline ? { inline: true } : {}),
             loc: { start, end: source.getPosition() },
         };
 

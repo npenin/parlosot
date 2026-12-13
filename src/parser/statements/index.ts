@@ -73,6 +73,8 @@ export interface VariableDeclarationNode<TNative>
     readonly exported: boolean;
     /** declared with `var`: function-scoped and hoisted (`hoistVarDeclarations` turns it into an assignment) */
     readonly isVar?: boolean;
+    /** `inline let b: u8[16]`: the variable is the array's own storage */
+    readonly inline?: boolean | undefined;
 }
 
 export interface IfStatement extends Statement

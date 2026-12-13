@@ -36,7 +36,8 @@ import { bufferAddress } from '../c-buffers.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { pairArgumentAliasOf, singleArgumentAliasOf } from '../../../runtime-classes.js';
 import { arrayElementType, emitAppendAll, emitArrayPush, emitArrayValues } from './array-emit.js';
-import { isComputedCallee } from '../../../semantic/plugins/type-inference/call.js';
+import { isComputedCallee, isLayoutIntrinsic } from '../../../semantic/plugins/type-inference/call.js';
+import { emitLayoutIntrinsic, emitPointerAdd } from './layout-emit.js';
 import { irKind, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /** the node an argument evaluates: `xs` for `...xs` */
@@ -462,6 +463,11 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
 
     emit(expression: Located & (CallExpression<any, any>), context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
     {
+        if ((expression as { pointerAdd?: boolean }).pointerAdd)
+            return emitPointerAdd(expression, context, walker);
+        const layoutIntrinsic = expression.source ? undefined : isLayoutIntrinsic(expression);
+        if (layoutIntrinsic)
+            return emitLayoutIntrinsic(expression, layoutIntrinsic, context);
         // `a?.b.m(args)`: the `?.` guards the rest of the chain
         if (expression.source && guardedByChain(expression))
             return this.emitOptionalCall(expression, context, walker);
@@ -827,7 +833,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 kind: 'function',
                 name: emittedMethodName,
                 returnType: funcType.returnType,
-                parameters: funcType.parameters,
+                // (a method of a class from another module: its signature does not list the receiver the definition takes first)
+                parameters: hasReceiver && !methodHasReceiver && funcType.parameters[0]?.name !== 'this'
+                    ? [{ name: 'this', type: sourceValue!.type }, ...funcType.parameters]
+                    : funcType.parameters,
                 blocks: [],
                 linkage: 'external',
             });

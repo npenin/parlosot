@@ -36,6 +36,9 @@ export class DelimitedPlugin<TNative = string> extends CachedParserPlugin<Matchi
 
         const view = source.freeze();
         view.skipWhitespaceAndComments(context.tokens);
+        // `u8[33]` in a type: a length, read by the array type suffix
+        if (context.currentMode === 'type' && view.freeze().exec(/\[\s*\d+\s*\]/))
+            return false;
         const matches = this.operators?.can_parse<DelimitedOperator<TNative, ExpressionLite>>(view, context.currentMode);
 
         if (!matches?.length)

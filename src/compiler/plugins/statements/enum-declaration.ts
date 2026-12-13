@@ -16,6 +16,8 @@ export interface EnumDeclaration extends Statement
     readonly statementKind: 'enum-declaration';
     readonly name: string;
     readonly members: EnumMember[];
+    /** `enum Key: u8` / `enum Gesture: cstring`: how the values are stored (a native type) */
+    readonly underlying?: string | undefined;
 }
 
 export interface EnumMember
@@ -59,6 +61,17 @@ export class EnumDeclarationPlugin<TType> implements StatementParserPlugin<Locat
             return context.reportRecoverableError(`Expected enum name`, source.getPosition());
         }
         source.skipWhitespaceAndComments(context.tokens);
+
+        // optional storage type: `enum Key: u8`
+        let underlying: string | undefined;
+        if (source.read(':'))
+        {
+            source.skipWhitespaceAndComments(context.tokens);
+            underlying = parser.readIdentifier(source) ?? undefined;
+            if (!underlying)
+                return context.reportRecoverableError(`Expected the storage type of the enum after ':'`, source.getPosition());
+            source.skipWhitespaceAndComments(context.tokens);
+        }
 
         // Parse body
         if (!source.read('{'))
@@ -152,6 +165,7 @@ export class EnumDeclarationPlugin<TType> implements StatementParserPlugin<Locat
             statementKind: 'enum-declaration',
             name,
             members,
+            underlying,
             loc: { start, end: source.getPosition() }
         };
 

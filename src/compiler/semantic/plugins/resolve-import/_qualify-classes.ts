@@ -105,9 +105,9 @@ export function qualifyOwnClasses(program: Program, modulePath: string, modules:
 /**
  * Every top-level function is a symbol of the linked program (LLVM), named `<module file name>_<name>`: two modules may declare
  * `helper`. The source language is unaffected: this only runs for a target that links (the JavaScript output keeps the source names).
- * Not renamed: `main`, `native` functions (the C name is exact) and the runtime's own functions (the compiler calls them by name).
+ * Not renamed: the exported functions of an object for C (`keepExported`), `main`, `native` functions (the C name is exact) and the runtime's own functions (the compiler calls them by name).
  */
-export function qualifyOwnFunctions(program: Program, modulePath: string, modules: object): void
+export function qualifyOwnFunctions(program: Program, modulePath: string, modules: object, keepExported = false): void
 {
     if (isRuntimeSource(modulePath))
         return;
@@ -120,6 +120,11 @@ export function qualifyOwnFunctions(program: Program, modulePath: string, module
         const declaration = declarationOf(statement) as Statement & { type?: string; isNative?: boolean; isExternalDeclaration?: boolean };
         if (declaration.type !== 'function-declaration' || !declaration.name || declaration.isNative || declaration.isExternalDeclaration || declaration.name === 'main')
             continue;
+        if (keepExported && (statement.statementKind === 'export-declaration' || (declaration as { exported?: boolean }).exported))
+        {
+            table.set(declaration.name, new Map<string, string>([[modulePath, declaration.name]]));
+            continue;
+        }
         // (a module adopted from another build was renamed there already: its name is only reserved again)
         if ((declaration as { sourceName?: string }).sourceName !== undefined)
         {

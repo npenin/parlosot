@@ -29,7 +29,7 @@ interface AstNode
     inner?: AstNode[];
 }
 
-// LP64 (macOS, Linux): `long` is 64 bits. A C `bool` is passed as a byte.
+// LP64 (macOS, Linux): `long` is 64 bits (32 on an ILP32 target: wasm32). A C `bool` is passed as a byte.
 const scalars: Record<string, string> = {
     'void': 'void', '_Bool': 'u8', 'bool': 'u8',
     'char': 'u8', 'signed char': 'u8', 'unsigned char': 'u8',
@@ -40,7 +40,24 @@ const scalars: Record<string, string> = {
     'float': 'float', 'double': 'double',
 };
 
-export function readCHeader(header: string, compileFlags: string[] = []): CHeader
+/** what `long` is when a header is read for a 32 bit target (set around one `readCHeader`: it is synchronous) */
+const ilp32Scalars: Record<string, string> = { 'long': 'i32', 'unsigned long': 'u32' };
+let readingIlp32 = false;
+
+export function readCHeader(header: string, compileFlags: string[] = [], ilp32 = false): CHeader
+{
+    readingIlp32 = ilp32;
+    try
+    {
+        return readHeader(header, compileFlags);
+    }
+    finally
+    {
+        readingIlp32 = false;
+    }
+}
+
+function readHeader(header: string, compileFlags: string[]): CHeader
 {
     const dump = execFileSync('clang', ['-x', 'c', '-fsyntax-only', '-Xclang', '-ast-dump=json', ...compileFlags, '-'], {
         input: `#include <${header}>\n`,
@@ -113,7 +130,7 @@ function toType(written: string, typedefs: Map<string, string>, isParameter: boo
     if (type.startsWith('enum '))
         return { kind: 'i32' };
 
-    const scalar = scalars[type];
+    const scalar = (readingIlp32 ? ilp32Scalars[type] : undefined) ?? scalars[type];
     if (scalar)
         return { kind: scalar } as LLVMIRType;
 
