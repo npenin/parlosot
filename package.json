@@ -8,12 +8,12 @@
   "scripts": {
     "build": "tsc",
     "watch": "tsc --watch",
-    "test-specific": "node --enable-source-maps --test",
-    "test": "node --enable-source-maps --test \"dist/**/*.test.js\"",
-    "conformance": "node --enable-source-maps --test dist/test/conformance/conformance.test.js",
+    "test-specific": "node --enable-source-maps --import ./dist/test/support/hang-guard.js --test-timeout=600000 --test-force-exit --test",
+    "test": "node --enable-source-maps --import ./dist/test/support/hang-guard.js --test-timeout=600000 --test-force-exit --test \"dist/**/*.test.js\"",
+    "conformance": "node --enable-source-maps --import ./dist/test/support/hang-guard.js --test-timeout=600000 --test-force-exit --test dist/test/conformance/conformance.test.js",
     "test262": "node --enable-source-maps dist/test/test262/run.js",
     "test262:smoke": "node --enable-source-maps dist/test/test262/run.js --smoke --compare",
-    "test:watch": "node --enable-source-maps --test --watch \"dist/**/*.test.js\""
+    "test:watch": "node --enable-source-maps --import ./dist/test/support/hang-guard.js --test-timeout=600000 --test --watch \"dist/**/*.test.js\""
   },
   "exports": {
     ".": "./dist/index.js",

@@ -38,8 +38,8 @@ Still-open design items from then:
 - Still open, not in 13b: 
   `a?.b` on a number is boxed even when the source can never be absent; errors of a module imported only for types are not reported
   any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level; `A.prototype` is unsupported;
-  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
-  `node --test --test-timeout=300000` to be safe.
+  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; one compile once hung for hours (0% CPU, cause unknown). Since 2026-12-13 the
+  test scripts stop a hang (see `AGENTS.md` section 2), so the next one will name its test.
 
 ---
 

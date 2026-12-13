@@ -67,9 +67,9 @@ Things to know about the language:
 
 ```bash
 pnpm build                     # tsc -> dist/   (check for "error TS" lines!)
-pnpm test                      # node --test dist/**/*.test.js
+pnpm test                      # node --test dist/**/*.test.js, with the hang guard
 pnpm test:watch
-node --enable-source-maps --test dist/test/precedence.test.js   # one test file
+pnpm test-specific dist/test/precedence.test.js   # one test file
 
 # CLI (after building)
 node dist/cli.js examples/hello-world.tsn -o out.ll         # LLVM IR
@@ -79,6 +79,8 @@ node dist/cli.js file.tsn -r                                # build + run
 node dist/cli.js file.tsn --import-tree                     # print import graph, exit 1 on cycles
 node dist/cli.js --batch jobs.jsonl                        # many programs, runtime compiled once (5.4)
 ```
+
+The test scripts stop hung tests (`src/test/support/hang-guard.ts`): 5 min for a synchronous child process (`TSN_TEST_CHILD_TIMEOUT`, ms), 10 min for a test or hook (`--test-timeout` in `package.json`), 15 min for a test file (`TSN_TEST_FILE_TIMEOUT`, ms). `test:watch` cannot use `--test-force-exit`, so there a hung test that keeps a handle open lasts until the file limit. Plain `node --test` has none of this.
 
 CLI flags (from `src/cli.ts`):
 - `-o, --output`
@@ -95,7 +97,7 @@ CLI flags (from `src/cli.ts`):
 - `--batch <file>`: compile many programs in one process, the runtime compiled once; `--log <file>` per program (see `agent-guide/architecture.md` 5.4)
 - `-h`
 
-> ⚠️ **The default preset is `none`.** The help text says `full`, but that is wrong. In practice the CLI still works because it **automatically loads `./compiler.config.json` from the current working directory**. That file loads the extensions `compiler/base`, `compiler/math`, `compiler/logic`, `compiler/core-statements`, `compiler/typescript` and `compiler/llvm`, which are package self-references resolved through the `exports` map in `package.json` → `dist/extensions/*.js`. **Run the CLI from the repository root**, or pass `-c` or `-p full`.
+> ⚠️ **The default preset is `none`.** In practice the CLI still works because it **automatically loads `./compiler.config.json` from the current working directory**. That file loads the extensions `compiler/base`, `compiler/math`, `compiler/logic`, `compiler/core-statements`, `compiler/typescript` and `compiler/llvm`, which are package self-references resolved through the `exports` map in `package.json` → `dist/extensions/*.js`. **Run the CLI from the repository root**, or pass `-c` or `-p full`.
 
 ---
 

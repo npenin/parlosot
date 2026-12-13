@@ -286,10 +286,11 @@ Architectures:
   arm64    - compiler/llvm: native ARM64 executable
 
 Extension Presets:
-  none     - No extensions (parser recognizes nothing)
+  none     - No extensions (default): only what a config file or -e loads, else the parser
+             recognizes nothing. Without -c, ./compiler.config.json is loaded if it exists
   minimal  - Base only (numbers, strings, identifiers, parenthesis)
   basic    - Base + math + core statements
-  full     - All extensions (default)
+  full     - All extensions
 
 Examples:
   compiler input.src -o output

@@ -25,7 +25,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] A named recursive function expression cannot be typed.
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
 - [ ] Some compiler files fail to compile alone (module order).
-- [ ] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown.
+- [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
+- [ ] Module cache can make a second compile differ: on 2026-12-13 `compile-session.test.ts` ("compiles each program as it compiles alone", `typed-array.ll changed when compiled again`) failed on every run with one worktree's `build/module-cache`, and passed with empty caches. How that cache got into this state is not known.
 
 ## 2. Open compiler bugs (LLVM backend)
 
@@ -253,7 +254,8 @@ Stages 0 to 6 are done.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
-- [ ] The CLI `--help` says the default preset is `full`; it is `none`.
+- [x] The CLI `--help` says the default preset is `full`; it is `none`.
+- [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
 
 ---
 
