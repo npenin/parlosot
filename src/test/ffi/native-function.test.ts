@@ -25,13 +25,13 @@ export function main(): i32
     show();
     return 0 as i32;
 }`, {
-            'c.tsn': `import { puts, calloc } from 'std:libc';
-export native function snprintf(buffer: ptr, size: u64, format: cstring, ...args: any[]): i32;
+            'c.tsn': `import { puts } from 'std:libc';
+export native function snprintf(buffer: Uint8Array, size: u64, format: cstring, ...args: any[]): i32;
 export function show(): void
 {
-    const buffer = calloc(32 as i32, 1 as i32);
+    const buffer = new Uint8Array(32);
     snprintf(buffer, 32 as u64, "n=%d", 42 as i32);
-    puts(buffer as cstring);
+    puts(buffer);
 }`,
         });
         assert.equal(out.trim(), 'n=42');

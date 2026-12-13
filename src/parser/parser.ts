@@ -678,7 +678,7 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
         return context.pass(statement);
     }
 
-    constructor(public readonly options: Partial<CompilationOptions<TNative>> = {}, public readonly identifier: RegExp | null = /[a-zA-Z_]\w*/g, public readonly endOfStatement: RegExp = /;/g)
+    constructor(public readonly options: Partial<CompilationOptions<TNative>> = {}, public readonly identifier: RegExp | null = /(?:[a-zA-Z_$]|\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|\\u\{[0-9a-fA-F]+\})(?:[\w$]|\\u[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]|\\u\{[0-9a-fA-F]+\})*/g, public readonly endOfStatement: RegExp = /;/g)
     {
         super('parse');
         if (options && !options.compiledModules)
@@ -709,7 +709,10 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
             throw new Error("Parser was not configured with an identifier regex");
 
         const match = source.exec(this.identifier);
-        return match ? match[0] : undefined;
+        if (!match)
+            return undefined;
+        // `\u0065lse` is the name `else` (an identifier may spell its characters as escapes)
+        return match[0].includes('\\') ? decodeIdentifierEscapes(match[0]) : match[0];
     }
 
     parseComments(source: StringCursor, context: ParseContext): string | undefined
@@ -895,3 +898,33 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
 
 
 // EmitPlugin moved to compiler/codegen/emit-plugin.ts
+
+/** the name an identifier spells with `\uXXXX` / `\u{X…}` escapes */
+function decodeIdentifierEscapes(text: string): string
+{
+    let result = '';
+    let i = 0;
+    while (i < text.length)
+    {
+        if (text[i] === '\\' && text[i + 1] === 'u')
+        {
+            if (text[i + 2] === '{')
+            {
+                const end = text.indexOf('}', i + 3);
+                result += String.fromCodePoint(parseInt(text.slice(i + 3, end), 16));
+                i = end + 1;
+            }
+            else
+            {
+                result += String.fromCharCode(parseInt(text.slice(i + 2, i + 6), 16));
+                i += 6;
+            }
+        }
+        else
+        {
+            result += text[i];
+            i++;
+        }
+    }
+    return result;
+}

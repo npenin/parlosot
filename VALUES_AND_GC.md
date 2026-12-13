@@ -1,5 +1,7 @@
 # Design note: value representation and memory management
 
+> Open tasks are tracked in `ROADMAP.md` (section 3); this file keeps the details.
+
 Status: **proposal, nothing here is decided** unless it says "done". Written 2026-11-27 on `claude/conformance-suite`.
 Goal it serves: a full ECMAScript runtime (`SELF_HOST_PLAN.md`, "ECMAScript runtime").
 

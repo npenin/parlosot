@@ -1,7 +1,9 @@
 import { arrayElementOf } from './_types.js';
+import { isJavaScriptModule } from './_javascript.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { adoptDeclaredTypeArguments } from './_contextual.js';
 import { contextualizeLambdas, contextualizeObjectLiteral } from './_implicit-casts.js';
+import { resolveTypeQuery } from './member.js';
 import type { TypeInferenceAnalyzer } from '../type-inference.js';
 import type { VariableDeclaration } from '../../../../parser/statements/index.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -50,6 +52,11 @@ export const BaseFactory = function <TNative>()
                     statement.initializer = initializer.output as Located & ExpressionLite;
             }
 
+            // `const later: typeof node.items = []`: the type of that value, known here
+            const queried = resolveTypeQuery(statement.declaredType, context);
+            if (queried)
+                (statement as { declaredType?: Type<TNative> }).declaredType = queried as Type<TNative>;
+
             const declaredType = statement.declaredType;
             adoptDeclaredTypeArguments(context, statement.initializer as ExpressionLite | undefined, declaredType as Type<any> | undefined);
             contextualizeObjectLiteral(statement.initializer as ExpressionLite | undefined, declaredType as Type<any> | undefined, context);
@@ -66,6 +73,9 @@ export const BaseFactory = function <TNative>()
                     && member.parent.name === (inferredType as typeof inferredType & { members: { parent: { name: string } }[] }).members[0]!.parent.name))
                 inferredType = (inferredType.members[0] as { parent: Type<TNative> }).parent;
 
+            // plain JavaScript: a value of a type the inference cannot name is held as any
+            if (!inferredType && isJavaScriptModule(context))
+                inferredType = anyType as Type<TNative>;
             if (!inferredType)
                 return context.reportRecoverableError('Could not infer type for variable declaration', statement.loc);
             switch (typeof statement.name)

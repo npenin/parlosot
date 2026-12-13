@@ -377,7 +377,8 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
                     // a generic interface applied to its arguments (`PipelineRunResult<X>`)
                     const interfaceParams = lookupTypeAliasParams(func.name);
                     const declared = named?.kind === 'object' ? named : resolveDeclared(semantic as never, func as never) as Type<TNative> | undefined;
-                    if (declared?.kind === 'object' && interfaceParams?.length && typeArgs?.length)
+                    // (or an alias of an intersection of object types: `type Support<P> = { [k in P]: .. } & { precedence?: number }`)
+                    if ((declared?.kind === 'object' || declared?.kind === 'intersection') && interfaceParams?.length && typeArgs?.length)
                     {
                         const env = new Map<string, Type<TNative>>();
                         interfaceParams.forEach((param, i) => { if (typeArgs[i]) bindAliasParam(env, param, typeArgs[i]!); });

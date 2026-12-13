@@ -1,5 +1,7 @@
 # Facets: composing a class from units of behaviour and data
 
+> Open tasks are tracked in `ROADMAP.md` (section 9); this file keeps the details.
+
 Status: **design decided** (2026-12-06, revised 2026-12-09), not started. Branch: `shapes`. Written from a design discussion; nothing in the compiler changes yet.
 Builds on DYNAMIC_CALL_PLAN.md (two worlds), JSVALUE_REFACTOR_PLAN.md (the JSValue says what a value is) and OWNERSHIP_PLAN.md.
 

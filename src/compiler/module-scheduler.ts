@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { resolve as resolvePath } from 'node:path';
 import { StringCursor } from '../parser/parser.js';
 import type { Program } from '../parser/statements/index.js';
 import
@@ -14,6 +15,7 @@ import
 import { enterModuleCounters, exitModuleCounters, type ModuleCounters } from '../pipeline/module-counters.js';
 import { persistentChanges, replayPersistentChanges, snapshotPersistentState } from '../pipeline/compilation-state.js';
 import { CompilationTarget, type CompilationOptions } from './types.js';
+import { isExternalModule } from './external-modules.js';
 import type { CompiledModuleInfo, ImportInfo } from './semantic/plugins/resolve-import/root.js';
 
 /** what a module imports at runtime (as opposed to only for its types) */
@@ -23,7 +25,7 @@ export function hasRuntimeImport(importInfo: ImportInfo): boolean
 }
 
 /** a step on a parsed module: its path, its program and the module table of the compilation */
-export type ParsedModuleHook = (modulePath: string, program: Program, modules: object) => void;
+export type ParsedModuleHook = (modulePath: string, program: Program, modules: object, target: CompilationTarget | null | undefined) => void;
 
 export type ModuleRecord<TNative = any> = PipelineRunResult<CompiledModuleInfo<TNative>>;
 
@@ -151,7 +153,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
         let failure: PipelineRunResult | undefined;
         for (const info of Object.values(imports))
         {
-            if (options.target === CompilationTarget.JavaScript && info.importPath.startsWith('node:'))
+            if (isExternalModule(info.importPath, options))
                 continue;
             if (info.resolvedPath === modulePath || !hasRuntimeImport(info) || this.running.has(info.resolvedPath))
                 continue;
@@ -192,9 +194,11 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
         if (!remaining.length || !record.output)
             return record;
 
+        // the file given to the compiler, when it is a `.js` script, runs its top-level statements as the program (no `main` needed)
+        const isScript = options.isScript !== false && modulePath.endsWith('.js') && !!options.source && resolvePath(options.source) === modulePath;
         const run = (phases: PhaseName[], artifact: unknown) => this.inModule(modulePath, () => new PipelineRunner({
             ...options,
-            isScript: false,
+            isScript,
             phases,
             allPhases: all,
             source: modulePath,
@@ -339,7 +343,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
             return undefined;
         this.modules.set(modulePath, record);
         for (const hook of ModuleScheduler.parsedHooks)
-            hook(modulePath, record.output!.program, this.modules);
+            hook(modulePath, record.output!.program, this.modules, options.target);
         const loaded = this.source!.loads.get(modulePath);
         if (loaded)
         {
@@ -426,7 +430,7 @@ export class ModuleScheduler<TNative = any> implements ModuleDependencies
         {
             record.output.lastPhase = 'parse';
             for (const hook of ModuleScheduler.parsedHooks)
-                hook(modulePath, record.output.program, this.modules);
+                hook(modulePath, record.output.program, this.modules, options.target);
         }
     }
 }

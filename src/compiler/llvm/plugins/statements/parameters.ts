@@ -23,7 +23,8 @@ export function assignedNames(node: unknown, result = new Set<string>(), seen = 
 export function declareParameter(context: LLVMCodeGenContext, name: string, type: LLVMIRType, assigned: boolean, extra: object = {}): void
 {
     const native = { kind: 'native', native: type } as NativeType<LLVMIRType>;
-    if (!assigned)
+    // (a struct held by value has a slot: its fields are reached, and written, through an address)
+    if (!assigned && type.kind !== 'struct')
     {
         context.registerVariable({ ...extra, name, type: native, isParameter: true, ssa: name, exported: false } as never);
         return;

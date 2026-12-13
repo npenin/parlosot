@@ -8,7 +8,7 @@
  */
 
 import { formatType } from "../../../compiler/semantic/plugins/type-inference/_type-match.js";
-import { ArrayClassType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
+import { ArrayClassType, isNativeElementType, type Type } from "../../../compiler/semantic/plugins/type-inference/_types.js";
 
 import type { Located, MaybeLocated } from "../../../shared/extensions.js";
 import type { PostfixPlugin } from "../../../shared/parser-plugin.js";
@@ -60,12 +60,23 @@ export class ArrayTypePlugin<NativeKind> implements PostfixPlugin<Type<NativeKin
             context.reportUnrecoverableError(`Expected ']' to close array type`);
         }
 
+        const loc = { start: baseType.loc?.start ?? start, end: source.getPosition() };
+        // `u32[]`: a `TypedArray<u32>`, written as that is: a reference to the class with the element as its type argument
+        // (its module is always imported); any other element makes an `Array<T>`
+        if (isNativeElementType(baseType as never))
+            return context.pass({
+                kind: 'typeRef',
+                base: { kind: 'typeRef', name: 'TypedArray', typeArgs: [] } as Type<NativeKind>,
+                typeParams: [{ kind: 'typeRef', base: baseType }],
+                typeArgs: [baseType],
+                loc
+            } as unknown as Located & Type<NativeKind>);
         return context.pass({
             kind: 'typeRef',
             base: ArrayClassType,
             name: (baseType as { name?: string }).name !== undefined ? (baseType as { name?: string }).name + '[]' : formatType(baseType) + '[]',
             typeArgs: [baseType],
-            loc: { start: baseType.loc?.start ?? start, end: source.getPosition() }
+            loc
         } satisfies Located & Type<NativeKind>);
     }
 

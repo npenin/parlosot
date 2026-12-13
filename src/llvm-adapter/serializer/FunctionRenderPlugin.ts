@@ -17,7 +17,7 @@ export class FunctionRenderPlugin extends LLVMRenderPlugin<LLVMIRFunction>
                 if (node.blocks.length === 0)
                     return context.pass(`declare ${walker.renderType(node.returnType)} @${node.name}(${params})${node.attributes?.length ? ` ${node.attributes.join(' ')}` : ''};\n`);
 
-                let result = `define ${node.linkage === 'internal' || node.linkage === 'linkonce_odr' ? `${node.linkage} ` : ''}${walker.renderType(node.returnType)} @${node.name}(${params}) {\n`;
+                let result = `define ${node.linkage === 'internal' || node.linkage === 'linkonce_odr' ? `${node.linkage} ` : ''}${walker.renderType(node.returnType)} @${node.name}(${params})${node.attributes?.length ? ` ${node.attributes.join(' ')}` : ''} {\n`;
                 for (const block of node.blocks)
                 {
                     const inst = walker['llvm-serialize'](block, context, walker);

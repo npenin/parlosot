@@ -37,8 +37,12 @@ export class TypeInferenceParameterExpressionWalkerPlugin
                 if (exported?.kind === 'function')
                     inferredType = exported;
             }
+            // `TypedArray<u8>` (an instantiation expression): the class applied to its arguments
+            const typeArgs = (expression as { typeArgs?: Type<any>[] }).typeArgs;
+            if (inferredType && typeArgs && typeArgs.length)
+                inferredType = context.resolveGenericOf!(inferredType, typeArgs);
             if (!inferredType)
-                context.reportRecoverableError('Could not infer type', expression.loc)
+                context.reportRecoverableError(`Could not infer type for '${expression.name}'`, expression.loc)
             else
                 context.setType(expression, inferredType);
             return context;

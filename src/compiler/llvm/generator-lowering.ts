@@ -499,7 +499,7 @@ class StateMachine
         const name = node['variable'] as string;
         const id = this.temporaries++;
         this.hoist(name, element, node);
-        const iterator = iterableType?.kind === 'class' && iterableType.native === false ? iterableType.instanceType.properties.get('__iterator')?.type : undefined;
+        const iterator = iterableType?.kind === 'class' && iterableType.native === false && iterableType.name !== 'Array' ? iterableType.instanceType.properties.get('__iterator')?.type : undefined;
         const source = `__source${id}`, index = `__index${id}`;
         this.hoist(source, iterator?.returnType ?? iterableType, node);
         const test = this.newState(), body = this.newState(), increment = this.newState(), after = this.newState();

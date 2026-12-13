@@ -52,7 +52,7 @@ describe('OwnedMap, refused', () =>
         ['a second owner of the map', 'let list = [m]; return 0 as i32;', /exactly one owner/],
         ['cloning the map', 'let n = clone m; return 0 as i32;', /give it a 'clone\(\)'/],
         ['calling drop()', 'm.drop(); return 0 as i32;', /runs by itself/],
-        ['reaching its arrays', 'let v = m.values; return 0 as i32;', /internal to OwnedMap/],
+        ['reaching its arrays', 'let v = m.values; return 0 as i32;', /'values' is private to OwnedMap/],
         ['values that are not objects', 'let n = new OwnedMap<string, i32>(); return 0 as i32;', /holds instances of an owned class/],
         ['values of a class that is not owned', 'let n = new OwnedMap<string, Loose>(); return 0 as i32;', /'Loose' is not one/],
     ] as const)

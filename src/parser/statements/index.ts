@@ -71,6 +71,8 @@ export interface VariableDeclarationNode<TNative>
     readonly optional: boolean
     initializer: (ExpressionLite) | undefined;
     readonly exported: boolean;
+    /** declared with `var`: function-scoped and hoisted (`hoistVarDeclarations` turns it into an assignment) */
+    readonly isVar?: boolean;
 }
 
 export interface IfStatement extends Statement
@@ -215,6 +217,8 @@ export interface FunctionSignature<TNative> extends ExpressionLite
     readonly isNative?: boolean | undefined;
     /** a `native function` without a body: defined by C or Rust */
     readonly isExternalDeclaration?: boolean | undefined;
+    /** `inline function`: a pure function (inline-check.ts) whose body the LLVM backend puts where it is called */
+    readonly isInline?: boolean | undefined;
     /** `): borrow(x) T`: the result is a reference into what these parameters borrow */
     readonly returnBorrow?: BorrowSyntax | undefined;
 }
@@ -251,6 +255,8 @@ export interface ClassDeclaration<TNative> extends Statement
     readonly types?: TypeParam<TNative>[] | undefined;
     readonly extends?: ExpressionLite | undefined;
     readonly implements?: Type<TNative>[] | undefined;
+    /** `[index: number]: T;` in the body: what indexing an instance gives */
+    readonly indexSignature?: { keyType: Type<TNative>; valueType: Type<TNative> } | undefined;
 }
 
 export interface InterfaceDeclaration<TNative> extends Statement

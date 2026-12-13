@@ -16,7 +16,9 @@ import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../..
 import { typesEqual } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
-import { anyType, undefinedType, unknownType, voidType, type Type } from './_types.js';
+import { anyType, enclosingClassVariable, undefinedType, unknownType, voidType, type Type } from './_types.js';
+import { isJavaScriptModule } from './_javascript.js';
+import { resolveTypeQuery } from './member.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 export class TypeInferenceFunctionDeclarationWalkerPlugin
@@ -64,6 +66,9 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             if (!context.functionStack)
                 context.functionStack = [];
             const functionStack = context.functionStack;
+            // a generator method needs its receiver in the state machine: not supported yet
+            if (statement.isGenerator && 'static' in statement)
+                return context.reportRecoverableError("A generator method ('*name() {}') is not supported yet", statement.loc) as never;
             // its class has to be a declaration of the module
             if (statement.isGenerator && functionStack.length)
                 return context.reportRecoverableError("A 'function*' is only supported at the top level of a module", statement.loc) as never;
@@ -84,6 +89,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             context.enterScope(statement);
             try
             {
+                // a generic method's clone (a free function) still sees the class it comes from
+                const enclosingClass = (statement as { enclosingClass?: unknown }).enclosingClass;
+                if (typeof enclosingClass === 'string')
+                    context.registerVariable({ name: enclosingClassVariable, type: { kind: 'typeRef', name: enclosingClass, typeArgs: [] } as Type<any>, mutable: false, exported: false });
                 for (const param of statement.parameters ?? [])
                 {
                     if (param?.name)
@@ -99,6 +108,13 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                                 paramType = target;
                                 (param as { declaredType?: Type<any> }).declaredType = target;
                             }
+                        }
+                        // `(prop: typeof node.items[number])`
+                        const queried = resolveTypeQuery(paramType, context);
+                        if (queried)
+                        {
+                            paramType = queried;
+                            (param as { declaredType?: Type<any> }).declaredType = queried;
                         }
                         // `(s: Color)` with `enum Color`: the enum itself (the scopes that resolve the name are gone when the backend lowers the parameter)
                         if (paramType?.kind === 'typeRef' && paramType.name && !paramType.base && !paramType.modulePath)
@@ -133,6 +149,9 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                         // `(seen: Set<string> = new Set())`
                         if (param.initializer && paramType)
                             contextualizeObjectLiteral(param.initializer as never, paramType, context as never);
+                        // plain JavaScript: a parameter nothing gives a type to holds any value
+                        if (!paramType && isJavaScriptModule(context))
+                            paramType = anyType;
                         if (typeof param.name !== 'string')
                             return context.reportUnrecoverableError('Destructured parameters are not yet supported')
                         context.registerVariable({

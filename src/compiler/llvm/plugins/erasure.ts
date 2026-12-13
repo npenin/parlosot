@@ -70,6 +70,14 @@ export function concreteForSlot(context: LLVMCodeGenContext, value: LLVMIRValue,
 /** a call returned a slot but the caller expects a concrete type */
 export function convertResult(context: LLVMCodeGenContext, value: LLVMIRValue, expected: LLVMIRType | undefined): LLVMIRValue
 {
+    // a boxed struct (`boxValue`): the copy on the heap, copied out
+    if (expected?.kind === 'struct' && (isValuePointer(value.type) || isSlotType(value.type)) && boxingEnabled(context))
+    {
+        const pointer = convertResult(context, value, { kind: 'ptr', to: expected });
+        const loaded = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'load', result: loaded, type: expected, ptr: pointer });
+        return { kind: 'ssa', name: loaded, type: expected };
+    }
     // a plain generic returns a tagged box (`Value*`): the caller sees the concrete type
     if (expected && isValuePointer(value.type) && !isValuePointer(expected) && !isSlotType(expected) && boxingEnabled(context))
         return coerceNumeric(value, expected, context) ?? value;

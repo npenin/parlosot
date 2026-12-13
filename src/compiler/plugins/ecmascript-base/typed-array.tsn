@@ -1,0 +1,295 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { calloc, free, printf, exit } from 'std:libc';
+
+// `ArrayBuffer`: a block of memory of a given number of bytes, zeroed. The only owner of memory a program has: typed arrays are views over
+// one (as in ECMAScript, and as WASM's linear memory). It holds bytes only, never references.
+export native class ArrayBuffer
+{
+    byteLength: u32;
+    private bytes: RawPointer<u8>;
+    // bytes that are somewhere else (a string's): this buffer only shows them, it does not own them
+    private borrowed: boolean;
+
+    constructor(byteLength: u32 = 0 as u32)
+    {
+        this.byteLength = byteLength;
+        this.bytes = calloc(byteLength, 1 as u32) as RawPointer<u8>;
+    }
+
+    /** a buffer over `byteLength` bytes that are somewhere else (a string's): they are shared, not copied */
+    static over(bytes: ptr, byteLength: u32): ArrayBuffer
+    {
+        const buffer = new ArrayBuffer(0 as u32);
+        free(buffer.bytes as ptr);
+        buffer.bytes = bytes as RawPointer<u8>;
+        buffer.byteLength = byteLength;
+        buffer.borrowed = true;
+        return buffer;
+    }
+
+    /** where the bytes are (for the views over this buffer, and to tell whether two buffers are over the same bytes) */
+    address(): ptr
+    {
+        return this.bytes as ptr;
+    }
+
+    /** a copy of the bytes from `start` up to `end` (excluded), bounds as a typed array's `slice` */
+    slice(start: number = 0, end?: number): ArrayBuffer
+    {
+        const from = TypedArrayRange.relative(start, this.byteLength);
+        const to = end === undefined ? this.byteLength : TypedArrayRange.relative(end, this.byteLength);
+        // (in numbers: this class is always compiled, with or without the operators of the native integers)
+        const first = from as number;
+        const count = (to as number) > first ? (to as number) - first : 0;
+        const result = new ArrayBuffer(count as u32);
+        for (let i = 0; i < count; i++)
+            result.bytes[i as u32] = this.bytes[(first + i) as u32];
+        return result;
+    }
+
+    /** frees the bytes (unless borrowed) and the buffer itself (for native code that manages its memory: nothing may use it afterwards) */
+    release(): void
+    {
+        if (!this.borrowed)
+            free(this.bytes as ptr);
+        free(this as ptr);
+    }
+}
+
+// `TypedArray<T>`: a view over an `ArrayBuffer`: `length` elements of a native type from `byteOffset` on, stored raw at their own width.
+// Element `i` is the `T` at byte `byteOffset + i * sizeof(T)` of `buffer`; the index is checked against `length`, and the view lies inside its
+// buffer. Not an `ECMAScriptArray`: it cannot grow (no `push`), is not `Array.isArray`, and holds no `JSValue`. A copy is made for each native `T`.
+export native class TypedArray<T>
+{
+    // what indexing gives: an element, read and written raw through `data`, the index checked against `length`
+    [index: number]: T;
+    length: u32;
+    // (where element 0 is: the buffer's bytes from `byteOffset` on, worked out once the view is known to fit)
+    private data: RawPointer<T>;
+    buffer: ArrayBuffer;
+    byteOffset: u32;
+    // a view over a buffer it did not make (`subarray`, `new TypedArray(buffer)`): the buffer is not its to release
+    private isView: boolean;
+
+    constructor(length?: u32);
+    constructor(buffer: ArrayBuffer, byteOffset?: u32, length?: u32);
+    constructor(first: u32 | ArrayBuffer = 0 as u32, byteOffset: u32 = 0 as u32, length?: u32)
+    {
+        // (the stride of a null pointer: its type says how wide an element is)
+        const stride = this.data.stride;
+        if (typeof first === 'number')
+        {
+            const count = first as u32;
+            this.buffer = new ArrayBuffer(count * stride);
+            this.byteOffset = 0 as u32;
+            this.length = count;
+        }
+        else
+        {
+            const buffer = first as ArrayBuffer;
+            if (byteOffset % stride !== (0 as u32))
+                TypedArrayRange.misaligned(byteOffset, stride);
+            if (byteOffset > buffer.byteLength)
+                TypedArrayRange.outsideBuffer(byteOffset, buffer.byteLength);
+            const available = buffer.byteLength - byteOffset;
+            if (length === undefined && available % stride !== (0 as u32))
+                TypedArrayRange.misaligned(buffer.byteLength, stride);
+            const count = length === undefined ? available / stride : length;
+            if (count > available / stride)
+                TypedArrayRange.outsideBuffer(byteOffset + count * stride, buffer.byteLength);
+            this.buffer = buffer;
+            this.byteOffset = byteOffset;
+            this.length = count;
+            this.isView = true;
+        }
+        this.data = ((this.buffer.address() as RawPointer<u8>) + this.byteOffset) as ptr as RawPointer<T>;
+    }
+
+    /** a new array of `length` zeroed elements, over a buffer of its own (what a literal `[1, 2]` stored as a `u32[]` is made with) */
+    static ofLength(length: u32): TypedArray<T>
+    {
+        return new TypedArray<T>(length);
+    }
+
+    /** a view of the `length` elements at `data`, an address C gave (`slice` of `std:unsafe`): the length is the caller's word */
+    static overPointer(data: ptr, length: u32): TypedArray<T>
+    {
+        return new TypedArray<T>(0 as u32).over(data, length);
+    }
+
+    /** how many bytes the view covers */
+    get byteLength(): u32
+    {
+        return this.length * this.data.stride;
+    }
+
+    /** frees the buffer (when this array made it) and the array itself (for native code that manages its memory: nothing may use the array afterwards) */
+    release(): void
+    {
+        if (!this.isView)
+            this.buffer.release();
+        free(this as ptr);
+    }
+
+    /** where the elements are (to tell whether two arrays are over the same elements) */
+    address(): ptr
+    {
+        return this.data as ptr;
+    }
+
+    /** this (empty) array made a view over `length` elements that are somewhere else (a string's bytes): they are shared, not copied */
+    over(data: ptr, length: u32): TypedArray<T>
+    {
+        if (!this.isView)
+            this.buffer.release();
+        this.buffer = ArrayBuffer.over(data, length * this.data.stride);
+        this.byteOffset = 0 as u32;
+        this.length = length;
+        this.data = data as RawPointer<T>;
+        this.isView = false;
+        return this;
+    }
+
+    /** a view over the first `length` elements of the buffer from this array's start (which may reach past its own length: a block filled up to `length` later) */
+    view(length: u32): TypedArray<T>
+    {
+        return new TypedArray<T>(this.buffer, this.byteOffset, length);
+    }
+
+    fill(value: T): TypedArray<T>
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            this.data[i] = value;
+        return this;
+    }
+
+    /** the element at `index`, or for a negative one at `length + index`; outside the array, the program ends (as an index does) */
+    at(index: number): T
+    {
+        const from = index < 0 ? (this.length as number) + index : index;
+        if (from < 0 || from >= (this.length as number))
+        {
+            TypedArrayRange.outOfRange(from as i64, this.length);
+            return this.data[0 as u32];
+        }
+        return this.data[from as u32];
+    }
+
+    /** a copy of the elements from `start` up to `end` (excluded); a negative bound counts from the end, a bound past the end stops at it */
+    slice(start: number = 0, end?: number): TypedArray<T>
+    {
+        const from = TypedArrayRange.relative(start, this.length);
+        const to = end === undefined ? this.length : TypedArrayRange.relative(end, this.length);
+        const count = to > from ? to - from : 0 as u32;
+        const result = new TypedArray<T>(count);
+        for (let i = 0 as u32; i < count; i++)
+            result.data[i] = this.data[from + i];
+        return result;
+    }
+
+    /** the elements from `start` up to `end` (excluded), bounds as `slice`, not copied: a view over the same buffer, whose indexes are checked against its own length */
+    subarray(start: number = 0, end?: number): TypedArray<T>
+    {
+        const from = TypedArrayRange.relative(start, this.length);
+        const to = end === undefined ? this.length : TypedArrayRange.relative(end, this.length);
+        const count = to > from ? to - from : 0 as u32;
+        return new TypedArray<T>(this.buffer, this.byteOffset + from * this.data.stride, count);
+    }
+
+    /** copies the elements of `source` into this array, from `offset` on; past the end, the program ends */
+    set(source: TypedArray<T>, offset: u32 = 0 as u32): void
+    {
+        if (offset > this.length || source.length > this.length - offset)
+            TypedArrayRange.outOfRange((offset + source.length - (1 as u32)) as i64, this.length);
+        for (let i = 0 as u32; i < source.length; i++)
+            this.data[offset + i] = source.data[i];
+    }
+
+    /** a new array of what `fn` makes of each element */
+    map(fn: (value: T, index: number) => T): TypedArray<T>
+    {
+        const result = new TypedArray<T>(this.length);
+        for (let i = 0 as u32; i < this.length; i++)
+            result.data[i] = fn(this.data[i], i as number);
+        return result;
+    }
+
+    forEach(fn: (value: T, index: number) => void): void
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            fn(this.data[i], i as number);
+    }
+
+    /** the position of the first element equal to `value`, or -1 */
+    indexOf(value: T): number
+    {
+        for (let i = 0 as u32; i < this.length; i++)
+            if (this.data[i] === value)
+                return i as number;
+        return -1;
+    }
+
+    includes(value: T): boolean
+    {
+        return this.indexOf(value) >= 0;
+    }
+
+    /** reverses the elements in place */
+    reverse(): TypedArray<T>
+    {
+        if (this.length < (2 as u32))
+            return this;
+        let low = 0 as u32;
+        let high = this.length - (1 as u32);
+        while (low < high)
+        {
+            const kept = this.data[low];
+            this.data[low] = this.data[high];
+            this.data[high] = kept;
+            low++;
+            high--;
+        }
+        return this;
+    }
+}
+
+// What an index outside `0 .. length - 1` does: it reads and writes nothing, says so and ends the program (as an uncaught
+// `IndexOutOfRangeException` would in C#). The emitter checks every indexed access of a `TypedArray` and calls this when it fails.
+export native class TypedArrayRange
+{
+    static outOfRange(index: i64, length: u32): void
+    {
+        printf("TypedArray: index %lld out of range (length %u)\n", index, length);
+        exit(1 as u32);
+    }
+
+    /** a bound of `slice`: a negative one counts from the end, and it stays within `0 .. length` (NaN is 0, a fraction is cut) */
+    static relative(bound: number, length: u32): u32
+    {
+        if (bound !== bound)
+            return 0 as u32;
+        if (bound < 0)
+        {
+            const fromEnd = (length as number) - (((0 - bound) as u32) as number);
+            return fromEnd <= 0 ? 0 as u32 : fromEnd as u32;
+        }
+        return bound >= (length as number) ? length : bound as u32;
+    }
+
+    /** a view whose start (or whose buffer's length) is not a multiple of its element size: ECMAScript's RangeError, which ends the program */
+    static misaligned(byteOffset: u32, elementSize: u32): void
+    {
+        printf("RangeError: start offset of TypedArray should be a multiple of %u (%u)\n", elementSize, byteOffset);
+        exit(1 as u32);
+    }
+
+    /** a view that does not fit in its buffer: ECMAScript's RangeError, which ends the program */
+    static outsideBuffer(byteEnd: u32, byteLength: u32): void
+    {
+        printf("RangeError: Invalid typed array length: the view ends at byte %u of a buffer of %u\n", byteEnd, byteLength);
+        exit(1 as u32);
+    }
+}

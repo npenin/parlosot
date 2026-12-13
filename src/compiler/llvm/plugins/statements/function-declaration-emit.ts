@@ -1,5 +1,7 @@
+import { inlineAttribute } from '../../inline-check.js';
 
 import { foreignFunctions } from '../../../../shared/foreign-functions.js';
+import { isBufferType } from '../c-buffers.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import { enterParameterDrops, leaveParameterDrops } from '../ownership/drops.js';
 import { declareValueTypeIfUsed } from '../value-emit.js';
@@ -96,7 +98,8 @@ export class FunctionDeclarationEmitPlugin
         if (statement.isExternalDeclaration)
         {
             foreignFunctions.add(statement.name);
-            const parameters = statement.parameters.map((param, index) => ({ name: param.name as string, type: parameterTypes[index]! }));
+            // (a parameter written as a typed array is C's buffer: a byte pointer)
+            const parameters = statement.parameters.map((param, index) => ({ name: param.name as string, type: isBufferType(parameterTypes[index]!) ? { kind: 'ptr' as const, to: { kind: 'i8' as const } } : parameterTypes[index]! }));
             const known = context.module.functions.findIndex(existing => existing.name === statement.name && existing.blocks.length === 0);
             if (known >= 0)
                 context.module.functions.splice(known, 1);
@@ -113,6 +116,8 @@ export class FunctionDeclarationEmitPlugin
             blocks: [],
             // a module-private function must not clash with the same name in another module at link time
             ...(statement.exported || statement.isNative || statement.name === 'main' ? {} : { linkage: 'internal' as const }),
+            // `inline function`: checked pure once the module is emitted, copied into the modules that call it (inline-check.ts)
+            ...(statement.isInline ? { attributes: [inlineAttribute], loc: statement.loc } : {}),
         };
         // a call emitted before this definition (function declared later in the module) left a `declare`: replace it
         const stale = context.module.functions.findIndex(existing => existing.name === statement.name && existing.blocks.length === 0);

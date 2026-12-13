@@ -1,5 +1,5 @@
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
-import { StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
+import { memberNamesWithVisibility, StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
 import { baseClassName, lookupRegisteredClass, registerClassModule, registerClassType, registerTypeAliasType, registerTypeAliasParams, markBoxedGenerics } from './_inheritance.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
@@ -248,16 +248,19 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
         kind: 'class',
         name: declaration.name,
         native: !!declaration.modifiers?.isNative,
+        valueType: !!(declaration.modifiers as { isValue?: boolean } | undefined)?.isValue,
         typeParams: (declaration.types ?? []) as never,
         superClass: undefined,
         interfaces: [],
         constructors: [],
-        instanceType: { kind: 'object', properties, callSignatures: [], indexSignature: undefined },
+        instanceType: { kind: 'object', properties, callSignatures: [], indexSignature: declaration.indexSignature ? { keyType: declaration.indexSignature.keyType, valueType: declaration.indexSignature.valueType } : undefined },
         staticType: { kind: 'object', properties: staticProperties, callSignatures: [], indexSignature: undefined },
         // (the methods accessors become are named too: a module of an import cycle calls them before the class is inferred)
         ownMethods: new Set<string>([...declaration.methods.filter(method => !method.static).map(method => method.name),
             ...(declaration.accessors ?? []).filter(accessor => !accessor.static).map(accessor => `__${accessor.kind}_${accessor.name}`)]),
         staticFields: new Set(declaration.properties.filter(property => property.static).map(property => property.name)),
+        privateMembers: memberNamesWithVisibility('private', [declaration.properties, declaration.methods, declaration.accessors ?? []] as never, declaration.constructor?.parameters as never),
+        protectedMembers: memberNamesWithVisibility('protected', [declaration.properties, declaration.methods, declaration.accessors ?? []] as never, declaration.constructor?.parameters as never),
     };
     let programShells = shells.get(program);
     if (!programShells)

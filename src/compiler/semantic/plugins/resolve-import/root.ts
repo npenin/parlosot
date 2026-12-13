@@ -1,3 +1,5 @@
+import { isRuntimeSource } from '../../../../shared/source-root.js';
+import { opaqueHandle } from '../type-inference/_types.js';
 import { declareExport, declareExportWithImports, importedDeclarationResolver, setImportedDeclarationLoader } from '../type-inference/_declare.js';
 /**
  * Import Resolver - Semantic analyzer for multi-file compilation
@@ -14,6 +16,7 @@ import fs from 'node:fs';
 import type { ClassDeclaration, FunctionDeclaration, Program } from '../../../../parser/statements/index.js';
 import type { ImportDeclaration, ImportSpecifier } from '../../../plugins/statements/import-declaration.js';
 import { ModuleScheduler } from '../../../module-scheduler.js';
+import { isExternalModule } from '../../../external-modules.js';
 import { parseLibrarySpecifier } from '../../../../shared/library-specifier.js';
 import { injectHostGlobalImports } from './global-imports.js';
 import { isStandardLibrary, StandardLibraries } from '../../../llvm/plugins/stdlib-handler.js';
@@ -94,7 +97,7 @@ function getImportReferences(node: Record<string, any>): ImportReference[]
 
 function recordImport(context: ImportResolverContext<any>, importPath: string, imports: ImportSpecifier[], position?: SourcePosition): void
 {
-    const resolvedPath = isExternalNodeModule(importPath, context.options)
+    const resolvedPath = isExternalModule(importPath, context.options)
         ? importPath
         : resolveImportPath(importPath, context.baseDir ?? process.cwd());
     const importInfo: ImportInfo = {
@@ -106,15 +109,6 @@ function recordImport(context: ImportResolverContext<any>, importPath: string, i
     context.discoveredImports ??= [];
     context.discoveredImports.push(importInfo);
     context.options.compiledModules!.get(context.options.source!)!.output!.imports[importPath] = importInfo;
-}
-
-function isExternalNodeModule(importPath: string, options: unknown): boolean
-{
-    return importPath.startsWith('node:')
-        && !!options
-        && typeof options === 'object'
-        && 'target' in options
-        && options.target === CompilationTarget.JavaScript;
 }
 
 function mergeReExports(currentExports: Record<PropertyKey, Type<any>>, importedExports: Record<PropertyKey, Type<any>> | undefined, imports: ImportSpecifier[]): void
@@ -152,6 +146,11 @@ export class ImportResolverWalkPlugin implements PhaseSupport<'resolveImport', I
     resolveImport(node: LocatedASTNode, context: ImportResolverContext<any>, composer: any): PipelineRunResult<LocatedASTNode>
     {
         const candidate = node as Record<string, any>;
+        // memory comes from `new ArrayBuffer(n)`: the C functions that allocate, copy or write through raw addresses are the runtime's alone
+        if (candidate.statementKind === 'import-declaration' && candidate.from === 'std:libc' && !isRuntimeSource(context.options.source ?? ''))
+            for (const specifier of (candidate.imports ?? []) as ImportSpecifier[])
+                if (rawMemoryFunctions.includes(specifier.name))
+                    context.reportRecoverableError(`'${specifier.name}' reaches raw memory: use new ArrayBuffer(n) and typed arrays`, candidate.loc?.start);
         for (const reference of getImportReferences(candidate))
             recordImport(context, reference.importPath, reference.imports, candidate.loc?.start);
 
@@ -198,9 +197,11 @@ const shimModules: Record<string, string> = {
     'node:path': 'node-path.tsn',
     'node:fs': 'node-fs.tsn',
     'node:process': 'node-process.tsn',
+    'node:os': 'node-os.tsn',
     'node:console': 'node-console.tsn',
     'node:crypto': 'node-crypto.tsn',
     'fs': 'node-fs.tsn',
+    'os': 'node-os.tsn',
 };
 
 /** where a relative import ended up (probing the extensions opens up to four files): a source file does not move during a compilation */
@@ -213,7 +214,7 @@ export function resolveImportPath(importPath: string, baseDir: string): string
         return runtimeFile(shim);
 
     // `lib:name`: a module made from a C header, not a file (ffi/library-modules.ts)
-    if (isStandardLibrary(importPath) || importPath.startsWith('lib:'))
+    if (isStandardLibrary(importPath) || importPath.startsWith('lib:') || importPath === 'std:unsafe')
     {
         return importPath;
     }
@@ -355,7 +356,7 @@ export class ImportResolverAnalyzer
                             {
                                 const importedFrom = (declaration as ImportDeclaration).from;
                                 const currentModule = context.options.compiledModules!.get(context.options.source!)!;
-                                if (!isExternalNodeModule(importedFrom, context.options))
+                                if (!isExternalModule(importedFrom, context.options))
                                 {
                                     const importedModule = ModuleScheduler.of(context.options).advance(resolveImportPath(importedFrom, context.baseDir ?? path.dirname(context.options.source ?? process.cwd())), context.currentPhase, context.options);
                                     if (importedModule.success)
@@ -459,7 +460,7 @@ export class ImportResolverAnalyzer
         const scheduler = ModuleScheduler.of(context.options);
         for (const discovered of context.discoveredImports)
         {
-            if (isExternalNodeModule(discovered.importPath, context.options))
+            if (isExternalModule(discovered.importPath, context.options))
                 continue;
             const mdule = scheduler.advance(discovered.resolvedPath, context.currentPhase, context.options);
             if (!mdule.success && mdule.diagnostics.length === 1 && mdule.diagnostics[0]!.code === discovered.resolvedPath)
@@ -467,7 +468,14 @@ export class ImportResolverAnalyzer
             augmentResults(context, mdule);
         }
         // (the modules are parsed now, and each named its own classes then: what this module imports is named the same way)
-        qualifyImportedClasses(node, from => isExternalNodeModule(from, context.options) ? undefined : context.options.compiledModules?.get(resolveImportPath(from, context.baseDir ?? process.cwd()))?.output?.program);
+        qualifyImportedClasses(node, context.baseDir ?? process.cwd(), (from, baseDir) =>
+        {
+            if (isExternalModule(from, context.options))
+                return undefined;
+            const resolved = resolveImportPath(from, baseDir);
+            const program = context.options.compiledModules?.get(resolved)?.output?.program;
+            return program ? { program, dir: path.dirname(resolved) } : undefined;
+        });
 
         if (!context.success)
             return context;
@@ -493,7 +501,7 @@ export class ImportResolverAnalyzer
 // been resolved (a module reached only through type-only imports is parsed, not resolved)
 setImportedDeclarationLoader((options, importerSource, from, exportedName) =>
 {
-    if (isExternalNodeModule(from, options))
+    if (isExternalModule(from, options))
         return undefined;
     const target = resolveImportPath(from, path.dirname(importerSource));
     // a declaration needs the module parsed, never run: advancing its pipeline here would compile it in the middle of another module's inference
@@ -503,6 +511,33 @@ setImportedDeclarationLoader((options, importerSource, from, exportedName) =>
 
 // a class has a name of its own in the whole compilation (two modules may declare `Node`): the module is renamed right after it is parsed
 ModuleScheduler.registerParsedHook((modulePath, program, modules) => qualifyOwnClasses(program, modulePath, modules));
+
+/**
+ * `std:unsafe` (as Go's `unsafe` package): the `Pointer` C hands to a callback, and `slice(View, pointer, length)`, a typed array view of the
+ * `length` elements the pointer points at, which the code vouches for. (`slice` is rewritten into `View.overPointer(pointer, length)`
+ * before inference: `_monomorphize.ts`.)
+ */
+ModuleScheduler.registerVirtualModules({
+    handles: modulePath => modulePath === 'std:unsafe',
+    create(_modulePath, options)
+    {
+        return {
+            success: true,
+            canContinue: true,
+            diagnostics: [],
+            executedPhases: {},
+            output: {
+                imports: {},
+                lastPhase: options.phases[options.phases.length - 1]!,
+                program: { statementKind: 'program', statements: [] },
+                exports: { Pointer: opaqueHandle('Pointer'), slice: { kind: 'primitive', name: 'any' } },
+            }
+        } as never;
+    }
+});
+
+/** the `std:libc` functions only the runtime's own modules may import */
+const rawMemoryFunctions = ['malloc', 'calloc', 'realloc', 'free', 'memcpy', 'strcpy', 'strcat', 'gets'];
 
 /** `std:libc` and the other standard libraries are not files: their module is built from their declarations */
 ModuleScheduler.registerVirtualModules({
@@ -541,6 +576,8 @@ ModuleScheduler.registerVirtualModules({
                 parameters.push({ ...entry.parameters[parameterIndex], type: { kind: 'native', native: entry.parameters[parameterIndex].type } });
             libraryExports[libcName] = { kind: 'function', parameters, returnType: { kind: 'native', native: entry.returnType } } as FunctionType<any>;
         }
+        // (the handle `fopen` gives, `FILE*`)
+        libraryExports['FILE'] = opaqueHandle('FILE');
         return {
             success: true,
             canContinue: true,

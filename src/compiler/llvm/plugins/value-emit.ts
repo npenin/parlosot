@@ -1,3 +1,4 @@
+import { boxStruct } from './value-types.js';
 import { f64Type, i1Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { coercePlain } from '../numeric-convert.js';
@@ -114,6 +115,9 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
         return { kind: 'const-null', type: valuePointer };
     if (value.type.kind === 'opaque')
         return undefined;
+    // a struct held by value: a copy of it on the heap, boxed like a native object (C#'s boxing)
+    if (value.type.kind === 'struct')
+        return boxValue(context, cast(context, 'bitcast', boxStruct(context, value), { kind: 'ptr', to: value.type }));
     if (value.type.kind === 'i1')
         return callValue(context, 'fromBoolean', [value], valuePointer);
     // a slot (`T`, a property) holds a value already: a number or boolean boxed, an object as its bare pointer
@@ -133,6 +137,18 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
     return number ? callValue(context, 'fromNumber', [number], valuePointer) : undefined;
 }
 
+const isStructNamed = (type: LLVMIRType, name: RegExp): boolean => type.kind === 'ptr' && type.to.kind === 'struct' && name.test(type.to.name);
+
+/** a value of a plain object type read as the `Map` or `Set` it was cast or narrowed to: what holds it may be its wrapper
+ * (`Value.toPlainObject`), taken off here (`Value.collectionOf`); undefined for any other pair of types */
+export function unwrapCollection(context: LLVMCodeGenContext, held: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
+{
+    if (!boxingEnabled(context) || !isStructNamed(held.type, /^class\.JSObject$/) || !isStructNamed(target, /^class\.(Map|Set)(\$|$)/))
+        return undefined;
+    const bare: LLVMIRType = { kind: 'ptr', to: { kind: 'i8' } };
+    return cast(context, 'bitcast', callBoxRuntime(context, 'Value.collectionOf', [cast(context, 'bitcast', held, bare)], bare), target);
+}
+
 /** a `Value*` as the typed LLVM value `target` (the static type was narrowed or cast; the tag is trusted) */
 export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
 {
@@ -148,7 +164,8 @@ export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, targ
         // (an object type other than `string`: a string found there keeps its tag, see `fromSlot`)
         const asObject = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name !== 'class.ECMAScriptString';
         const asText = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.ECMAScriptString';
-        const raw = callValue(context, asObject ? 'toObject' : asText ? 'toText' : 'toPointer', [value], slotType);
+        const plain = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.JSObject';
+        const raw = callValue(context, plain ? 'toPlainObject' : asObject ? 'toObject' : asText ? 'toText' : 'toPointer', [value], slotType);
         return isBytePointer(target) ? raw : cast(context, 'bitcast', raw, target);
     }
     const number = callValue(context, target.kind === 'double' || target.kind === 'float' ? 'toDouble' : 'toNumber', [value], f64Type);

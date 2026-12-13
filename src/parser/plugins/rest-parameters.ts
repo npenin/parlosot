@@ -46,6 +46,7 @@ export function hasDelimitedEndAhead(
     partCount: number,
     restParameters: readonly boolean[] = [],
     parser: Parser<any>,
+    after?: RegExp,
 ): boolean
 {
     const delimiters = delimitedOperatorDelimiters(operator, partCount);
@@ -62,6 +63,9 @@ export function hasDelimitedEndAhead(
             return false;
         canReadDelimitedToken(view, end.value);
     }
+    // (what follows the last delimiter, when the operator says what it must be)
+    if (after && !(view as StringCursor).exec(after))
+        return false;
     return true;
 }
 

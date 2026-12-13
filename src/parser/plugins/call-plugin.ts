@@ -162,6 +162,44 @@ export const genericCallOperator: Operator<any> = {
     }
 }
 
+/**
+ * An instantiation expression, `TypedArray<u8>`: a generic class (or function) applied to type arguments, without a call. It applies only when
+ * nothing that could continue an expression follows the `>` (as in TypeScript), so `a < b && c > d` stays two comparisons.
+ * The node is the name itself, carrying its `typeArgs`.
+ */
+export const instantiationOperator: Operator<any> = {
+    operator: '<,>',
+    tokenType: ['operator', 'operator'],
+    associativity: 'left',
+    follow: /(?![<=])/,
+    after: /[ \t]*(?:[;,)\]}\r\n]|$)/,
+    type: 'delimited',
+    kind: 'function',
+    precedence: 100,
+    parsingModes: ['expressions'],
+    returnType: unknownType,
+    parameters: [{
+        name: 'source',
+        type: anyType,
+        optional: false,
+    }, {
+        name: 'types',
+        parsingMode: 'type',
+        type: anyType,
+        optional: false,
+        rest: true
+    }],
+    appliesTo(previous: ExpressionLite)
+    {
+        return previous.type === 'param';
+    },
+    parse(context, source, types)
+    {
+        const typeArgs = Array.isArray(types) ? types : types === undefined ? [] : [types];
+        return Object.assign(source as object, { typeArgs }) as any;
+    }
+} as Operator<any>;
+
 // export class CallPlugin<TType> implements PostfixPlugin<CallExpression<any, any>, TType>
 // {
 //     readonly precedence = 100;

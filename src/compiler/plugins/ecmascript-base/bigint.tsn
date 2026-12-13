@@ -1,0 +1,421 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { RuntimeFailure } from './failure.js';
+import { ECMAScriptString } from './string.js';
+
+// ECMAScript `BigInt` (boxed with tag 14): an integer of any size, as a sign and a magnitude in base 2^24 limbs, least
+// significant first, with no leading zero limb (zero has no limb and sign 0). The base keeps every intermediate product
+// of two limbs exact in a double, and each limb within the 32 bits the bitwise operators work on.
+// A literal `12n` is `BigInt.literal("12")`; the operators on two BigInts are calls of the static methods below.
+
+export class BigInt
+{
+    sign: number;
+    limbs: number[];
+
+    constructor(sign: number, limbs: number[])
+    {
+        let length = limbs.length;
+        while (length > 0 && limbs[length - 1] === 0)
+            length = length - 1;
+        if (length !== limbs.length)
+            limbs = limbs.slice(0, length);
+        this.sign = length === 0 ? 0 : sign;
+        this.limbs = limbs;
+    }
+
+    /** the BigInt a literal writes, its `n` removed: decimal, `0x`, `0o` or `0b`, `_` separators allowed */
+    static literal(text: string): BigInt
+    {
+        const parsed = BigInt.parse(text);
+        if (parsed === undefined)
+            RuntimeFailure.typeError("Invalid BigInt literal");
+        return parsed!;
+    }
+
+    /** `StringToBigInt`: the integer a text writes (blank is 0), `undefined` when it does not write one */
+    static parse(text: string): BigInt | undefined
+    {
+        let start = 0;
+        let end = text.length;
+        while (start < end && BigInt.isSpace(text.charCodeAt(start)))
+            start = start + 1;
+        while (end > start && BigInt.isSpace(text.charCodeAt(end - 1)))
+            end = end - 1;
+        let sign = 1;
+        let radix = 10;
+        if (end - start > 1 && text.charCodeAt(start) === 48)
+        {
+            const letter = text.charCodeAt(start + 1);
+            if (letter === 120 || letter === 88)
+                radix = 16;
+            else if (letter === 111 || letter === 79)
+                radix = 8;
+            else if (letter === 98 || letter === 66)
+                radix = 2;
+            if (radix !== 10)
+                start = start + 2;
+            if (radix !== 10 && start === end)
+                return undefined;
+        }
+        else if (start < end && (text.charCodeAt(start) === 45 || text.charCodeAt(start) === 43))
+        {
+            sign = text.charCodeAt(start) === 45 ? -1 : 1;
+            start = start + 1;
+            if (start === end)
+                return undefined;
+        }
+        const limbs: number[] = [];
+        for (let i = start; i < end; i++)
+        {
+            const code = text.charCodeAt(i);
+            if (code === 95)
+                continue;
+            const digit = BigInt.digitOf(code);
+            if (digit >= radix)
+                return undefined;
+            BigInt.multiplyAdd(limbs, radix, digit);
+        }
+        return new BigInt(sign, limbs);
+    }
+
+    static isSpace(code: number): boolean
+    {
+        return code === 32 || code >= 9 && code <= 13;
+    }
+
+    static digitOf(code: number): number
+    {
+        if (code >= 48 && code <= 57)
+            return code - 48;
+        if (code >= 97 && code <= 122)
+            return code - 87;
+        if (code >= 65 && code <= 90)
+            return code - 55;
+        return 99;
+    }
+
+    /** `limbs = limbs * factor + carry`, in place (`factor` and `carry` below 2^24) */
+    static multiplyAdd(limbs: number[], factor: number, carry: number): void
+    {
+        for (let i = 0; i < limbs.length; i++)
+        {
+            const value = limbs[i]! * factor + carry;
+            const low = value % 16777216;
+            limbs[i] = low;
+            carry = (value - low) / 16777216;
+        }
+        if (carry > 0)
+            limbs.push(carry);
+    }
+
+    /** the BigInt of an integral number (`BigInt(x)` on a number) */
+    static fromNumber(value: number): BigInt
+    {
+        const infinite = value !== value || value - value !== 0;
+        if (infinite || value % 1 !== 0)
+            RuntimeFailure.typeError("The number cannot be converted to a BigInt because it is not an integer");
+        const sign = value < 0 ? -1 : 1;
+        let magnitude = value < 0 ? -value : value;
+        const limbs: number[] = [];
+        while (magnitude > 0)
+        {
+            const low = magnitude % 16777216;
+            limbs.push(low);
+            magnitude = (magnitude - low) / 16777216;
+        }
+        return new BigInt(sign, limbs);
+    }
+
+    /** the nearest double (`Number(x)`); beyond 2^53 the low limbs are rounded as they are added */
+    static toNumber(value: BigInt): number
+    {
+        let result = 0;
+        for (let i = value.limbs.length - 1; i >= 0; i--)
+            result = result * 16777216 + value.limbs[i]!;
+        return value.sign < 0 ? -result : result;
+    }
+
+    static isZero(value: BigInt): boolean
+    {
+        return value.sign === 0;
+    }
+
+    static compareMagnitude(left: number[], right: number[]): number
+    {
+        if (left.length !== right.length)
+            return left.length < right.length ? -1 : 1;
+        for (let i = left.length - 1; i >= 0; i--)
+            if (left[i] !== right[i])
+                return left[i]! < right[i]! ? -1 : 1;
+        return 0;
+    }
+
+    static compare(left: BigInt, right: BigInt): number
+    {
+        if (left.sign !== right.sign)
+            return left.sign < right.sign ? -1 : 1;
+        const magnitude = BigInt.compareMagnitude(left.limbs, right.limbs);
+        return left.sign < 0 ? -magnitude : magnitude;
+    }
+
+    static equals(left: BigInt, right: BigInt): boolean
+    {
+        return BigInt.compare(left, right) === 0;
+    }
+
+    static addMagnitude(left: number[], right: number[]): number[]
+    {
+        const result: number[] = [];
+        let carry = 0;
+        const length = left.length > right.length ? left.length : right.length;
+        for (let i = 0; i < length; i++)
+        {
+            let value = carry;
+            if (i < left.length)
+                value = value + left[i]!;
+            if (i < right.length)
+                value = value + right[i]!;
+            carry = value >= 16777216 ? 1 : 0;
+            result.push(carry === 1 ? value - 16777216 : value);
+        }
+        if (carry === 1)
+            result.push(1);
+        return result;
+    }
+
+    /** `left - right` of magnitudes, `left` the larger */
+    static subtractMagnitude(left: number[], right: number[]): number[]
+    {
+        const result: number[] = [];
+        let borrow = 0;
+        for (let i = 0; i < left.length; i++)
+        {
+            let value = left[i]! - borrow;
+            if (i < right.length)
+                value = value - right[i]!;
+            borrow = value < 0 ? 1 : 0;
+            result.push(borrow === 1 ? value + 16777216 : value);
+        }
+        return result;
+    }
+
+    static add(left: BigInt, right: BigInt): BigInt
+    {
+        if (left.sign === 0)
+            return right;
+        if (right.sign === 0)
+            return left;
+        if (left.sign === right.sign)
+            return new BigInt(left.sign, BigInt.addMagnitude(left.limbs, right.limbs));
+        if (BigInt.compareMagnitude(left.limbs, right.limbs) >= 0)
+            return new BigInt(left.sign, BigInt.subtractMagnitude(left.limbs, right.limbs));
+        return new BigInt(right.sign, BigInt.subtractMagnitude(right.limbs, left.limbs));
+    }
+
+    static negate(value: BigInt): BigInt
+    {
+        return new BigInt(-value.sign, value.limbs);
+    }
+
+    static subtract(left: BigInt, right: BigInt): BigInt
+    {
+        return BigInt.add(left, BigInt.negate(right));
+    }
+
+    static multiply(left: BigInt, right: BigInt): BigInt
+    {
+        const result: number[] = [];
+        for (let i = 0; i < left.limbs.length + right.limbs.length; i++)
+            result.push(0);
+        for (let i = 0; i < left.limbs.length; i++)
+        {
+            let carry = 0;
+            for (let j = 0; j < right.limbs.length; j++)
+            {
+                const value = result[i + j]! + left.limbs[i]! * right.limbs[j]! + carry;
+                const low = value % 16777216;
+                result[i + j] = low;
+                carry = (value - low) / 16777216;
+            }
+            let at = i + right.limbs.length;
+            while (carry > 0)
+            {
+                const value = result[at]! + carry;
+                const low = value % 16777216;
+                result[at] = low;
+                carry = (value - low) / 16777216;
+                at = at + 1;
+            }
+        }
+        return new BigInt(left.sign * right.sign, result);
+    }
+
+    /** long division of magnitudes, one bit at a time: the quotient is returned, the remainder left in `remainder` */
+    static divideMagnitude(left: number[], right: number[], remainder: number[]): number[]
+    {
+        const quotient: number[] = [];
+        for (let i = 0; i < left.length; i++)
+            quotient.push(0);
+        let rest: number[] = [];
+        for (let i = left.length * 24 - 1; i >= 0; i--)
+        {
+            const limb = (i - i % 24) / 24;
+            const bit = (left[limb]! >> (i % 24)) & 1;
+            BigInt.multiplyAdd(rest, 2, bit);
+            if (BigInt.compareMagnitude(rest, right) >= 0)
+            {
+                rest = BigInt.subtractMagnitude(rest, right);
+                while (rest.length > 0 && rest[rest.length - 1] === 0)
+                    rest.pop();
+                quotient[limb] = quotient[limb]! | (1 << (i % 24));
+            }
+        }
+        for (let i = 0; i < rest.length; i++)
+            remainder.push(rest[i]!);
+        return quotient;
+    }
+
+    /** `left / right`, rounded toward zero */
+    static divide(left: BigInt, right: BigInt): BigInt
+    {
+        if (right.sign === 0)
+            RuntimeFailure.typeError("Division by zero");
+        const remainder: number[] = [];
+        return new BigInt(left.sign * right.sign, BigInt.divideMagnitude(left.limbs, right.limbs, remainder));
+    }
+
+    /** `left % right`: the sign of `left` */
+    static remainder(left: BigInt, right: BigInt): BigInt
+    {
+        if (right.sign === 0)
+            RuntimeFailure.typeError("Division by zero");
+        const remainder: number[] = [];
+        BigInt.divideMagnitude(left.limbs, right.limbs, remainder);
+        return new BigInt(left.sign, remainder);
+    }
+
+    static power(base: BigInt, exponent: BigInt): BigInt
+    {
+        if (exponent.sign < 0)
+            RuntimeFailure.typeError("Exponent must be non-negative");
+        let count = BigInt.toNumber(exponent);
+        let result = BigInt.fromNumber(1);
+        let square = base;
+        while (count > 0)
+        {
+            if (count % 2 === 1)
+                result = BigInt.multiply(result, square);
+            count = (count - count % 2) / 2;
+            if (count > 0)
+                square = BigInt.multiply(square, square);
+        }
+        return result;
+    }
+
+    static shiftLeft(value: BigInt, by: BigInt): BigInt
+    {
+        const count = BigInt.toNumber(by);
+        if (count < 0)
+            return BigInt.shiftRight(value, BigInt.negate(by));
+        return BigInt.multiply(value, BigInt.power(BigInt.fromNumber(2), BigInt.fromNumber(count)));
+    }
+
+    /** `value >> by`: rounded toward minus infinity, as on the two's complement the language describes */
+    static shiftRight(value: BigInt, by: BigInt): BigInt
+    {
+        const count = BigInt.toNumber(by);
+        if (count < 0)
+            return BigInt.shiftLeft(value, BigInt.negate(by));
+        const divisor = BigInt.power(BigInt.fromNumber(2), BigInt.fromNumber(count));
+        const quotient = BigInt.divide(value, divisor);
+        if (value.sign < 0 && !BigInt.isZero(BigInt.remainder(value, divisor)))
+            return BigInt.subtract(quotient, BigInt.fromNumber(1));
+        return quotient;
+    }
+
+    /** the low `length` limbs of the infinite two's complement of `value` */
+    static complementLimbs(value: BigInt, length: number): number[]
+    {
+        const result: number[] = [];
+        let carry = 1;
+        for (let i = 0; i < length; i++)
+        {
+            let limb = i < value.limbs.length ? value.limbs[i]! : 0;
+            if (value.sign < 0)
+            {
+                limb = 16777215 - limb + carry;
+                carry = limb > 16777215 ? 1 : 0;
+                limb = limb % 16777216;
+            }
+            result.push(limb);
+        }
+        return result;
+    }
+
+    static fromComplement(limbs: number[]): BigInt
+    {
+        if (limbs[limbs.length - 1]! < 8388608)
+            return new BigInt(1, limbs);
+        const magnitude: number[] = [];
+        let carry = 1;
+        for (let i = 0; i < limbs.length; i++)
+        {
+            let limb = 16777215 - limbs[i]! + carry;
+            carry = limb > 16777215 ? 1 : 0;
+            limb = limb % 16777216;
+            magnitude.push(limb);
+        }
+        return new BigInt(-1, magnitude);
+    }
+
+    /** `operation`: 0 `&`, 1 `|`, 2 `^` */
+    static bitwise(left: BigInt, right: BigInt, operation: number): BigInt
+    {
+        const length = (left.limbs.length > right.limbs.length ? left.limbs.length : right.limbs.length) + 1;
+        const first = BigInt.complementLimbs(left, length);
+        const second = BigInt.complementLimbs(right, length);
+        for (let i = 0; i < length; i++)
+            first[i] = operation === 0 ? first[i]! & second[i]! : operation === 1 ? first[i]! | second[i]! : first[i]! ^ second[i]!;
+        return BigInt.fromComplement(first);
+    }
+
+    static and(left: BigInt, right: BigInt): BigInt { return BigInt.bitwise(left, right, 0); }
+
+    static or(left: BigInt, right: BigInt): BigInt { return BigInt.bitwise(left, right, 1); }
+
+    static xor(left: BigInt, right: BigInt): BigInt { return BigInt.bitwise(left, right, 2); }
+
+    static not(value: BigInt): BigInt
+    {
+        return BigInt.subtract(BigInt.fromNumber(-1), value);
+    }
+
+    toString(): string
+    {
+        if (this.sign === 0)
+            return "0";
+        // six decimal digits at a time, from the low end
+        const groups: number[] = [];
+        let magnitude = this.limbs;
+        const million: number[] = [1000000];
+        while (magnitude.length > 0)
+        {
+            const remainder: number[] = [];
+            magnitude = BigInt.divideMagnitude(magnitude, million, remainder);
+            while (magnitude.length > 0 && magnitude[magnitude.length - 1] === 0)
+                magnitude.pop();
+            groups.push(remainder.length === 0 ? 0 : remainder[0]!);
+        }
+        let text = this.sign < 0 ? "-" : "";
+        text = text + String(groups[groups.length - 1]!);
+        for (let i = groups.length - 2; i >= 0; i--)
+        {
+            const group = String(groups[i]!);
+            text = text + "000000".slice(group.length) + group;
+        }
+        return text;
+    }
+}

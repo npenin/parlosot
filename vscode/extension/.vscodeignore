@@ -1,0 +1,7 @@
+**
+!out/extension.cjs
+!out/server.cjs
+!language-configuration.json
+!package.json
+!LICENSE*
+!README.md

@@ -24,7 +24,10 @@ import { ArrayClassType, stringType, type GenericDeclarationType, type ObjectTyp
 import { narrowKeyOf } from '../../compiler/plugins/serialize/index.js';
 import type { TypeExpression } from '../types.js';
 import { SpreadExpression } from '../expressions/index.js';
-import { ReadonlyToken } from '../../compiler/plugins/statements/class-member-utils.js';
+import { ReadonlyToken, constantKeyOf, readLiteralMemberName } from '../../compiler/plugins/statements/class-member-utils.js';
+
+/** what starts a generator method (`*g`, `async *g`) or an accessor (`get x`, `set [k]`) in an object literal */
+const objectMethodPrefix = /^(?:(?:async(?![\w$])\s*)?\*|(?:get|set)(?![\w$])\s*(?=[\p{ID_Start}$_\\'"\[\d.#]))/u;
 
 export { newArrayStartToken, newArrayEndToken, newObjectStartToken, newObjectEndToken, colonToken, commaToken, desctructuringToken, functionArgStartToken, functionArgEndToken, optionalToken, semiColonToken } from '../helpers/punctuation.js';
 import { newArrayStartToken, newArrayEndToken, newObjectStartToken, newObjectEndToken, colonToken, commaToken, desctructuringToken, functionArgStartToken, functionArgEndToken, optionalToken, semiColonToken } from '../helpers/punctuation.js';
@@ -161,6 +164,9 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                 return true;
             if (newArrayStartToken.can_parse(view))
                 return true;
+            // `{ *g() {} }`, `{ get x() {} }`: a generator method or an accessor
+            if (context.currentMode === 'expressions' && objectMethodPrefix.test(view.string.slice(view.offset, view.offset + 200)))
+                return true;
             context = context.clone();
 
             const identifier = parser.readIdentifier(view);
@@ -228,6 +234,47 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     return context.reportUnrecoverableError(`Expected expression`, source.getPosition());
 
                 objectMembers.push(new MemberExpression(new SpreadExpression(member.output) as any, new ConstantExpression('...'), false));
+            }
+            else if (readMode === 'expressions' && objectMethodPrefix.test(source.string.slice(source.offset, source.offset + 200)))
+            {
+                // `*g() {}`, `async *g() {}`, `get x() {}`, `set [k](v) {}`
+                const prefixStart = source.offset;
+                const prefix = source.exec(/(get|set)|(async)?\s*\*/)!;
+                context.tokens.push({ start: prefixStart, end: source.offset, type: 'keyword' });
+                source.skipWhitespaceAndComments(context.tokens);
+                const keyStart = source.getPosition();
+                let key: string | undefined = parser.readIdentifier(source) ?? readLiteralMemberName(source);
+                let computedKey: ExpressionLite | undefined;
+                if (key === undefined && newArrayStartToken.parse(source))
+                {
+                    const keyResult = parser.parseWithPostfix<ExpressionLite>(source, context, 0);
+                    if (!keyResult.success || !keyResult.output)
+                        return asFailure(keyResult);
+                    source.skipWhitespaceAndComments(context.tokens);
+                    if (!newArrayEndToken.parse(source))
+                        return context.reportUnrecoverableError(`Expected ']' after computed method name`, source.getPosition());
+                    key = constantKeyOf(keyResult.output);
+                    if (key === undefined)
+                        computedKey = keyResult.output;
+                }
+                if (key === undefined && !computedKey)
+                    return context.reportUnrecoverableError(`Expected a method name`, source.getPosition());
+                const keyEnd = source.getPosition();
+                const accessor = prefix[1] as 'get' | 'set' | undefined;
+                const method = this.parseObjectMethod(source, context, parser, start, !!prefix[2], !accessor);
+                if (!method.success || !method.output)
+                    return asFailure(method);
+                // an accessor takes the object read or written as its first parameter, `this` (object-runtime.tsn calls it so)
+                if (accessor)
+                {
+                    const any = { kind: 'primitive', name: 'any' } as unknown as Type<TNative>;
+                    const declared = method.output.parameters as unknown as { name: unknown; declaredType?: unknown }[];
+                    for (const parameter of declared)
+                        parameter.declaredType ??= any;
+                    declared.unshift({ name: 'this', declaredType: any });
+                }
+                const memberKey = computedKey ?? { name: key!, type: ExpressionType.ParameterExpression, loc: { start: keyStart, end: keyEnd } } satisfies ParameterExpression<any>;
+                objectMembers.push(Object.assign(new MemberExpression(method.output as any, memberKey as any, false), computedKey ? { computed: true } : {}, accessor ? { accessor } : {}));
             }
             else if (readMode === 'type' && /^\[\s*[A-Za-z_$][\w$]*\s+in\s/.test(source.string.slice(source.offset)))
             {
@@ -298,6 +345,23 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     return context.reportUnrecoverableError(`Expected ']' after complex object key`, source.getPosition());
 
                 source.skipWhitespaceAndComments(context.tokens);
+                // `[key]() {}`: a method with a computed name (named as written when the name is a constant)
+                if (readMode === 'expressions' && (source.char === '(' || source.char === '<'))
+                {
+                    const method = this.parseObjectMethod(source, context, parser, start, false, false);
+                    if (!method.success || !method.output)
+                        return asFailure(method);
+                    const key = constantKeyOf(identifier.output);
+                    objectMembers.push(key === undefined
+                        ? new MemberExpression(method.output as any, identifier.output as any, false)
+                        : new MemberExpression(method.output as any, { name: key, type: ExpressionType.ParameterExpression, loc: identifier.output.loc } as any, false));
+                    // `[k]` is the value of `k`, not the name `k`
+                    if (key === undefined)
+                        Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
+                    if (commaToken.parse(source))
+                        source.skipWhitespaceAndComments(context.tokens);
+                    continue;
+                }
                 let optional = false;
                 if (optionalToken.parse(source))
                 {
@@ -312,7 +376,11 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                 source.skipWhitespaceAndComments(context.tokens);
 
                 const memberResult = parser.parseWithPostfix(source, context, 1);
-                objectMembers.push(new MemberExpression(memberResult.output as any, identifier.output as any, optional));
+                // `[1 + 1]: v`: a constant key is the property it names (`"2"`), like a written one
+                const constantKey = readMode === 'expressions' ? constantKeyOf(identifier.output) : undefined;
+                objectMembers.push(new MemberExpression(memberResult.output as any, (constantKey === undefined ? identifier.output : { name: constantKey, type: ExpressionType.ParameterExpression, loc: identifier.output.loc }) as any, optional));
+                if (readMode === 'expressions' && constantKey === undefined)
+                    Object.assign(objectMembers[objectMembers.length - 1]!, { computed: true });
 
             }
             else
@@ -326,9 +394,14 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                         return asFailure(result);
                     if (result.output?.type !== ExpressionType.ConstantExpression)
                         return context.reportUnrecoverableError(`Expected identifier or string literal as object key`, source.getPosition());
-                    if (typeof (result.output as ConstantExpression<any>).value !== 'string')
-                        return context.reportUnrecoverableError(`Expected identifier or string literal as object key`, source.getPosition());
-                    identifier = (result.output as ConstantExpression<string>).value;
+                    const keyValue: unknown = (result.output as ConstantExpression<unknown>).value;
+                    // `{ 0: a, 1.5: b, 0x10: c }`: a number key is the text of the number (`"0"`, `"1.5"`, `"16"`)
+                    if (typeof keyValue === 'number')
+                        identifier = String(keyValue);
+                    else if (typeof keyValue !== 'string')
+                        return context.reportUnrecoverableError(`Expected identifier, string or number literal as object key`, source.getPosition());
+                    else
+                        identifier = keyValue;
                 }
                 let keyEnd = source.getPosition();
 
@@ -453,6 +526,30 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
         const object = new NewExpression(...objectMembers);
         object.newType = '{';
         return context.pass(Object.assign(object, { loc: { start, end: source.getPosition() } }));
+    }
+
+    /** the signature and body of a method shorthand (`(x) { .. }`): a function value, like `(x) => ..` */
+    private parseObjectMethod(source: StringCursor, context: ParseContext, parser: Parser<TNative>, start: ReturnType<StringCursor['getPosition']>, isAsync: boolean, isGenerator: boolean): PipelineRunResult<Located & FunctionDeclaration<TNative>>
+    {
+        source.skipWhitespaceAndComments(context.tokens);
+        const signature = FunctionDeclarationPlugin.parseFunctionSignature(source, context, parser, { name: undefined, parseReturnType: true });
+        if (!signature.success || !signature.output)
+            return asFailure(augmentResults(context, signature));
+        const bodyResult = asStatement(parser.parseStatement(source, context, 1), context);
+        if (!bodyResult.success || !bodyResult.output)
+            return asFailure(bodyResult);
+        return context.pass({
+            type: 'function-declaration',
+            name: 'anonymous<' + crypto.randomUUID() + '>',
+            isAsync,
+            ...(isGenerator ? { isGenerator: true } : {}),
+            generic: signature.output.typeParams,
+            parameters: signature.output.parameters,
+            returnType: signature.output.returnType,
+            body: bodyResult.output as Located & BlockStatement,
+            exported: false,
+            loc: { start, end: source.getPosition() }
+        } satisfies (Located & FunctionDeclaration<TNative>) as Located & FunctionDeclaration<TNative>);
     }
 }
 

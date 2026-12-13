@@ -57,22 +57,22 @@ describe('regular expressions on multibyte strings, bytes and conversions to tex
 `), ['255 255']);
     });
 
-    it('a raw pointer reads unsigned bytes, at constant indexes too', () =>
+    it('a byte array reads unsigned bytes, at constant indexes too', () =>
     {
         assert.deepStrictEqual(runProgram(`'use native';
-import { puts, calloc } from 'std:libc';
-function check(p: ptr, i: u32): void
+import { puts } from 'std:libc';
+function check(p: Uint8Array, i: u32): void
 {
     p[i] = 200 as u8;
     p[1] = 255 as u8;
     const wide = p[i] as u32;
     const plain = p[i] as number;
-    const last = p[1] ?? (7 as u8);
+    const last = p[1];
     puts("" + (wide as number) + " " + plain + " " + (p[0] as number) + " " + (last as number) + " " + (p[i] > (127 as u8)));
 }
 export function main(): i32
 {
-    check(calloc(4 as u32, 1 as u32), 0 as u32);
+    check(new Uint8Array(4), 0 as u32);
     return 0 as i32;
 }
 `).trimEnd().split('\n'), ['200 200 200 255 true']);

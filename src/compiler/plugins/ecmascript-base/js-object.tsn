@@ -2,7 +2,9 @@
 
 'use native';
 
-import { strcmp, free, calloc } from 'std:libc';
+import { strcmp, free, calloc, printf, exit } from 'std:libc';
+import { TypedArray } from './typed-array.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
@@ -10,7 +12,7 @@ import { strcmp, free, calloc } from 'std:libc';
 // hit the pointer-equality fast path and the rest fall back to `strcmp`.
 //
 // An object has a `PropertyShape` (the property names in insertion order, shared by every object built the same way: see `PropertyShape`), the values
-// of its properties in `slots` (same order), and a `proto` link. Reads walk the prototype chain, writes always go to the object itself.
+// of its properties (same order: the first four in the object itself, the others in `slots`), and a `proto` link. Reads walk the prototype chain, writes always go to the object itself.
 // Values are stored as pointer-sized slots; the compiler converts to and from the static type at each
 // access (the same slot representation the collections and generics use).
 //
@@ -49,7 +51,7 @@ class PropertyIndex
 
     constructor()
     {
-        this.buckets = [];
+        this.buckets = new TypedArray<u32>(0 as u32);
         this.capacity = 0 as u32;
         this.stale = true;
         this.waited = 0 as u32;
@@ -74,12 +76,10 @@ class PropertyIndex
 
     private static freeBuckets(buckets: u32[]): void
     {
-        const table = buckets as ptr as SlotTable;
-        free(table.data);
-        free(table as ptr);
+        buckets.release();
     }
 
-    private fill(keys: ptr[], count: u32): void
+    private fill(keys: ECMAScriptArray<ptr>, count: u32): void
     {
         // odd, so that every byte of the hash takes part in `%`; at most a quarter full after growing
         let capacity = 31 as u32;
@@ -94,10 +94,8 @@ class PropertyIndex
         {
             this.capacity = capacity;
             // allocated at once: `push` would allocate for every bucket. A zeroed slot is a free bucket.
-            const table = this.buckets as ptr as SlotTable;
-            free(table.data);
-            table.data = calloc(capacity, 8 as u32);
-            table.length = capacity;
+            this.buckets.release();
+            this.buckets = new TypedArray<u32>(capacity);
         }
         for (let i = 0 as u32; i < count; i++)
             this.place(keys[i], i);
@@ -105,7 +103,7 @@ class PropertyIndex
     }
 
     /** whether `find` may be used now; refills a stale index once enough lookups asked for it */
-    ready(keys: ptr[], count: u32): boolean
+    ready(keys: ECMAScriptArray<ptr>, count: u32): boolean
     {
         if (!this.stale)
             return true;
@@ -116,7 +114,7 @@ class PropertyIndex
         return true;
     }
 
-    find(keys: ptr[], name: ptr): number
+    find(keys: ECMAScriptArray<ptr>, name: ptr): number
     {
         let bucket = PropertyIndex.hash(name) % this.capacity;
         while (this.buckets[bucket] !== (0 as u32))
@@ -181,17 +179,13 @@ function addressOf(pointer: ptr): u32
 /** an array of `count` zeroed numbers, ready to be indexed */
 function zeroedNumbers(count: u32): u32[]
 {
-    const array: u32[] = [];
-    const table = array as ptr as SlotTable;
-    table.data = calloc(count, 8 as u32);
-    table.length = count;
-    return array;
+    return new TypedArray<u32>(count);
 }
 
 /** an array of `count` zeroed slots, ready to be indexed (the slots of an array are 8 bytes whatever they hold) */
-function zeroedSlots(count: u32): ptr[]
+function zeroedSlots(count: u32): ECMAScriptArray<ptr>
 {
-    const array: ptr[] = [];
+    const array: ECMAScriptArray<ptr> = [];
     const table = array as ptr as SlotTable;
     table.data = calloc(count, 8 as u32);
     table.length = count;
@@ -202,12 +196,12 @@ const lookupCacheSize = 32768;
 
 // What `PropertyShape.slotOf` and `PropertyShape.next` answered lately, by (shape, name) pair: a shape never changes (a new name makes another shape), and a
 // name read at one place of the program comes back as the same pointer, so that most reads cost a hash of two addresses and two compares.
-let cachedShapes: ptr[];
-let cachedNames: ptr[];
+let cachedShapes: ECMAScriptArray<ptr>;
+let cachedNames: ECMAScriptArray<ptr>;
 let cachedAnswers: u32[];
-let cachedNextShapes: ptr[];
-let cachedNextNames: ptr[];
-let cachedNextAnswers: ptr[];
+let cachedNextShapes: ECMAScriptArray<ptr>;
+let cachedNextNames: ECMAScriptArray<ptr>;
+let cachedNextAnswers: ECMAScriptArray<ptr>;
 
 function startCaches(): void
 {
@@ -225,31 +219,63 @@ function cacheEntry(shape: ptr, name: ptr): u32
     return ((addressOf(shape) / (16 as u32)) * (40503 as u32) + (addressOf(name) / (8 as u32)) * (2654435761 as u32)) % (lookupCacheSize as u32);
 }
 
+// What a property is besides its value, one byte per property in its shape (the attributes of ECMAScript property descriptors).
+// `attrAccessor`: the slot holds a `PropertyAccessor` (a getter and a setter) instead of a value; `writable` means nothing then.
+const attrEnumerable = 1;
+const attrWritable = 2;
+const attrConfigurable = 4;
+const attrAccessor = 8;
+// what an assignment or an object literal creates: enumerable, writable and configurable
+const attrDefault = 7;
+const allButConfigurable = 11;
+const allButWritable = 13;
+
+/** `bytes` with room for at least `needed` of them, the first `count` kept */
+function roomFor(bytes: u8[], count: u32, needed: u32): u8[]
+{
+    if (needed <= bytes.length)
+        return bytes;
+    let capacity = bytes.length * (2 as u32);
+    if (capacity < needed)
+        capacity = needed;
+    const grown = new TypedArray<u8>(capacity);
+    for (let i = 0 as u32; i < count; i++)
+        grown[i] = bytes[i];
+    bytes.release();
+    return grown;
+}
+
 /**
- * The property names of an object, in insertion order, and the slot each one has. Objects that got the same names in the same order share one
- * shape (a tree of transitions: `next(shape, name)` is the shape of an object that gets `name` after the ones of `shape`), so the names exist
- * once and an object is only its values. A shape that is shared is never changed. An object that deletes a property, or has many, gets a
- * shape of its own (`shared` false), which is changed in place and is not remembered by the caches.
+ * The property names of an object, in insertion order, the attributes of each and the slot each one has. Objects that got the same names with
+ * the same attributes in the same order share one shape (a tree of transitions: `next(shape, name, attributes)` is the shape of an object that
+ * gets `name` after the ones of `shape`), so the names exist once and an object is only its values. A shape that is shared is never changed. An
+ * object that deletes a property, changes the attributes of one, stops being extensible, or has many properties, gets a shape of its own
+ * (`shared` false), which is changed in place and is not remembered by the caches.
  */
 class PropertyShape
 {
-    keys: ptr[];
+    keys: ECMAScriptArray<ptr>;
+    // the attributes of each name (`attrDefault` ...), same order; room for more than `count`
+    attributes: u8[];
     count: u32;
     shared: boolean;
     // only once there are more than a few names
     index: PropertyIndex;
-    // the shapes reached from this one: the name added, the shape it leads to (a `PropertyShape` seen as a pointer)
-    nextKeys: ptr[];
-    nextShapes: ptr[];
+    // the shapes reached from this one: the name added, its attributes, the shape it leads to (a `PropertyShape` seen as a pointer)
+    nextKeys: ECMAScriptArray<ptr>;
+    nextAttributes: u8[];
+    nextShapes: ECMAScriptArray<ptr>;
     nextIndex: PropertyIndex;
 
     constructor()
     {
         this.keys = [];
+        this.attributes = new TypedArray<u8>(4 as u32);
         this.count = 0 as u32;
         this.shared = true;
         this.index = undefined as PropertyIndex;
         this.nextKeys = [];
+        this.nextAttributes = new TypedArray<u8>(0 as u32);
         this.nextShapes = [];
         this.nextIndex = undefined as PropertyIndex;
     }
@@ -260,6 +286,12 @@ class PropertyShape
         if (!rootPropertyShape)
             rootPropertyShape = new PropertyShape();
         return rootPropertyShape;
+    }
+
+    /** the attributes of the name at `position` */
+    attributesAt(position: u32): u32
+    {
+        return this.attributes[position] as u32;
     }
 
     /** the position of `key` among the names, or -1 */
@@ -301,27 +333,30 @@ class PropertyShape
         return found;
     }
 
-    /** `shape` with `key` added at the end */
-    static next(shape: PropertyShape, key: ptr): PropertyShape
+    /** `shape` with `key` added at the end, with `attributes` */
+    static next(shape: PropertyShape, key: ptr, attributes: u32): PropertyShape
     {
         if (!shape.shared)
         {
-            shape.append(key);
+            shape.append(key, attributes);
             return shape;
         }
+        // (the cache only knows the transitions of assignments, by far the most common)
+        if (attributes !== (attrDefault as u32))
+            return shape.transition(key, attributes);
         if (!cachedNextShapes)
             startCaches();
         const entry = cacheEntry(shape as ptr, key);
         if (cachedNextShapes[entry] === (shape as ptr) && cachedNextNames[entry] === key)
             return cachedNextAnswers[entry] as PropertyShape;
-        const reached = shape.transition(key);
+        const reached = shape.transition(key, attributes);
         cachedNextShapes[entry] = shape as ptr;
         cachedNextNames[entry] = key;
         cachedNextAnswers[entry] = reached as ptr;
         return reached;
     }
 
-    private transition(key: ptr): PropertyShape
+    private transition(key: ptr, attributes: u32): PropertyShape
     {
         const known = this.nextKeys.length as number;
         let found = 0 - 1;
@@ -331,18 +366,21 @@ class PropertyShape
                 this.nextIndex = new PropertyIndex();
             if (this.nextIndex.ready(this.nextKeys, known as u32))
                 found = this.nextIndex.find(this.nextKeys, key);
-            else
-                found = this.scanNext(key);
+            // (the index finds one transition of that name: another one may have the attributes asked for)
+            if (found < 0 || (this.nextAttributes[found as u32] as u32) !== attributes)
+                found = this.scanNext(key, attributes);
         }
         else
-            found = this.scanNext(key);
+            found = this.scanNext(key, attributes);
         if (found >= 0)
             return this.nextShapes[found] as PropertyShape;
         // many names: one shape of its own instead of a long chain of shapes shared by nobody
         const reached = this.copy(this.count < (32 as u32));
-        reached.append(key);
+        reached.append(key, attributes);
         if (reached.shared)
         {
+            this.nextAttributes = roomFor(this.nextAttributes, known as u32, (known + 1) as u32);
+            this.nextAttributes[known as u32] = attributes as u8;
             this.nextKeys.push(key);
             this.nextShapes.push(reached as ptr);
             if (this.nextIndex)
@@ -351,10 +389,12 @@ class PropertyShape
         return reached;
     }
 
-    private scanNext(key: ptr): number
+    private scanNext(key: ptr, attributes: u32): number
     {
         for (let i = 0; i < this.nextKeys.length; i++)
         {
+            if ((this.nextAttributes[i as u32] as u32) !== attributes)
+                continue;
             const candidate = this.nextKeys[i];
             if (candidate === key)
                 return i;
@@ -368,17 +408,23 @@ class PropertyShape
     copy(shared: boolean): PropertyShape
     {
         const result = new PropertyShape();
+        result.attributes = roomFor(result.attributes, 0 as u32, this.count + (1 as u32));
         for (let i = 0 as u32; i < this.count; i++)
+        {
             result.keys.push(this.keys[i]);
+            result.attributes[i] = this.attributes[i];
+        }
         result.count = this.count;
         result.shared = shared;
         return result;
     }
 
     /** adds a name in place (only for a shape of its own, or one just made) */
-    append(key: ptr): void
+    append(key: ptr, attributes: u32): void
     {
         this.keys.push(key);
+        this.attributes = roomFor(this.attributes, this.count, this.count + (1 as u32));
+        this.attributes[this.count] = attributes as u8;
         if (this.index)
             this.index.add(key, this.count);
         this.count = this.count + (1 as u32);
@@ -391,20 +437,32 @@ class PropertyShape
         result.shared = false;
         for (let i = 0 as u32; i < shape.count; i++)
             if ((i as number) !== position)
-                result.append(shape.keys[i]);
+                result.append(shape.keys[i], shape.attributesAt(i));
         return result;
+    }
+
+    /** `shape` if it is the object's own already, else a copy of it that is */
+    static ownedBy(shape: PropertyShape): PropertyShape
+    {
+        return shape.shared ? shape.copy(false) : shape;
     }
 }
 
 let rootPropertyShape: PropertyShape;
 
-// Bumped when an object that is somebody's prototype gets or loses a name: a cached read that went through a chain is good only for the epoch it saw.
-let prototypeEpoch: u32 = 0 as u32;
+// how many property values an object holds in itself (`JSObject.slot0` .. `slot3`)
+const inlineSlots = 4;
+
+// Bumped when an object that is somebody's prototype gets or loses a name, or changes what one of its names is: a cached read that went
+// through a chain is good only for the epoch it saw. Exported: the compiler reads it where it checks a cache inline (plain-class.ts).
+export let jsObjectPrototypeEpoch: u32 = 0 as u32;
 
 /**
- * What a place of the program that reads or writes a property by a fixed name remembers (a zeroed block of 32 bytes the compiler gives each place):
- * the shape it saw, and what it found. `kind`: 1 an own property of that shape (`index` is its slot), 2 inherited from `holder` (slot `index`,
- * good while the epoch is the same), 3 not there at all (same), 4 a write that adds the name (`holder` is the shape reached).
+ * What a place of the program that reads or writes a property by a fixed name remembers (a zeroed block of 32 bytes the compiler gives each place;
+ * it also checks kinds 1 and 2 there itself, reading these fields by name: plain-class.ts, `emitCachedRead`):
+ * the shape it saw, and what it found. `kind`: 1 a data property of that shape (`index` is its slot; for a write, a writable one), 2 a data
+ * property inherited from `holder` (slot `index`, good while the epoch is the same), 3 not there at all (same), 4 a write that adds the name
+ * (`holder` is the shape reached; same), 5 an accessor of that shape (slot `index`), 6 an accessor inherited from `holder` (slot `index`; same).
  */
 class PropertyCache
 {
@@ -415,17 +473,43 @@ class PropertyCache
     epoch: u32;
 }
 
+/** What the slot of an accessor property holds: the two halves, each called with the object read or written (either may be missing) */
+export class PropertyAccessor
+{
+    getter: (self: JSValue) => JSValue;
+    setter: (self: JSValue, value: JSValue) => void;
+}
+
+// Why a write, a definition or a deletion was refused: what `JSObject.refuse` reports.
+const refusedReadOnly = 1;
+const refusedGetterOnly = 2;
+const refusedNotExtensible = 3;
+const refusedDelete = 4;
+
+// Throws the `TypeError` of a refusal, once a module that can build one registered (error.tsn, linked by any program that uses
+// `try` / `throw` / `Error`: what it cannot catch stops the program anyway).
+// (the key is handed over as a slot: a closure takes slots)
+let refusal: (key: JSValue, reason: u32) => void;
+
 export class JSObject
 {
     // what the object is (llvm/object-header.ts)
     header: u32;
     proto: JSObject;
     shape: PropertyShape;
+    // the values of the first `inlineSlots` properties, in the object itself: a small object is read with no load of `slots`
+    slot0: JSValue;
+    slot1: JSValue;
+    slot2: JSValue;
+    slot3: JSValue;
+    // the values of the properties past the inline ones, created with the first of them
     slots: JSValue[];
     // the shape of the objects whose prototype this is, once there is one
     childShape: PropertyShape;
     // some object has this one as its prototype (a change of its names must invalidate the caches of inherited reads)
     isPrototype: boolean;
+    // new properties may be added (`Object.preventExtensions` clears it; such an object has a shape of its own)
+    extensible: boolean;
     count: number;
     // exotic objects (`Proxy`): when set, reads / writes / `in` / `delete` of ordinary names go to these closures instead of the property table.
     // Keys are C strings, values are tagged `Value` boxes (what an `unknown` property holds). Names starting with `__` are internal and never trapped.
@@ -433,7 +517,7 @@ export class JSObject
     onSet: (key: ptr, value: JSValue) => boolean;
     onHas: (key: ptr) => boolean;
     onDelete: (key: ptr) => boolean;
-    /** the own enumerable names, as an array of C strings (`ptr[]` seen as one pointer) */
+    /** the own enumerable names, as an array of C strings (`ECMAScriptArray<ptr>` seen as one pointer) */
     onKeys: () => ptr;
     /** the name (a C string) of the class whose prototype this is, for `console.log` */
     className: ptr;
@@ -443,9 +527,14 @@ export class JSObject
         this.header = 4 as u32;
         this.proto = proto;
         this.shape = proto ? proto.rootOfChildren() : PropertyShape.plainRoot();
-        this.slots = [];
+        this.slot0 = undefined;
+        this.slot1 = undefined;
+        this.slot2 = undefined;
+        this.slot3 = undefined;
+        this.slots = undefined as JSValue[];
         this.childShape = undefined as PropertyShape;
         this.isPrototype = false;
+        this.extensible = true;
         this.count = 0;
         this.className = undefined as ptr;
     }
@@ -492,9 +581,35 @@ export class JSObject
         target.onSet = onSet;
         target.onHas = onHas;
         target.onDelete = onDelete;
+        // (a shape nobody else has: the caches, the ones checked inline by the compiled code too, never send a read past the hooks)
+        target.shape = PropertyShape.ownedBy(target.shape);
     }
 
-    /** a name starting with `__` belongs to the runtime (hooks, internal fields): exotic objects never trap it */
+    /** what throws the `TypeError` of a refused write (error.tsn); it returns when there is no `catch` for it */
+    static onRefusal(hook: (key: JSValue, reason: u32) => void): void
+    {
+        refusal = hook;
+    }
+
+    /** a write, definition or deletion of `key` was refused: a `TypeError`, as in strict code */
+    static refuse(key: ptr, reason: u32): void
+    {
+        const hook = refusal;
+        // (the hook throws, unless nothing would catch it)
+        if (hook)
+            hook(key as JSValue, reason);
+        if (reason === (refusedReadOnly as u32))
+            printf("Uncaught TypeError: Cannot assign to read only property '%s' of object\n", key);
+        else if (reason === (refusedGetterOnly as u32))
+            printf("Uncaught TypeError: Cannot set property %s of #<Object> which has only a getter\n", key);
+        else if (reason === (refusedNotExtensible as u32))
+            printf("Uncaught TypeError: Cannot add property %s, object is not extensible\n", key);
+        else
+            printf("Uncaught TypeError: Cannot delete property '%s' of #<Object>\n", key);
+        exit(1 as u32);
+    }
+
+    /** a name starting with `__` belongs to the runtime (hooks, internal fields): exotic objects never trap it, and it is never listed */
     private static isInternal(key: ptr): boolean
     {
         const first = 0 as u32;
@@ -505,9 +620,12 @@ export class JSObject
     /** frees an instance `owned` code is done with: its property tables and itself, never its prototype nor what the slots point to */
     static release(target: JSObject): void
     {
-        const slots = target.slots as ptr as SlotTable;
-        free(slots.data);
-        free(slots as ptr);
+        if (target.slots)
+        {
+            const slots = target.slots as ptr as SlotTable;
+            free(slots.data);
+            free(slots as ptr);
+        }
         free(target as ptr);
     }
 
@@ -533,24 +651,38 @@ export class JSObject
         return fn.props as JSObject;
     }
 
-    /** the own property names as C strings: the table of an ordinary object, the `ownKeys` result of an exotic one */
-    ownKeyList(): ptr[]
+    /** the own property names as C strings: the enumerable ones of an ordinary object (`all`: every one), the `ownKeys` result of an exotic one */
+    private keyList(all: boolean): ECMAScriptArray<ptr>
     {
         if (!this.isPlain())
         {
-            const none: ptr[] = [];
+            const none: ECMAScriptArray<ptr> = [];
             return none;
         }
         const hook = this.onKeys;
         if (hook)
-            return hook() as ptr[];
-        const names: ptr[] = [];
-        for (let i = 0; i < this.count; i++)
-            names.push(this.shape.keys[i]);
+            return hook() as ECMAScriptArray<ptr>;
+        const names: ECMAScriptArray<ptr> = [];
+        const shape = this.shape;
+        for (let i = 0 as u32; i < shape.count; i++)
+            if ((all || (shape.attributesAt(i) & (attrEnumerable as u32)) !== (0 as u32)) && !JSObject.isInternal(shape.keys[i]))
+                names.push(shape.keys[i]);
         return names;
     }
 
-    /** `{ ...source }`: copies the own properties of `source` onto `target` */
+    /** the own enumerable names (`Object.keys`) */
+    ownKeyList(): ECMAScriptArray<ptr>
+    {
+        return this.keyList(false);
+    }
+
+    /** every own name (`Object.getOwnPropertyNames`), for other runtime modules */
+    static ownNames(target: JSObject): ECMAScriptArray<ptr>
+    {
+        return target.keyList(true);
+    }
+
+    /** `{ ...source }`, `Object.assign`: copies the own enumerable properties of `source` onto `target` (getters are called) */
     static assign(target: JSObject, source: JSObject): void
     {
         if (!source || !source.isPlain())
@@ -562,8 +694,15 @@ export class JSObject
                 target.set(names[i], source.get(names[i]));
             return;
         }
-        for (let i = 0; i < source.count; i++)
-            target.set(source.shape.keys[i], source.slots[i]);
+        const shape = source.shape;
+        for (let i = 0 as u32; i < shape.count; i++)
+        {
+            const attributes = shape.attributesAt(i);
+            if ((attributes & (attrEnumerable as u32)) === (0 as u32) || JSObject.isInternal(shape.keys[i]))
+                continue;
+            const value = (attributes & (attrAccessor as u32)) !== (0 as u32) ? JSObject.callGetter(source.slotAt(i), source) : source.slotAt(i);
+            target.set(shape.keys[i], value);
+        }
     }
 
     private findOwn(key: ptr): number
@@ -593,47 +732,6 @@ export class JSObject
             return hook(key);
         if (this.owner(key))
             return true;
-        // `in` also sees an accessor, kept as `__get_name` / `__set_name`
-        let current = this;
-        while (current)
-        {
-            for (let i = 0; i < current.count; i++)
-                if (JSObject.isAccessorOf(current.shape.keys[i], key))
-                    return true;
-            current = current.proto;
-        }
-        return false;
-    }
-
-    /** is `candidate` `__get_<key>` or `__set_<key>`? (each byte is read only after the ones before it matched) */
-    private static isAccessorOf(candidate: ptr, key: ptr): boolean
-    {
-        const underscore = 95 as u8;
-        if (candidate[0 as u32] !== underscore || candidate[1 as u32] !== underscore)
-            return false;
-        // `g` or `s`, then `et_`
-        const kind = candidate[2 as u32];
-        if (kind !== (103 as u8) && kind !== (115 as u8))
-            return false;
-        if (candidate[3 as u32] !== (101 as u8) || candidate[4 as u32] !== (116 as u8) || candidate[5 as u32] !== underscore)
-            return false;
-        let at = 0 as u32;
-        while (key[at] !== (0 as u8) && candidate[at + (6 as u32)] === key[at])
-            at++;
-        return key[at] === (0 as u8) && candidate[at + (6 as u32)] === (0 as u8);
-    }
-
-    /** does this object or a prototype define `get key()` / `set key()`? (names only, nothing allocated) */
-    hasAccessor(key: ptr): boolean
-    {
-        let current = this;
-        while (current)
-        {
-            for (let i = 0; i < current.count; i++)
-                if (JSObject.isAccessorOf(current.shape.keys[i], key))
-                    return true;
-            current = current.proto;
-        }
         return false;
     }
 
@@ -642,6 +740,25 @@ export class JSObject
         if (!this.isPlain())
             return false;
         return this.findOwn(key) >= 0;
+    }
+
+    /** what the getter of the accessor in `slot` gives for `receiver` (undefined when it has none) */
+    private static callGetter(slot: JSValue, receiver: JSObject): JSValue
+    {
+        const getter = (slot as ptr as PropertyAccessor).getter;
+        if (!getter)
+            return undefined;
+        return getter(receiver as ptr as JSValue);
+    }
+
+    /** gives `value` to the setter of the accessor in `slot`, for `receiver`; false when it has none */
+    private static callSetter(slot: JSValue, receiver: JSObject, value: JSValue): boolean
+    {
+        const setter = (slot as ptr as PropertyAccessor).setter;
+        if (!setter)
+            return false;
+        setter(receiver as ptr as JSValue, value);
+        return true;
     }
 
     /** `get` for a place of the program that reads one fixed name: `cache` is that place's `PropertyCache` */
@@ -656,14 +773,19 @@ export class JSObject
         const shape = this.shape;
         if (remembered.shape === (shape as ptr))
         {
-            if (remembered.kind === (1 as u32))
-                return this.slots[remembered.index];
-            if (remembered.epoch === prototypeEpoch)
+            const kind = remembered.kind;
+            if (kind === (1 as u32))
+                return this.slotAt(remembered.index);
+            if (kind === (5 as u32))
+                return JSObject.callGetter(this.slotAt(remembered.index), this);
+            if (remembered.epoch === jsObjectPrototypeEpoch)
             {
-                if (remembered.kind === (2 as u32))
-                    return (remembered.holder as JSObject).slots[remembered.index];
-                if (remembered.kind === (3 as u32))
+                if (kind === (2 as u32))
+                    return (remembered.holder as JSObject).slotAt(remembered.index);
+                if (kind === (3 as u32))
                     return undefined;
+                if (kind === (6 as u32))
+                    return JSObject.callGetter((remembered.holder as JSObject).slotAt(remembered.index), this);
             }
         }
         return this.getAndRemember(key, remembered);
@@ -677,13 +799,14 @@ export class JSObject
         const own = this.findOwn(key);
         if (own >= 0)
         {
+            const accessor = (shape.attributesAt(own as u32) & (attrAccessor as u32)) !== (0 as u32);
             if (cacheable)
             {
                 remembered.shape = shape as ptr;
-                remembered.kind = 1 as u32;
+                remembered.kind = accessor ? (5 as u32) : (1 as u32);
                 remembered.index = own as u32;
             }
-            return this.slots[own];
+            return accessor ? JSObject.callGetter(this.slotAt(own as u32), this) : this.slotAt(own as u32);
         }
         let current = this.proto;
         while (current)
@@ -691,15 +814,16 @@ export class JSObject
             const index = current.findOwn(key);
             if (index >= 0)
             {
+                const accessor = (current.shape.attributesAt(index as u32) & (attrAccessor as u32)) !== (0 as u32);
                 if (cacheable)
                 {
                     remembered.shape = shape as ptr;
                     remembered.holder = current as ptr;
-                    remembered.kind = 2 as u32;
+                    remembered.kind = accessor ? (6 as u32) : (2 as u32);
                     remembered.index = index as u32;
-                    remembered.epoch = prototypeEpoch;
+                    remembered.epoch = jsObjectPrototypeEpoch;
                 }
-                return current.slots[index];
+                return accessor ? JSObject.callGetter(current.slotAt(index as u32), this) : current.slotAt(index as u32);
             }
             current = current.proto;
         }
@@ -707,7 +831,7 @@ export class JSObject
         {
             remembered.shape = shape as ptr;
             remembered.kind = 3 as u32;
-            remembered.epoch = prototypeEpoch;
+            remembered.epoch = jsObjectPrototypeEpoch;
         }
         return undefined;
     }
@@ -725,41 +849,88 @@ export class JSObject
         const shape = this.shape;
         if (remembered.shape === (shape as ptr))
         {
-            if (remembered.kind === (1 as u32))
+            const kind = remembered.kind;
+            if (kind === (1 as u32))
             {
-                this.slots[remembered.index] = value;
+                this.setSlotAt(remembered.index, value);
                 return;
             }
-            if (remembered.kind === (4 as u32))
+            if (kind === (5 as u32))
             {
-                this.shape = remembered.holder as PropertyShape;
-                this.slots.push(value);
-                this.count = this.count + 1;
-                if (this.isPrototype)
-                    prototypeEpoch = prototypeEpoch + (1 as u32);
+                if (!JSObject.callSetter(this.slotAt(remembered.index), this, value))
+                    JSObject.refuse(key, refusedGetterOnly as u32);
                 return;
+            }
+            if (remembered.epoch === jsObjectPrototypeEpoch)
+            {
+                if (kind === (4 as u32))
+                {
+                    this.shape = remembered.holder as PropertyShape;
+                    this.appendSlot(value);
+                    this.changed();
+                    return;
+                }
+                if (kind === (6 as u32))
+                {
+                    if (!JSObject.callSetter((remembered.holder as JSObject).slotAt(remembered.index), this, value))
+                        JSObject.refuse(key, refusedGetterOnly as u32);
+                    return;
+                }
             }
         }
         if (shape.shared)
-        {
-            const own = this.findOwn(key);
-            remembered.shape = shape as ptr;
-            if (own >= 0)
-            {
-                remembered.kind = 1 as u32;
-                remembered.index = own as u32;
-            }
-            else
-            {
-                const reached = PropertyShape.next(shape, key);
-                remembered.kind = reached.shared ? (4 as u32) : (0 as u32);
-                remembered.holder = reached as ptr;
-            }
-        }
+            this.rememberWrite(key, remembered);
         this.set(key, value);
     }
 
-    /** reads through the prototype chain; a missing property reads as the null slot */
+    /** what a write of `key` to an object of this (shared) shape does, for `setCached` (kind 0: nothing worth remembering) */
+    private rememberWrite(key: ptr, remembered: PropertyCache): void
+    {
+        const shape = this.shape;
+        remembered.shape = shape as ptr;
+        remembered.kind = 0 as u32;
+        remembered.epoch = jsObjectPrototypeEpoch;
+        const own = this.findOwn(key);
+        if (own >= 0)
+        {
+            const attributes = shape.attributesAt(own as u32);
+            remembered.index = own as u32;
+            if ((attributes & (attrAccessor as u32)) !== (0 as u32))
+                remembered.kind = 5 as u32;
+            else if ((attributes & (attrWritable as u32)) !== (0 as u32))
+                remembered.kind = 1 as u32;
+            return;
+        }
+        let current = this.proto;
+        while (current)
+        {
+            const index = current.findOwn(key);
+            if (index >= 0)
+            {
+                const attributes = current.shape.attributesAt(index as u32);
+                if ((attributes & (attrAccessor as u32)) !== (0 as u32))
+                {
+                    remembered.kind = 6 as u32;
+                    remembered.holder = current as ptr;
+                    remembered.index = index as u32;
+                    return;
+                }
+                // an inherited read-only property refuses the write: nothing to remember
+                if ((attributes & (attrWritable as u32)) === (0 as u32))
+                    return;
+                break;
+            }
+            current = current.proto;
+        }
+        const reached = PropertyShape.next(shape, key, attrDefault as u32);
+        if (reached.shared)
+        {
+            remembered.kind = 4 as u32;
+            remembered.holder = reached as ptr;
+        }
+    }
+
+    /** reads through the prototype chain (a getter is called); a missing property reads as the null slot */
     get(key: ptr): JSValue
     {
         if (!this.isPlain())
@@ -772,7 +943,11 @@ export class JSObject
         {
             const index = current.findOwn(key);
             if (index >= 0)
-                return current.slots[index];
+            {
+                if ((current.shape.attributesAt(index as u32) & (attrAccessor as u32)) !== (0 as u32))
+                    return JSObject.callGetter(current.slotAt(index as u32), this);
+                return current.slotAt(index as u32);
+            }
             current = current.proto;
         }
         return undefined;
@@ -784,7 +959,7 @@ export class JSObject
         target.set(key, value);
     }
 
-    /** always defines / overwrites an own property */
+    /** `object.key = value`: a refused write throws a `TypeError` (as in strict code) */
     set(key: ptr, value: JSValue): void
     {
         const hook = this.onSet;
@@ -793,36 +968,255 @@ export class JSObject
             hook(key, value);
             return;
         }
-        const index = this.findOwn(key);
-        if (index < 0)
-        {
-            this.shape = PropertyShape.next(this.shape, key);
-            this.slots.push(value);
-            this.count = this.count + 1;
-            if (this.isPrototype)
-                prototypeEpoch = prototypeEpoch + (1 as u32);
-        }
-        else
-            this.slots[index] = value;
+        const refused = this.trySet(key, value);
+        if (refused !== (0 as u32))
+            JSObject.refuse(key, refused);
     }
 
-    /** `delete o.key`: removes an own property (true also when there is none, as in ECMAScript) */
+    /**
+     * The ordinary [[Set]] of `key` with this object as the receiver: 0 when done, else why it was refused. An own writable property is
+     * overwritten, a setter (own or inherited) is called, an inherited read-only property or a getter alone refuse; otherwise the object gets
+     * the property, if it is extensible.
+     */
+    private trySet(key: ptr, value: JSValue): u32
+    {
+        const own = this.findOwn(key);
+        if (own >= 0)
+        {
+            const attributes = this.shape.attributesAt(own as u32);
+            if ((attributes & (attrAccessor as u32)) !== (0 as u32))
+                return JSObject.callSetter(this.slotAt(own as u32), this, value) ? (0 as u32) : (refusedGetterOnly as u32);
+            if ((attributes & (attrWritable as u32)) === (0 as u32))
+                return refusedReadOnly as u32;
+            this.setSlotAt(own as u32, value);
+            return 0 as u32;
+        }
+        let current = this.proto;
+        while (current)
+        {
+            const index = current.findOwn(key);
+            if (index >= 0)
+            {
+                const attributes = current.shape.attributesAt(index as u32);
+                if ((attributes & (attrAccessor as u32)) !== (0 as u32))
+                    return JSObject.callSetter(current.slotAt(index as u32), this, value) ? (0 as u32) : (refusedGetterOnly as u32);
+                if ((attributes & (attrWritable as u32)) === (0 as u32))
+                    return refusedReadOnly as u32;
+                break;
+            }
+            current = current.proto;
+        }
+        if (!this.extensible)
+            return refusedNotExtensible as u32;
+        this.add(key, value, attrDefault as u32);
+        return 0 as u32;
+    }
+
+    /** a new own property at the end (the caller checked that there is none of that name) */
+    private add(key: ptr, value: JSValue, attributes: u32): void
+    {
+        this.shape = PropertyShape.next(this.shape, key, attributes);
+        this.appendSlot(value);
+        this.changed();
+    }
+
+    /** the names of this object changed: if it is somebody's prototype, the cached reads that went through it are stale */
+    private changed(): void
+    {
+        if (this.isPrototype)
+            jsObjectPrototypeEpoch = jsObjectPrototypeEpoch + (1 as u32);
+    }
+
+    /** `delete o.key`: removes an own property (true also when there is none, as in ECMAScript); a non-configurable one throws a `TypeError` */
     remove(key: ptr): boolean
     {
         const hook = this.onDelete;
         if (hook && !JSObject.isInternal(key))
             return hook(key);
+        if (!this.tryRemove(key))
+        {
+            JSObject.refuse(key, refusedDelete as u32);
+            return false;
+        }
+        return true;
+    }
+
+    /** removes an own property unless it is not configurable (true also when there is none) */
+    private tryRemove(key: ptr): boolean
+    {
         const index = this.findOwn(key);
         if (index < 0)
             return true;
-        for (let i = index; i < this.count - 1; i++)
-            this.slots[i] = this.slots[i + 1];
+        if ((this.shape.attributesAt(index as u32) & (attrConfigurable as u32)) === (0 as u32))
+            return false;
+        this.removeSlotAt(index);
         this.shape = PropertyShape.without(this.shape, index);
-        this.slots.pop();
-        this.count = this.count - 1;
-        if (this.isPrototype)
-            prototypeEpoch = prototypeEpoch + (1 as u32);
+        this.changed();
         return true;
+    }
+
+    /** `Reflect.deleteProperty`: false instead of a `TypeError`, for other runtime modules */
+    static deleteProperty(target: JSObject, key: ptr): boolean
+    {
+        return target.tryRemove(key);
+    }
+
+    /** the attributes of the own property `key` (`attrDefault` ...), or -1 when there is none, for other runtime modules */
+    static attributesOf(target: JSObject, key: ptr): number
+    {
+        const index = target.findOwn(key);
+        if (index < 0)
+            return 0 - 1;
+        return target.shape.attributesAt(index as u32) as number;
+    }
+
+    /** what the own property `key` holds: its value, or its `PropertyAccessor` (undefined when there is none), for other runtime modules */
+    static ownSlot(target: JSObject, key: ptr): JSValue
+    {
+        const index = target.findOwn(key);
+        if (index < 0)
+            return undefined;
+        return target.slotAt(index as u32);
+    }
+
+    /**
+     * Defines the own property `key` as is, without the checks of `Object.defineProperty` (object-runtime.tsn makes them): `slot` is the value,
+     * or a `PropertyAccessor` when `attributes` say so. Also how a class puts its methods (not enumerable) and accessors on its prototype.
+     */
+    static defineOwn(target: JSObject, key: ptr, slot: JSValue, attributes: u32): void
+    {
+        const index = target.findOwn(key);
+        if (index < 0)
+        {
+            target.add(key, slot, attributes);
+            return;
+        }
+        target.setSlotAt(index as u32, slot);
+        if (target.shape.attributesAt(index as u32) !== attributes)
+        {
+            target.shape = PropertyShape.ownedBy(target.shape);
+            target.shape.attributes[index as u32] = attributes as u8;
+            target.changed();
+        }
+    }
+
+    /** an accessor property `key` on `target` (either half may be undefined), as `defineOwn` does */
+    static defineAccessor(target: JSObject, key: ptr, getter: (self: JSValue) => JSValue, setter: (self: JSValue, value: JSValue) => void, attributes: u32): void
+    {
+        const accessor = new PropertyAccessor();
+        accessor.getter = getter;
+        accessor.setter = setter;
+        JSObject.defineOwn(target, key, accessor as ptr as JSValue, attributes | (attrAccessor as u32));
+    }
+
+    /** `Object.preventExtensions`: no property may be added any more */
+    static preventExtensions(target: JSObject): void
+    {
+        if (!target.extensible)
+            return;
+        target.extensible = false;
+        // (the caches remember writes that add a name by shape: this object's shape must be one nobody else has)
+        target.shape = PropertyShape.ownedBy(target.shape);
+        target.changed();
+    }
+
+    /** `Object.seal` (`frozen` false) / `Object.freeze`: not extensible, every property not configurable (and every data property read-only) */
+    static seal(target: JSObject, frozen: boolean): void
+    {
+        JSObject.preventExtensions(target);
+        const shape = target.shape;
+        for (let i = 0 as u32; i < shape.count; i++)
+        {
+            let attributes = shape.attributesAt(i) & (allButConfigurable as u32);
+            if (frozen && (attributes & (attrAccessor as u32)) === (0 as u32))
+                attributes = attributes & (allButWritable as u32);
+            shape.attributes[i] = attributes as u8;
+        }
+        target.changed();
+    }
+
+    /** `Object.isSealed` (`frozen` false) / `Object.isFrozen` */
+    static isSealed(target: JSObject, frozen: boolean): boolean
+    {
+        if (target.extensible)
+            return false;
+        const shape = target.shape;
+        for (let i = 0 as u32; i < shape.count; i++)
+        {
+            const attributes = shape.attributesAt(i);
+            if ((attributes & (attrConfigurable as u32)) !== (0 as u32))
+                return false;
+            if (frozen && (attributes & (attrAccessor as u32)) === (0 as u32) && (attributes & (attrWritable as u32)) !== (0 as u32))
+                return false;
+        }
+        return true;
+    }
+
+    static isExtensible(target: JSObject): boolean
+    {
+        return target.extensible;
+    }
+
+    /** the value of the property in slot `index` (below `count`) */
+    slotAt(index: u32): JSValue
+    {
+        if (index >= (inlineSlots as u32))
+            return this.slots[index - (inlineSlots as u32)];
+        if (index === (0 as u32))
+            return this.slot0;
+        if (index === (1 as u32))
+            return this.slot1;
+        if (index === (2 as u32))
+            return this.slot2;
+        return this.slot3;
+    }
+
+    /** `slotAt`, for other runtime modules: a static call, whose declaration there lists every parameter */
+    static valueAt(target: JSObject, index: u32): JSValue
+    {
+        return target.slotAt(index);
+    }
+
+    private setSlotAt(index: u32, value: JSValue): void
+    {
+        if (index >= (inlineSlots as u32))
+            this.slots[index - (inlineSlots as u32)] = value;
+        else if (index === (0 as u32))
+            this.slot0 = value;
+        else if (index === (1 as u32))
+            this.slot1 = value;
+        else if (index === (2 as u32))
+            this.slot2 = value;
+        else
+            this.slot3 = value;
+    }
+
+    /** the value of a property just added at the end */
+    private appendSlot(value: JSValue): void
+    {
+        const position = this.count as u32;
+        this.count = this.count + 1;
+        if (position < (inlineSlots as u32))
+        {
+            this.setSlotAt(position, value);
+            return;
+        }
+        if (!this.slots)
+            this.slots = [];
+        this.slots.push(value);
+    }
+
+    /** takes out the value of slot `index`: the ones after it move down */
+    private removeSlotAt(index: number): void
+    {
+        const last = (this.count - 1) as u32;
+        for (let i = index as u32; i < last; i++)
+            this.setSlotAt(i, this.slotAt(i + (1 as u32)));
+        if (last >= (inlineSlots as u32))
+            this.slots.pop();
+        else
+            this.setSlotAt(last, undefined);
+        this.count = this.count - 1;
     }
 
     /** `value instanceof C` where `prototype` is `C.prototype`; false for null */

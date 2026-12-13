@@ -7,8 +7,9 @@ import type { ExpressionLite } from "../../../parser/expressions/expression.js";
 import { ConstantExpression, ExpressionType, NewExpression, ParameterExpression, UnaryExpression, type BinaryExpression } from "../../../parser/expressions/index.js";
 import type { TypeExpression } from "../../../parser/types.js";
 import type { Located } from "../../../shared/extensions.js";
-import { booleanType, numberType, u32, u8, type FunctionType, type LiteralType, type NativeType, type Operator, type PrimitiveType, type Type } from "../../semantic/plugins/type-inference/_types.js";
+import { anyType, booleanType, numberType, u32, u8, type FunctionType, type LiteralType, type NativeType, type Operator, type PrimitiveType, type Type } from "../../semantic/plugins/type-inference/_types.js";
 import { i1 } from "./i1.js";
+import { callValueFunction, isValuePointer } from "../../llvm/plugins/value-emit.js";
 
 const binaryFunction = {
     kind: 'function',
@@ -454,6 +455,47 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
             return Object.assign(new UnaryExpression(arg, '-'), { loc: arg.loc, overloads });
         }
     },
+    // `+x`: ToNumber. On a number it is the number itself; on any other value (an `any`) ToNumber at run time
+    {
+        ...unaryFunction, operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
+        replace(context, arg: (Located & ExpressionLite)): Located & ExpressionLite
+        {
+            if (arg.type !== 'unary')
+                return arg;
+            const { overloads } = arg as unknown as { overloads?: unknown };
+            const operand = (arg as Located & UnaryExpression).operand as Located & ExpressionLite;
+            if (operand.type === 'const' && typeof (operand as Located & ConstantExpression<any>).value === 'number')
+                return operand;
+            return Object.assign(new UnaryExpression(operand, '+'), { loc: arg.loc, overloads });
+        }
+    },
+    {
+        kind: 'function',
+        parameters: [{ name: 'operand', rest: false, optional: false, type: anyType }],
+        returnType: numberType,
+        operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        acceptsArguments: (argumentTypes: Type<any>[]) => argumentTypes.some(type => type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown')),
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            if (isValuePointer(operand.type))
+                return callValueFunction(context, 'toDouble', [operand], f64Type);
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
+    },
     {
         ...unaryFunction, operator: '<>',
         tokenType: 'operator',
@@ -462,6 +504,47 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         precedence: 0,
         returnType: u32
     },
+    // `+x`: ToNumber. On a number it is the number itself; on any other value (an `any`) ToNumber at run time
+    {
+        ...unaryFunction, operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
+        replace(context, arg: (Located & ExpressionLite)): Located & ExpressionLite
+        {
+            if (arg.type !== 'unary')
+                return arg;
+            const { overloads } = arg as unknown as { overloads?: unknown };
+            const operand = (arg as Located & UnaryExpression).operand as Located & ExpressionLite;
+            if (operand.type === 'const' && typeof (operand as Located & ConstantExpression<any>).value === 'number')
+                return operand;
+            return Object.assign(new UnaryExpression(operand, '+'), { loc: arg.loc, overloads });
+        }
+    },
+    {
+        kind: 'function',
+        parameters: [{ name: 'operand', rest: false, optional: false, type: anyType }],
+        returnType: numberType,
+        operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        acceptsArguments: (argumentTypes: Type<any>[]) => argumentTypes.some(type => type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown')),
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            if (isValuePointer(operand.type))
+                return callValueFunction(context, 'toDouble', [operand], f64Type);
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
+    },
     {
         ...unaryFunction, operator: '<>',
         tokenType: 'operator',
@@ -469,6 +552,47 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         parsingModes: ['expressions'],
         precedence: 0,
         returnType: u8
+    },
+    // `+x`: ToNumber. On a number it is the number itself; on any other value (an `any`) ToNumber at run time
+    {
+        ...unaryFunction, operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
+        replace(context, arg: (Located & ExpressionLite)): Located & ExpressionLite
+        {
+            if (arg.type !== 'unary')
+                return arg;
+            const { overloads } = arg as unknown as { overloads?: unknown };
+            const operand = (arg as Located & UnaryExpression).operand as Located & ExpressionLite;
+            if (operand.type === 'const' && typeof (operand as Located & ConstantExpression<any>).value === 'number')
+                return operand;
+            return Object.assign(new UnaryExpression(operand, '+'), { loc: arg.loc, overloads });
+        }
+    },
+    {
+        kind: 'function',
+        parameters: [{ name: 'operand', rest: false, optional: false, type: anyType }],
+        returnType: numberType,
+        operator: '+',
+        tokenType: 'operator',
+        type: 'prefix',
+        precedence: 90,
+        associativity: 'right',
+        parsingModes: ['expressions'],
+        acceptsArguments: (argumentTypes: Type<any>[]) => argumentTypes.some(type => type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown')),
+        emit(context: LLVMCodeGenContext, operand: LLVMIRValue)
+        {
+            if (isValuePointer(operand.type))
+                return callValueFunction(context, 'toDouble', [operand], f64Type);
+            return coerceNumeric(operand, f64Type, context) ?? { error: "Operand of '+' must be a number" };
+        },
     },
     {
         ...unaryFunction, operator: '<>',

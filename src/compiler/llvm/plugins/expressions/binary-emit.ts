@@ -1,16 +1,18 @@
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { toSlot } from '../slots.js';
-import { boxingEnabled, boxValue, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, slotAddress } from '../parser/array-emit.js';
+import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData, unsignedIndex, checkTypedArrayIndex } from '../parser/array-emit.js';
 import { emitTruthiness } from '../../truthiness.js';
+import { isStructValue, structAddress } from '../value-types.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { emitNumberBitOp, emitPower, isBitOperator } from '../../int32.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import type { Operator, Type } from '../../../semantic/plugins/type-inference/_types.js';
+import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { convertResult } from '../erasure.js';
@@ -121,6 +123,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         if (!isValue(rightResult.output))
             return context.reportRecoverableError(`Right operand of '${expression.operator}' did not produce a value`, expression.loc);
 
+        // an operator declared with its own `emit` (`RawPointer<T> + u32`): the overload the operand types select emits itself
+        const declared = (expression as { overloads?: Operator<LLVMIRType, ExpressionLite>[] }).overloads;
+        if (declared?.some(candidate => typeof candidate.emit === 'function'))
+        {
+            const semanticContext = context.executedPhases.inferType as TypeInferenceContext<LLVMIRType> | undefined;
+            const chosen = semanticContext?.findOverloadOf?.(expression, declared, [expression.left, expression.right]) as Operator<LLVMIRType, ExpressionLite> | undefined;
+            if (chosen?.emit)
+            {
+                const emitHook = chosen.emit as unknown as (context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMIRValue, expression: unknown) => LLVMIRValue;
+                return context.pass(emitHook(context, leftResult.output, rightResult.output, expression));
+            }
+        }
+
         // an `any` / `unknown` operand: both sides are boxed and compared by tag and content (`Value.strictEquals`)
         const isEquality = ['==', '===', '!=', '!=='].includes(expression.operator);
         if (isEquality && boxingEnabled(context) && (isValuePointer(leftResult.output.type) || isValuePointer(rightResult.output.type)))
@@ -137,6 +152,16 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             const negated = context.nextSSA();
             context.currentBlock!.instructions.push({ kind: 'icmp', result: negated, type: i1Type, cond: 'eq', left: equal, right: { kind: 'const-int', value: 0, type: i1Type } });
             return context.pass({ kind: 'ssa', name: negated, type: i1Type });
+        }
+
+        // `a + b` with an operand only known at run time (the `any + any` overload): text or a sum, decided by `Value.add`
+        if (expression.operator === '+' && boxingEnabled(context) && (isValuePointer(leftResult.output.type) || isValuePointer(rightResult.output.type)))
+        {
+            const left = boxValue(context, leftResult.output);
+            const right = boxValue(context, rightResult.output);
+            if (!left || !right)
+                return context.reportRecoverableError(`Operands of '+' cannot be boxed`, expression.loc);
+            return context.pass(callValueFunction(context, 'add', [left, right], valuePointer));
         }
 
         // `a == b` on strings the operator table did not catch (`string | undefined` operands): content equality
@@ -294,6 +319,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             return false;
         const type = classOf(context, left.source) ? undefined : context.getType(left.source);
         return type?.kind === 'ptr' && type.to.kind === 'struct' && type.to.name === 'class.JSObject';
+    }
+
+    /** `o[key] = ...` where `o` is an `any` / `unknown` box and `key` is not a number: the property is set at run time */
+    private anyKeyTarget(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
+    {
+        const member = left.member as { type?: string; value?: unknown };
+        if (member.type === ExpressionType.ConstantExpression)
+            return false;
+        const memberType = context.getType(left.member);
+        if (!memberType || memberType.kind === 'i32' || memberType.kind === 'double' || memberType.kind === 'i64' || memberType.kind === 'i8' || memberType.kind === 'i1')
+            return false;
+        const type = context.getType(left.source);
+        return !!type && isValuePointer(type);
     }
 
     /** `Class.field = ...` where `Class` is a plain class: the static property lives on its constructor object */
@@ -532,6 +570,19 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
             writePropertyByKey(context, objectResult.output, emitDynamicKey(context, keyResult.output), stored, holdsBoxes ? undefined : semantic);
             return context.pass(previousValue ?? rightResult.output);
         }
+        else if (expression.left instanceof MemberExpression && this.anyKeyTarget(expression.left, context))
+        {
+            // `value[key] = v` where both are known only at run time (`var o = {}; o[k] = v` in JavaScript)
+            const objectResult = walker.emit(expression.left.source, context, walker);
+            const keyResult = walker.emit(expression.left.member as ASTNode as LocatedASTNode, context, walker);
+            if (!objectResult.success || !isValue(objectResult.output))
+                return objectResult.success ? context.reportRecoverableError('Assignment target source did not produce a value', expression.left.loc) : objectResult;
+            if (!keyResult.success || !isValue(keyResult.output))
+                return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.left.loc) : keyResult;
+            const stored = convertArgument(context, concreteForSlot(context, rightResult.output, this.semanticTypeOf(expression.right, context)), valuePointer);
+            callBoxRuntime(context, 'AnyMembers.write', [objectResult.output, emitDynamicKey(context, keyResult.output), stored], { kind: 'void' });
+            return context.pass(previousValue ?? rightResult.output);
+        }
         else if (expression.left instanceof MemberExpression && this.staticTarget(expression.left, context))
         {
             const target = this.staticTarget(expression.left, context)!;
@@ -545,12 +596,17 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         }
         else if (expression.left instanceof MemberExpression)
         {
-            const sourceType = context.getType(expression.left.source);
+            let sourceType = context.getType(expression.left.source);
             const sourceResult = walker.emit(expression.left.source, context, walker);
             if (!sourceResult.success)
                 return sourceResult;
             if (!isValue(sourceResult.output))
                 return context.reportRecoverableError('Assignment target source did not produce a value', expression.left.loc);
+            // a field of a struct value: written where the value is (its variable); `this` of a struct's method is already its address
+            if (isStructValue(sourceResult.output.type))
+                sourceResult.output = structAddress(context, expression.left.source, sourceResult.output);
+            if (isStructValue(sourceType) && isPointer(sourceResult.output.type))
+                sourceType = sourceResult.output.type;
 
             const assignedMember = expression.left.member as unknown as { type: unknown; value?: unknown };
             const isIndexAccess = assignedMember.type !== ExpressionType.ConstantExpression
@@ -566,6 +622,7 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
 
                 let dataPointer = sourceResult.output;
                 let elementType = pointee;
+                let checkedArray: { source: LLVMIRValue; structType: LLVMIRType } | undefined;
                 if (pointee.kind === 'opaque')
                 {
                     elementType = { kind: 'i8' };
@@ -579,29 +636,11 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                     });
                     dataPointer = { kind: 'ssa', name: castResult, type: { kind: 'ptr', to: elementType } };
                 }
-                if (pointee.kind === 'struct' && pointee.name === 'class.Uint8Array')
+                if (isTypedArrayStruct(pointee) && context.getType(expression.left))
                 {
-                    const dataField = context.nextSSA();
-                    const dataType = { kind: 'ptr', to: { kind: 'i8' } } as const;
-                    context.currentBlock!.instructions.push({
-                        kind: 'gep',
-                        result: dataField,
-                        type: pointee,
-                        ptr: sourceResult.output,
-                        indices: [
-                            { kind: 'const-int', value: 0, type: { kind: 'i32' } },
-                            { kind: 'const-int', value: context.getFieldIndex(pointee, 'data'), type: { kind: 'i32' } },
-                        ],
-                    });
-                    const dataValue = context.nextSSA();
-                    context.currentBlock!.instructions.push({
-                        kind: 'load',
-                        result: dataValue,
-                        type: dataType,
-                        ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataType } },
-                    });
-                    dataPointer = { kind: 'ssa', name: dataValue, type: dataType };
-                    elementType = { kind: 'u8' };
+                    elementType = context.getType(expression.left)!;
+                    dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType);
+                    checkedArray = { source: sourceResult.output, structType: pointee };
                 }
                 else if (isLLVMArrayType(sourceType))
                 {
@@ -624,12 +663,15 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
                 const rawAssignIndex = boxingEnabled(context) && isValuePointer(indexResult.output.type)
                     ? callValueFunction(context, 'toNumber', [indexResult.output], f64Type)
                     : indexResult.output;
+                // (a `number` index of a native array as 64 bits: above 2^31 it is a large index, not a negative one)
                 const assignIndex = rawAssignIndex.type.kind === 'double' || rawAssignIndex.type.kind === 'float'
-                    ? coerceNumeric(rawAssignIndex, { kind: 'i32' }, context) ?? rawAssignIndex
-                    : rawAssignIndex;
+                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray ? 'i64' : 'i32' }, context) ?? rawAssignIndex
+                    : unsignedIndex(context, rawAssignIndex);
+                if (checkedArray)
+                    checkTypedArrayIndex(context, checkedArray.source, checkedArray.structType, assignIndex);
                 targetType = elementType;
                 if (slotStorage)
-                    pointer = slotAddress(context, dataPointer, assignIndex);
+                    pointer = slotAddress(context, dataPointer, assignIndex, elementType);
                 else
                 {
                     const elementPointer = context.nextSSA();

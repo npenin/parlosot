@@ -1,3 +1,4 @@
+import { arrayClassName, templateOf } from '../../../runtime-classes.js';
 import { chainHasOptional } from '../../../llvm/plugins/parser/optional-chain.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -9,12 +10,12 @@ import type { Statement } from '../../../../parser/statements/index.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
-import { isAssignableTo, isImplicitlyConvertible, substituteTypeParams } from './_type-match.js';
-import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupTypeAliasParams } from './_inheritance.js';
+import { anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
+import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
+import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
-import { ArrayClassType, StringClassType, RegExpClassType } from './_types.js'
+import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
 import type { ConstantExpression } from '../../../../parser/expressions/index.js';
 import { ParameterExpression } from '../../../../parser/expressions/index.js';
 import { resolveIndexedAccess } from './interface.js';
@@ -27,6 +28,153 @@ function declaredElsewhere(context: TypeInferenceContext<any>, name: string): Ty
 }
 
 /** the value type an index signature gives a member: a mapped type over `can_${P}` only covers the names that start with `can_` */
+/** a type argument written as a built-in name (`i32` in `Array<i32>`) is that type, as the operators know it */
+function builtin(type: Type<any>): Type<any>
+{
+    if (type.kind === 'typeRef' && !type.base && type.name !== undefined && !type.typeArgs?.length)
+    {
+        const found = (BuiltInTypes as unknown as Record<string, Type<any> | undefined>)[type.name];
+        if (found?.kind === 'native')
+            return found;
+    }
+    return type;
+}
+
+/**
+ * what indexing a native class gives, when it declares a numeric index (`[index: number]: T;`, `TypedArray<T>`): a native array, whose index
+ * is an unsigned integer or a number and which cannot grow. A copy made for a `T` has its argument written in; the generic class applied to
+ * its arguments (`TypedArray<u8>` before it is copied) reads it from them.
+ */
+function typedArrayElement(type: Type<any>): Type<any> | undefined
+{
+    if (type.kind !== 'class' || !(type as { native?: unknown }).native || type.instanceType.kind !== 'object')
+        return undefined;
+    const signature = type.instanceType.indexSignature;
+    if (!signature || !isNumericKey(signature.keyType))
+        return undefined;
+    const value = signature.valueType;
+    const parameterName = value.kind === 'typeParam' ? value.name : value.kind === 'typeRef' && !value.base && !value.typeArgs?.length ? value.name : undefined;
+    const parameters = (type.typeParams ?? []) as { name: string }[];
+    const position = parameterName === undefined ? -1 : parameters.findIndex(parameter => parameter.name === parameterName);
+    if (position >= 0)
+        return ((type as { cloneTypeArgs?: Type<any>[] }).cloneTypeArgs ?? type.appliedTypeArgs)?.[position];
+    return builtin(value);
+}
+
+/** whether an index signature's key is a number (`[index: number]`) */
+function isNumericKey(key: Type<any>): boolean
+{
+    return key.kind === 'primitive' && key.name === 'number' || key.kind === 'typeRef' && key.name === 'number';
+}
+
+/** what indexing gives on a `TypedArray<T>`, or on the runtime class behind `Array` written out with its element (`ECMAScriptArray<u32>`) */
+/** the element type of `Array<T>` / `ECMAScriptArray<T>` as declared (the array class is not copied per element type: its type argument is read off the reference) */
+function declaredArrayElement(type: Type<any>): Type<any> | undefined
+{
+    if (type.kind !== 'typeRef' || type.typeArgs?.length !== 1)
+        return undefined;
+    const name = type.base ? (type.base as { name?: unknown }).name : type.name;
+    return name === 'Array' || name === arrayClassName() ? builtin(type.typeArgs[0]!) : undefined;
+}
+
+function indexedElement(type: Type<any>): Type<any> | undefined
+{
+    if (type.kind === 'class' && templateOf(type.name as string) === arrayClassName())
+        return ((type as { cloneTypeArgs?: Type<any>[] }).cloneTypeArgs ?? type.appliedTypeArgs)?.[0];
+    return typedArrayElement(type);
+}
+
+/** what a native array is indexed by: an unsigned integer (`u8`, `u16`, `u32`) or a `number`, which is unboxed to one; anything else (`any` included) needs an explicit cast */
+function isNativeIndex(type: Type<any> | undefined): boolean
+{
+    if (!type)
+        return false;
+    if (type.kind === 'native')
+        return ['u8', 'u16', 'u32'].includes((type.native as { kind?: string } | undefined)?.kind ?? '');
+    if (type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown'))
+        return false;
+    return isAssignableTo(type, numberType);
+}
+
+/** the class (`type` or one of its bases) that declares `member` private (`restricted` = 'private') or protected, if one does */
+function restrictedOwner(context: TypeInferenceContext<Type<any>>, type: ClassType<any>, member: string, restricted: string): ClassType<any> | undefined
+{
+    let current: Type<any> | undefined = type;
+    while (current)
+    {
+        const cls: ClassType<any> | undefined = resolveClassType(context, current);
+        if (!cls)
+            return undefined;
+        const names = restricted === 'private' ? cls.privateMembers : cls.protectedMembers;
+        if (names?.has(member))
+            return cls;
+        current = cls.superClass;
+    }
+    return undefined;
+}
+
+/** whether `type` is the class named `name` (or a copy made of it for a type argument: `TypedArray$u32` for `TypedArray`), or derives from it */
+function derivesFrom(context: TypeInferenceContext<Type<any>>, type: Type<any> | undefined, name: string): boolean
+{
+    let current: Type<any> | undefined = type;
+    while (current)
+    {
+        const cls: ClassType<any> | undefined = resolveClassType(context, current);
+        const currentName = cls ? cls.name : current.kind === 'typeRef' ? current.name : undefined;
+        if (currentName !== undefined && templateOf(currentName) === templateOf(name))
+            return true;
+        current = cls?.superClass;
+    }
+    return false;
+}
+
+/** the class whose method (static or not) or constructor the code being inferred is in */
+function enclosingClass(context: TypeInferenceContext<Type<any>>): Type<any> | undefined
+{
+    // (the copy made of a generic method for its type arguments is a function that registers it too, typed by the class name)
+    return context.lookupVariable(enclosingClassVariable)?.type;
+}
+
+/** whether the code being inferred is in a method (static or not) or the constructor of `owner` itself */
+function insideClass(context: TypeInferenceContext<Type<any>>, owner: ClassType<any>): boolean
+{
+    const declared = enclosingClass(context);
+    const self = resolveClassType(context, declared);
+    const name = self ? self.name : declared?.kind === 'typeRef' ? declared.name : undefined;
+    return name !== undefined && templateOf(name) === templateOf(owner.name);
+}
+
+/**
+ * whether the code being inferred may use a member `owner` declares protected, on `receiver`: it is in `owner` or a class derived from it,
+ * and an instance member is reached through `super` or an instance of that class (or of one derived from it), as TypeScript has it
+ */
+function mayUseProtected(context: TypeInferenceContext<Type<any>>, owner: ClassType<any>, receiver: ClassType<any>, anyReceiver: boolean): boolean
+{
+    const declared = enclosingClass(context);
+    if (!derivesFrom(context, declared, owner.name))
+        return false;
+    if (anyReceiver)
+        return true;
+    const self = resolveClassType(context, declared);
+    const name = self ? self.name : declared?.kind === 'typeRef' ? declared.name : undefined;
+    return name !== undefined && derivesFrom(context, receiver, name);
+}
+
+/** an opaque handle (`FILE`, `Pointer`) has no members and no elements: says so, and returns true */
+function refuseOpaque(context: TypeInferenceContext<Type<any>>, type: Type<any>, loc: SourceSpan): boolean
+{
+    // (an annotation still written by name, `a: Pointer`: what the module binds it to)
+    let named = type.kind === 'typeRef' && !type.base && type.name ? context.lookupVariable(type.name)?.type : undefined;
+    // (imported: what its module exports)
+    if (named?.kind === 'typeRef' && named.modulePath)
+        named = context.modules.get(named.modulePath)?.output?.exports[named.name!] ?? named;
+    const handle = ((named ?? type) as { opaque?: string }).opaque;
+    if (!handle)
+        return false;
+    context.reportRecoverableError(handle === 'Pointer' ? 'a Pointer is read through a view: slice(Int32Array, pointer, length)' : `a ${handle} is a handle: it is only passed back to C`, loc);
+    return true;
+}
+
 function indexedValue(signature: { valueType: Type<any>; keyPrefix?: string } | undefined, member: string | number | symbol | Symbol): Type<any> | undefined
 {
     if (!signature)
@@ -144,6 +292,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         context,
                         expression.loc,
                         isStaticAccess,
+                        sourceName === 'super',
                     );
                     if (expMemberType)
                         context.setType(expression, expMemberType)
@@ -183,16 +332,17 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         context.setType(expression, sourceType.indexSignature?.valueType ?? anyType);
                         break;
                     }
-                    // `Array<T>` named without a base (result of `filter` / `map`): the element type
-                    if (sourceType.kind === 'typeRef' && !sourceType.base && sourceType.name === 'Array' && sourceType.typeArgs?.length === 1)
+                    // `Array<T>` / `ECMAScriptArray<T>`, with or without a base (`filter` / `map` give one without): the element type
+                    const declaredElement = declaredArrayElement(sourceType);
+                    if (declaredElement)
                     {
-                        context.setType(expression, sourceType.typeArgs[0]!);
+                        context.setType(expression, declaredElement);
                         break;
                     }
                     // a specialized array class (`Array<number>` from a generic method) remembers its element type
                     if (sourceType.kind === 'class' && sourceType.name === 'Array' && sourceType.appliedTypeArgs?.length === 1)
                     {
-                        context.setType(expression, sourceType.appliedTypeArgs[0]!);
+                        context.setType(expression, builtin(sourceType.appliedTypeArgs[0]!));
                         break;
                     }
                     if (sourceType.kind == 'typeRef' && sourceType.base)
@@ -208,13 +358,28 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         const typeArgs = sourceType.typeArgs;
                         sourceType = resolveGenericOf(context, sourceType.base!, typeArgs);
                         // the specialization of `Array` remembers its element type
-                        if (sourceType.kind === 'class' && sourceType.name === 'Array' && (sourceType.appliedTypeArgs?.length ?? typeArgs?.length) === 1)
+                        if (sourceType.kind === 'class' && (sourceType.name === 'Array' || sourceType.name === arrayClassName()) && (sourceType.appliedTypeArgs?.length ?? typeArgs?.length) === 1)
                         {
-                            context.setType(expression, sourceType.appliedTypeArgs?.[0] ?? typeArgs![0]!);
+                            context.setType(expression, builtin(sourceType.appliedTypeArgs?.[0] ?? typeArgs![0]!));
                             break;
                         }
                     }
 
+                    if (refuseOpaque(context, sourceType, expression.loc))
+                        break;
+                    // `TypedArray<T>` (and each copy made for a `T`) is indexed by the element type it was made for
+                    const typedElement = indexedElement(sourceType);
+                    if (typedElement)
+                    {
+                        if (typedArrayElement(sourceType) && !isNativeIndex(context.getType(expression.member)))
+                        {
+                            const indexType = context.getType(expression.member);
+                            context.reportUnrecoverableError(`a native array is indexed by u8, u16, u32 or number, not ${indexType ? formatType(indexType) : 'this'}`, expression.loc);
+                            break;
+                        }
+                        context.setType(expression, typedElement);
+                        break;
+                    }
                     if (sourceType.kind === 'class')
                     {
                         let current: ClassType<any> = sourceType as ClassType<any>;
@@ -230,7 +395,12 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                                     isImplicitlyConvertible(current.instanceType.indexSignature.keyType, memberType)
                                 )
                                 {
-                                    context.setType(expression, current.instanceType.indexSignature.valueType);
+                                    // (a generic class says which element it holds through its type arguments: `TypedArray<u32>`)
+                                    const elementArgs = current.appliedTypeArgs;
+                                    const valueType = current.instanceType.indexSignature.valueType;
+                                    context.setType(expression, elementArgs?.length && current.typeParams?.length
+                                        ? substituteTypeParams(valueType, new Map(current.typeParams.map((param, i) => [(param as { name: string }).name, elementArgs[i] ?? anyType] as const)))
+                                        : valueType);
                                     break;
                                 }
                             }
@@ -329,8 +499,13 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 {
                     const ownerName = type.name ?? (type.base?.kind === 'typeRef' ? type.base.name : undefined);
                     const params = ownerName ? lookupTypeAliasParams(ownerName) : undefined;
-                    const declared = resolved.kind === 'typeRef' && !resolved.base && resolved.name ? context.lookupVariable(resolved.name)?.type : resolved;
-                    if (params?.length && declared?.kind === 'object')
+                    let declared: Type<any> | undefined = resolved.kind === 'typeRef' && !resolved.base && resolved.name ? context.lookupVariable(resolved.name)?.type : resolved;
+                    // (a member narrowed out of an applied alias, `Cls<number>` from `Kind<number>`, refers to `Cls` through a reference of its own)
+                    for (let i = 0; i < 8 && declared?.kind === 'typeRef' && declared.base && !declared.typeArgs?.length; i++)
+                        declared = declared.base;
+                    // (the body may be another alias applied to these parameters, `type Emit<X> = Support<'emit', X, X>`, or an intersection
+                    // of object types: bound as well, else the members read with the parameter names left open)
+                    if (params?.length && (declared?.kind === 'object' || declared?.kind === 'intersection' || declared?.kind === 'typeRef'))
                     {
                         const env = new Map<string, Type<any>>();
                         params.forEach((param, i) => { if (type.typeArgs![i]) bindAliasParam(env, param, type.typeArgs![i]!); });
@@ -385,9 +560,12 @@ export class TypeInferenceMemberExpressionWalkerPlugin
         context: TypeInferenceContext<Type<any>>,
         loc: SourceSpan,
         isStaticAccess = false,
+        throughSuper = false,
     ): Type<any> | undefined
     {
         if (!sourceType)
+            return undefined;
+        if (refuseOpaque(context, sourceType, loc))
             return undefined;
         // `Ctx['tokens']`: the declared type of that property
         if (sourceType.kind === 'typeRef' && (sourceType as { indexedAccess?: unknown }).indexedAccess)
@@ -409,6 +587,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 break;
 
             case 'native':
+                if (refuseOpaque(context, sourceType, loc))
+                    return undefined as unknown as Type<any>;
                 // `p[0]`: a constant index reads the pointee like a computed one
                 if (typeof member === 'number' && 'to' in sourceType.native)
                     return pointeeType((sourceType.native as unknown as { to: { kind: string } }).to);
@@ -452,6 +632,23 @@ export class TypeInferenceMemberExpressionWalkerPlugin
 
             case 'class':
                 {
+                    if (typeof member === 'number' && indexedElement(sourceType))
+                        return indexedElement(sourceType)!;
+                    if (typeof member === 'string')
+                    {
+                        const owner = restrictedOwner(context, sourceType, member, 'private');
+                        if (owner && !insideClass(context, owner))
+                        {
+                            context.reportRecoverableError(`'${member}' is private to ${templateOf(owner.name)}`, loc);
+                            return undefined as unknown as Type<any>;
+                        }
+                        const protectedOwner = restrictedOwner(context, sourceType, member, 'protected');
+                        if (protectedOwner && !mayUseProtected(context, protectedOwner, sourceType, isStaticAccess || throughSuper))
+                        {
+                            context.reportRecoverableError(`'${member}' is protected in ${templateOf(protectedOwner.name)}`, loc);
+                            return undefined as unknown as Type<any>;
+                        }
+                    }
                     let currentType: ClassType<any> | TypeReference<any> | undefined = sourceType;
                     do
                     {
@@ -497,11 +694,28 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         }
                     }
                     while (currentType?.kind === 'class');
+                    // a built-in typing surface (`Map`, `Set` written as a type: `_types.ts`) stands for the runtime class of that name:
+                    // runtime code reaches the members the surface does not list
+                    const runtimeClass = !isStaticAccess && typeof member === 'string' ? lookupRegisteredClass(sourceType.name) : undefined;
+                    if (runtimeClass && runtimeClass !== sourceType && runtimeClass.native === true)
+                        for (let current: Type<any> | undefined = runtimeClass; current?.kind === 'class'; current = current.superClass as Type<any> | undefined)
+                        {
+                            const found = current.instanceType.kind === 'object' ? current.instanceType.properties.get(member) : undefined;
+                            if (found)
+                                return found.type;
+                        }
                     // every object inherits `toString()` (Object.prototype)
                     if (member === 'toString')
                         return { kind: 'function', parameters: [], returnType: stringType };
                     if (member === 'constructor')
                         return { kind: 'object', properties: new Map([['name', { type: stringType, optional: false, readonly: true }]]), callSignatures: [], indexSignature: undefined } as Type<any>;
+                    // a native array (`u32[]`, a `TypedArray<T>`) has a fixed length: what grows is asked for by name
+                    if (typedArrayElement(sourceType) && ['push', 'pop', 'shift', 'unshift', 'splice'].includes(String(member)))
+                    {
+                        const element = formatType(typedArrayElement(sourceType)!);
+                        context.reportRecoverableError(`a native array has a fixed length: '${String(member)}' needs a growable array, ECMAScriptArray<${element}>`, loc);
+                        return undefined as unknown as Type<any>;
+                    }
                     context.reportRecoverableError(`cannot access ${member} on ${sourceType?.name ?? 'unknown'}`, loc);
                     return undefined as unknown as Type<any>;
                 }
@@ -517,6 +731,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     membersMember.push(TypeInferenceMemberExpressionWalkerPlugin.getMember(candidateType, member, context, loc));
                 if (!context.success)
                     return undefined;
+                // members of the same type are that type (`v.value` on `{ kind: 'a'; value: number } | { kind: 'b'; value: number }` is a `number`)
+                if (membersMember.every(found => found !== undefined))
+                    return unionOf(membersMember as Type<any>[]);
                 return { kind: 'union', members: membersMember as Type<any>[] }
             }
             case 'literal':
@@ -570,6 +787,10 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(boundByName, member, context, loc, isStaticAccess);
                 if (sourceType.base)
                 {
+                    // `ints[2]` on an `ECMAScriptArray<i32>`
+                    const element = typeof member === 'number' ? declaredArrayElement(sourceType) : undefined;
+                    if (element)
+                        return element;
                     const resolvedType = resolveGenericOf(context, sourceType.base!, sourceType.typeArgs);
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(resolvedType, member, context, loc, isStaticAccess);
                 }
@@ -599,7 +820,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         }
                     }
                     if (classType?.kind === 'typeRef' && classType.base?.kind === 'class')
-                        classType = classType.base;
+                        // (`type Table = Map<string, V>`: the arguments of the alias bind the class's parameters)
+                        classType = classType.typeArgs?.length && classType.base.typeParams?.length ? context.resolveGenericOf!(classType.base, classType.typeArgs) : classType.base;
                     // an alias bound to an interface / object type (`type A = B<X>`): the reference with a base resolves its members
                     else if (classType?.kind === 'typeRef' && classType.base)
                         return TypeInferenceMemberExpressionWalkerPlugin.getMember(classType, member, context, loc, isStaticAccess);
@@ -672,13 +894,34 @@ export function namespaceMember(source: ExpressionLite | undefined, member: Expr
 }
 
 /** `getMember` for the walker callback above: the class is not defined yet where that callback is written, so it goes through a function */
-export function memberTypeOf(sourceType: Type<any> | undefined, member: string | number | Symbol, context: TypeInferenceContext<Type<any>>, loc: SourceSpan, isStaticAccess: boolean): Type<any> | undefined
+/** `throughSuper`: the receiver is `super` (a protected member of a base class is then used without the receiver rule) */
+export function memberTypeOf(sourceType: Type<any> | undefined, member: string | number | Symbol, context: TypeInferenceContext<Type<any>>, loc: SourceSpan, isStaticAccess: boolean, throughSuper = false): Type<any> | undefined
 {
-    return TypeInferenceMemberExpressionWalkerPlugin.getMember(sourceType, member, context, loc, isStaticAccess);
+    return TypeInferenceMemberExpressionWalkerPlugin.getMember(sourceType, member, context, loc, isStaticAccess, throughSuper);
 }
 
 /** `context.resolveGeneric(base, ...typeArgs)` as a call without spread */
 function resolveGenericOf(context: TypeInferenceContext<Type<any>>, base: Type<any>, typeArgs: Type<any>[] | undefined): Type<any>
 {
     return context.resolveGenericOf!(base, typeArgs ?? []) as Type<any>;
+}
+
+/** the type a `typeof a.b` (`typeof xs[number]`) written in a type position stands for; undefined for any other type, or when the value is not known */
+export function resolveTypeQuery(type: unknown, context: TypeInferenceContext<any>): Type<any> | undefined
+{
+    const query = type as { typeQuery?: boolean; name?: string } | undefined;
+    if (!query?.typeQuery || !query.name)
+        return undefined;
+    let name = query.name;
+    let indexes = 0;
+    for (; name.endsWith('[]'); indexes++)
+        name = name.slice(0, -2);
+    let found = TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(name, context);
+    for (let index = 0; index < indexes; index++)
+    {
+        // (an optional property is indexed where it is there)
+        const present: Type<any> | undefined = found?.kind === 'union' ? found.members.find(part => part.kind !== 'primitive' || part.name !== 'undefined') : found;
+        found = arrayElementOf(present);
+    }
+    return found;
 }

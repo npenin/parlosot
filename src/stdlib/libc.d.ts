@@ -5,6 +5,8 @@
 
 declare module 'std:libc' {
     export type cstring = string & { _brand: 'c' };
+    /** the handle `fopen` gives: only passed back to C */
+    export type FILE = { readonly __handle: 'FILE' };
 
     // Console I/O
     export function printf(format: string, ...args: any[]): u32;
@@ -58,4 +60,13 @@ declare module 'std:libc' {
     export function sin(x: f64): f64;
     export function cos(x: f64): f64;
     export function abs(n: u32): u32;
+}
+
+/**
+ * The unsafe door to C, as Go's `unsafe` package: C hands a callback a `Pointer`, which is neither indexed nor offset. `slice` views the
+ * `length` elements it points at; the length is the code's word, which nothing checks.
+ */
+declare module 'std:unsafe' {
+    export type Pointer = { readonly __handle: 'Pointer' };
+    export function slice<T>(view: new (length: number) => T, pointer: Pointer, length: number): T;
 }

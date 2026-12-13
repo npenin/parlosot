@@ -1,6 +1,6 @@
 import { SourceMap } from 'node:module';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it } from 'node:test';
@@ -408,6 +408,72 @@ export {} from './math.js';
             ], { cwd: repositoryRoot, encoding: 'utf8' });
             assert.equal(runtime.status, 0, `${runtime.stdout}\n${runtime.stderr}`);
             assert.ok(existsSync(join(sourceDirectory, 'main.d.ts')));
+        }
+        finally
+        {
+            rmSync(sourceDirectory, { recursive: true, force: true });
+        }
+    });
+
+    it('keeps package imports external and parses async arrows with a bare parameter', () =>
+    {
+        const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
+        const sourceDirectory = mkdtempSync(join(repositoryRoot, '.javascript-backend-'));
+        const sourcePath = join(sourceDirectory, 'main.tsn');
+        const outputPath = join(sourceDirectory, 'main.mjs');
+
+        try
+        {
+            // packages the JavaScript runtime resolves, never compiled: a plain one, a subpath and a scoped one
+            const packages: Record<string, Record<string, string>> = {
+                'plain-pkg': { 'package.json': '{ "name": "plain-pkg", "type": "module", "main": "index.js" }', 'index.js': 'export default { base: 40 };' },
+                'sub-pkg': { 'package.json': '{ "name": "sub-pkg", "type": "module" }', 'extra.js': 'export function one() { return 1; }' },
+                '@scope/pkg': { 'package.json': '{ "name": "@scope/pkg", "type": "module", "main": "index.js" }', 'index.js': 'export const one = 1;' },
+            };
+            for (const [name, files] of Object.entries(packages))
+            {
+                const directory = join(sourceDirectory, 'node_modules', name);
+                mkdirSync(directory, { recursive: true });
+                for (const [file, content] of Object.entries(files))
+                    writeFileSync(join(directory, file), content);
+            }
+            writeFileSync(sourcePath, `
+import plain from 'plain-pkg';
+import { one } from 'sub-pkg/extra.js';
+import { one as scopedOne } from '@scope/pkg';
+
+const run = (callback: (value: number) => Promise<number>) => callback(1);
+
+export async function answer(): Promise<number>
+{
+    const doubled = await run(async value => value * 2);
+    return plain.base + doubled - one() + scopedOne - 1;
+}
+`);
+
+            const result = spawnSync(process.execPath, [
+                join(repositoryRoot, 'dist/cli.js'),
+                sourcePath,
+                '-t',
+                'compiler/javascript',
+                '-p',
+                'full',
+                '-o',
+                outputPath,
+            ], { cwd: repositoryRoot, encoding: 'utf8' });
+
+            assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
+            const emitted = readFileSync(outputPath, 'utf8');
+            assert.match(emitted, /import plain from 'plain-pkg';/);
+            assert.match(emitted, /import \{ one \} from 'sub-pkg\/extra\.js';/);
+            assert.match(emitted, /import \{ one as scopedOne \} from '@scope\/pkg';/);
+            assert.match(emitted, /async \(?value\)? =>/);
+            const runtime = spawnSync(process.execPath, [
+                '--input-type=module',
+                '-e',
+                `import(${JSON.stringify(outputPath)}).then(async module => { if (await module.answer() !== 41) process.exit(1); })`,
+            ], { cwd: repositoryRoot, encoding: 'utf8' });
+            assert.equal(runtime.status, 0, `${runtime.stdout}\n${runtime.stderr}`);
         }
         finally
         {

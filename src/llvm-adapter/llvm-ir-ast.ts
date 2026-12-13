@@ -137,8 +137,12 @@ export interface LLVMIRFunction
     parameters: LLVMIRParameter[];
     blocks: LLVMIRBasicBlock[];
     linkage?: 'external' | 'internal' | 'private' | 'linkonce_odr';
-    /** function attributes of a declaration, e.g. `returns_twice` for setjmp */
+    /** function attributes, e.g. `returns_twice` for setjmp, `alwaysinline` for an `inline function` (inline-check.ts) */
     attributes?: string[];
+    /** the copy, in this module, of an inline function another module defines (vtable.ts `ensureFunctionDeclared`) */
+    inlineCopy?: boolean;
+    /** where the function is declared, for the errors about it (an inline function that is not pure) */
+    loc?: unknown;
 }
 
 export interface LLVMIRParameter

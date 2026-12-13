@@ -2,6 +2,11 @@
 
 // js-object first: this module is a plain (prototype based) class and needs the JSObject runtime emitted before it.
 import { JSObject } from './js-object';
+import { RuntimeFailure } from './failure.js';
+import { strlen } from 'std:libc';
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ExceptionRuntime } from './exceptions.js';
 
 // The standard `Error`. A plain class: instances are JSObjects, `new Error("x")` / `e.message` work like any class.
 export class Error
@@ -23,3 +28,44 @@ export class Error
         return this.message;
     }
 }
+
+// `TypeError`: what a write the object refuses throws (a read-only property, a getter alone, an object that is not extensible), and more
+export class TypeError extends Error
+{
+    constructor(message: string = "")
+    {
+        super(message);
+    }
+}
+
+/** a property name (a C string) as a string */
+function nameOf(key: ptr): string
+{
+    const length = strlen(key) as u32;
+    const bytes = new Uint8Array(length);
+    for (let i = 0 as u32; i < length; i++)
+        bytes[i] = key[i] as u8;
+    return new ECMAScriptString(bytes, 0 as u32) as unknown as string;
+}
+
+// The writes the object runtime refuses (js-object.tsn, `refused...`) throw here, where `TypeError` is known: a program that can catch
+// anything links this module. With no `catch` to reach, it returns and the object runtime says what stopped the program.
+JSObject.onRefusal((key: JSValue, reason: u32): void =>
+{
+    if (!ExceptionRuntime.canCatch())
+        return;
+    const name = nameOf(key as ptr);
+    if (reason === (1 as u32))
+        throw new TypeError("Cannot assign to read only property '" + name + "' of object");
+    if (reason === (2 as u32))
+        throw new TypeError("Cannot set property " + name + " of #<Object> which has only a getter");
+    if (reason === (3 as u32))
+        throw new TypeError("Cannot add property " + name + ", object is not extensible");
+    throw new TypeError("Cannot delete property '" + name + "' of #<Object>");
+});
+
+// ... and so do the failures of the runtime modules that do not link this one (failure.tsn)
+RuntimeFailure.onTypeError((message: string): void =>
+{
+    throw new TypeError(message);
+});

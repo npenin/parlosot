@@ -1,3 +1,5 @@
+import { ConstantExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
+import { isRuntimeSource } from '../../../../shared/source-root.js';
 /**
  * Monomorphization of generic native classes, and of the generic functions / methods that cannot be erased.
  *
@@ -25,7 +27,7 @@
 import { relative, dirname } from 'node:path';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
-import { declaredName, dependenciesOf, listedExports, templatesOf, type ClassTemplate, type ImportSpecifierNode, type TemplateHost } from './_templates.js';
+import { declaredName, dependenciesOf, listedExports, templatesOf, type ClassTemplate, type ImportSpecifierNode, type Instantiation, type TemplateHost } from './_templates.js';
 import { formatType } from './_type-match.js';
 
 export type Node = Record<string, unknown>;
@@ -33,6 +35,8 @@ export type Node = Record<string, unknown>;
 export const isObject = (value: unknown): value is Node => typeof value === 'object' && value !== null;
 /** type nodes that are shared leaves: never cloned, never visited */
 const keepsErased = (name: string): boolean => hiddenConstructorArgumentsOf(name) !== undefined;
+/** value types have a representation of their own (C#: one copy each); everything else is a reference, held as a slot */
+const VALUE_TYPE = /^(number|boolean|bigint|[iuf](8|16|32|64))$/;
 const LEAF_KINDS = new Set(['class', 'primitive', 'native']);
 const SKIPPED_KEYS = new Set(['loc', 'parent', 'overloads']);
 /** past this many clones of one template, it is taken to instantiate itself forever (`f<T>` calling `f<Box<T>>`) */
@@ -110,6 +114,14 @@ export function cloneWith(value: unknown, bindings: Map<string, unknown>, memo =
         return memo.get(value);
     if ((value.kind === 'typeRef' || value.kind === 'typeParam') && typeof value.name === 'string' && !value.base && bindings.has(value.name))
         return bindings.get(value.name);
+    // the types a template already holds keep their members in maps: an object made from the prototype alone is not one
+    if (value instanceof Map)
+    {
+        const map = new Map<unknown, unknown>();
+        memo.set(value, map);
+        (value as unknown as Map<unknown, unknown>).forEach((child, key) => map.set(key, cloneWith(child, bindings, memo)));
+        return map;
+    }
     // keep the prototype: expression nodes are class instances whose `type` is a getter
     const copy: Node = Object.create(Object.getPrototypeOf(value));
     memo.set(value, copy);
@@ -224,6 +236,10 @@ export class Monomorphizer
     private readonly adopted = new Map<string, ClassTemplate>();
     /** local name of an imported template -> its declared name */
     private readonly aliases = new Map<string, string>();
+    /** the local names of `slice` from `std:unsafe` */
+    private readonly sliceNames = new Set<string>();
+    /** imported names for a template applied to its arguments (`Uint8Array` for `TypedArray<u8>`): written as the copy they name */
+    private readonly instantiations = new Map<string, Instantiation>();
     private path = '';
     private program: { statements?: unknown[] } = {};
     private host: TemplateHost | undefined;
@@ -245,10 +261,24 @@ export class Monomorphizer
             this.adopt(template);
         for (const [local, template] of own.imported)
             this.adopt(template, local);
-        // an imported template is not a value of its module: only its clones are (a copy: the module is still linked)
+        // `slice` of `std:unsafe`, under its local names: its calls are rewritten (`sliceCall`); the import binds nothing at run time
+        for (const statement of statements as Node[])
+            if (statement.statementKind === 'import-declaration' && statement.from === 'std:unsafe')
+            {
+                for (const specifier of statement.imports as ImportSpecifierNode[])
+                    if (specifier.name === 'slice')
+                        this.sliceNames.add(specifier.alias ?? specifier.name);
+                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => ({ ...specifier, typeOnly: true }));
+            }
+        for (const [local, instantiation] of own.importedInstantiations)
+        {
+            this.adopt(instantiation.template);
+            this.instantiations.set(local, instantiation);
+        }
+        // an imported template is not a value of its module: only its clones are (a copy: the module is still linked); nor is a name for one of its clones
         for (const statement of statements as Node[])
             if (statement.statementKind === 'import-declaration')
-                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => own.imported.has(specifier.alias ?? specifier.name) ? { ...specifier, typeOnly: true } : specifier);
+                statement.imports = (statement.imports as ImportSpecifierNode[]).map(specifier => own.imported.has(specifier.alias ?? specifier.name) || own.importedInstantiations.has(specifier.alias ?? specifier.name) ? { ...specifier, typeOnly: true } : specifier);
         for (const [name, methods] of own.methods)
         {
             const declaration = statements.map(classDeclarationOf).find(candidate => candidate?.name === name)!;
@@ -345,7 +375,8 @@ export class Monomorphizer
             if (from === template.module.path || from.startsWith('.'))
             {
                 const target = from === template.module.path ? from : template.module.host?.load(template.module.path, from)?.path ?? from;
-                const path = relative(dirname(this.path), target).replace(/\.(tsn|ts|js)$/, '');
+                // (written as the runtime's modules write theirs, `./name.js`: it resolves from a `.ts` module too)
+                const path = relative(dirname(this.path), target).replace(/\.(tsn|ts|js)$/, '.js');
                 source = path.startsWith('.') ? path : `./${path}`;
             }
             const bound = [...statements, ...this.pendingImports].find(statement => statement.statementKind === 'import-declaration'
@@ -357,7 +388,8 @@ export class Monomorphizer
                 this.errors.push(`The generic class '${template.name}' uses '${local}' of its module, which this module declares too`);
                 continue;
             }
-            this.pendingImports.push({ statementKind: 'import-declaration', from: source, imports: [{ ...specifier }], loc: template.node.loc });
+            // (marked: not an import of the program's own, which other phases read as "another of its modules")
+            this.pendingImports.push({ statementKind: 'import-declaration', from: source, imports: [{ ...specifier }], loc: template.node.loc, compilerAdded: true });
             this.host?.link(source, specifier);
             this.linked.push({ source, specifier });
         }
@@ -442,6 +474,10 @@ export class Monomorphizer
         const keys = typeArgs.map(arg => typeKey(arg, this.params));
         if (keys.some(key => key === undefined))
             return undefined;
+        // A class that is told at run time what its slots hold (`hiddenConstructorArgumentsOf`) has one copy for every
+        // reference type, the erased class: the call sites box and unbox (generics design, JSVALUE_REFACTOR_PLAN.md)
+        if (hiddenConstructorArgumentsOf(name) && keys.some(key => !VALUE_TYPE.test(key as string)))
+            return undefined;
         const mangled = this.mangle(name, keys as string[]);
         if (!this.classes.has(mangled))
         {
@@ -451,6 +487,10 @@ export class Monomorphizer
             clone.name = mangled;
             clone.types = undefined;
             const origin = this.adopted.get(name)!;
+            // a copy of a runtime class (native code) keeps the runtime's representations wherever it is made: every module emits its own
+            // copy of the same symbol, so an optional `number` must be what the runtime's copy has (a raw `double`), not a boxed value
+            if (isRuntimeSource(origin.module.path))
+                markRuntimeScalars(clone, typeArgs);
             // other modules can make the same clone, and call its template methods on a value they are given
             if (origin.shared)
                 Object.assign(clone, { sharedLinkage: true, monomorphicOrigin: { template: origin, typeArgs } });
@@ -497,6 +537,23 @@ export class Monomorphizer
     }
 
     /** rewrites the uses of class templates inside `root` */
+    /** `slice(View, pointer, length)` of `std:unsafe`, written as a call of the view class's static method */
+    private sliceCall(call: Node): void
+    {
+        const [view, pointer, length] = call.arguments as Node[];
+        let name = (view as { name?: unknown }).name;
+        const instantiation = typeof name === 'string' ? this.instantiations.get(name) : undefined;
+        if (instantiation)
+            name = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+        if (typeof name !== 'string')
+            return;
+        const loc = (call as { loc?: unknown }).loc;
+        const written = call as unknown as { source: unknown, method: unknown, arguments: unknown[] };
+        written.source = Object.assign(new ParameterExpression(name), { loc });
+        written.method = Object.assign(new ConstantExpression('overPointer'), { loc });
+        written.arguments = [pointer, length];
+    }
+
     rewrite(root: unknown): void
     {
         // a call expression is a `new` when an instantiate expression holds it
@@ -523,6 +580,18 @@ export class Monomorphizer
             for (const [key, child] of Object.entries(value))
                 if (!SKIPPED_KEYS.has(key))
                     visit(child);
+            // `Uint8Array` (imported, `const Uint8Array = TypedArray<u8>`) as a type: the copy it names
+            if (value.kind === 'typeRef' && !value.base && typeof value.name === 'string' && this.instantiations.has(value.name) && !(Array.isArray(value.typeArgs) && value.typeArgs.length))
+            {
+                const instantiation = this.instantiations.get(value.name)!;
+                const mangled = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+                if (mangled)
+                {
+                    value.name = mangled;
+                    value.typeArgs = [];
+                    return;
+                }
+            }
             // `Box<number>` as a type
             const base = value.base as Node | undefined;
             if (value.kind === 'typeRef' && isObject(base) && (base.kind === 'typeRef' || base.kind === 'class') && typeof base.name === 'string' && this.has(base.name) && Array.isArray(value.typeArgs) && value.typeArgs.length)
@@ -537,9 +606,32 @@ export class Monomorphizer
                     return;
                 }
             }
+            // `Box<number>` as a value (an instantiation expression: the name carries the arguments)
+            if (value.type === 'param' && typeof value.name === 'string' && this.has(value.name) && Array.isArray(value.typeArgs) && value.typeArgs.length)
+            {
+                const mangled = this.specializeClass(this.templateName(value.name), value.typeArgs);
+                if (mangled)
+                {
+                    value.name = mangled;
+                    value.typeArgs = undefined;
+                    return;
+                }
+            }
             // `new Box<number>(..)`
             const method = value.method as Node | undefined;
-            if (value.source === null && isObject(method) && typeof method.name === 'string' && this.has(method.name) && Array.isArray(value.typeArgs) && value.typeArgs.length
+            // `slice(Int32Array, pointer, length)`: the view `Int32Array.overPointer(pointer, length)`
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.sliceNames.has(method.name) && Array.isArray(value.arguments) && value.arguments.length === 3)
+                this.sliceCall(value);
+            // `new Uint8Array(n)` with an imported name for a copy: that copy
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.instantiations.has(method.name) && 'arguments' in value && instantiations.has(value))
+            {
+                const instantiation = this.instantiations.get(method.name)!;
+                const mangled = this.specializeClass(instantiation.template.name, instantiation.typeArgs);
+                if (mangled)
+                    method.name = mangled;
+            }
+            // (`!`: a `null` source reads as `undefined` in the natively built compiler)
+            if (!value.source && isObject(method) && typeof method.name === 'string' && this.has(method.name) && Array.isArray(value.typeArgs) && value.typeArgs.length
                 && 'arguments' in value && instantiations.has(value))
             {
                 const mangled = this.specializeClass(this.templateName(method.name), value.typeArgs);
@@ -552,6 +644,46 @@ export class Monomorphizer
         };
         visit(root);
     }
+}
+
+/**
+ * marks the `number` and `boolean` types written in a copy of a runtime class (not those of its type arguments): optional ones stay raw
+ * (`inferred-type.ts`). Each is replaced by a marked copy: a leaf type is shared (with the template, other copies, the built-in types).
+ */
+function markRuntimeScalars(root: unknown, typeArgs: unknown[]): void
+{
+    const isScalar = (value: unknown): boolean => isObject(value) && (value.kind === 'primitive' || value.kind === 'typeRef' && !value.base)
+        && (value.name === 'number' || value.name === 'boolean');
+    // (the type arguments are the program's own types, held by the copy as they are: they keep the program's representation)
+    const program = new Set<object>();
+    const collect = (value: unknown): void =>
+    {
+        if (!isObject(value) || program.has(value))
+            return;
+        program.add(value);
+        for (const child of Object.values(value))
+            collect(child);
+    };
+    collect(typeArgs);
+    const seen = new Set<object>();
+    const visit = (value: unknown): void =>
+    {
+        if (!isObject(value) || seen.has(value) || program.has(value))
+            return;
+        seen.add(value);
+        const container = value as Record<string, unknown>;
+        for (const key of Object.keys(container))
+        {
+            if (key === 'loc')
+                continue;
+            const child = container[key];
+            if (isScalar(child) && !program.has(child as object))
+                container[key] = { ...(child as object), runtimeScalar: true };
+            else
+                visit(child);
+        }
+    };
+    visit(root);
 }
 
 /** one per module program: a module inferred again (an import cycle) finds its templates already taken out */

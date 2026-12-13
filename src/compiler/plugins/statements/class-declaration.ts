@@ -15,11 +15,26 @@ import type { ClassProperty, ClassMethod, ClassAccessor } from '../../../parser/
 import type { Located, MaybeLocated } from '../../../shared/extensions.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 import { augmentResults } from '../../../pipeline/runner.js';
-import { ExpressionType, ParameterExpression } from '../../../parser/expressions/index.js';
+import { CallExpression, ConstantExpression, ExpressionType, ParameterExpression } from '../../../parser/expressions/index.js';
+import { BraceBlockStatementPlugin } from './block-statement.js';
+import type { BlockStatement } from '../../../parser/statements/index.js';
 import { parseInModifierScope } from '../../../shared/modifier-scope.js';
 
 
 const ClassToken = new Token('class');
+// `struct`: a value type, declared like a native class
+const StructToken = new Token('struct');
+const structDeclarationStart = /struct\s+[A-Za-z_$][A-Za-z0-9_$]*\s*[<{]/;
+
+/** whether `struct Name {` (or `struct Name<`) is next: a declaration, not the name `struct` */
+function startsStruct(source: StringCursor): boolean
+{
+    const view = source.freeze() as StringCursor;
+    return !!view.exec(structDeclarationStart);
+}
+
+/** names given to anonymous class expressions (`$class0`, …) */
+let nextAnonymousClass = 0;
 const AbstractToken = new Token('abstract');
 const implementsToken = new Token('implements');
 const extendsToken = new Token('extends');
@@ -52,6 +67,8 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
     initializeParser(parser: Parser<TNative>): void
     {
         ClassToken.registerKeyword(parser);
+        // (`struct` is not reserved: `struct` followed by a name starts a declaration, elsewhere it is a name like any other)
+        StructToken.registerKeyword(parser, true);
         AbstractToken.registerKeyword(parser);
         // ExportToken.registerKeyword(parser);
         initializeClassMemberTokens(parser);
@@ -71,13 +88,13 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             return false;
 
 
-        if (ClassToken.can_parse(source))
+        if (ClassToken.can_parse(source) || startsStruct(source))
             return true;
 
-        // `abstract` and any extension-registered modifiers must be followed by `class`
+        // `abstract` and any extension-registered modifiers must be followed by `class` (or `struct`)
         const view = source.freeze();
         ClassDeclarationPlugin.parseClassModifiers(view, context, parser);
-        return ClassToken.can_parse(view);
+        return ClassToken.can_parse(view) || startsStruct(view);
 
         // const exportView = ExportToken.peek(source, /\s/);
         // if (!exportView)
@@ -112,17 +129,24 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         }
         source.skipWhitespaceAndComments(context.tokens);
 
-        if (!ClassToken.parse(source))
+        const isStruct = StructToken.parse(source);
+        if (!isStruct && !ClassToken.parse(source))
         {
             return context.reportRecoverableError(`Expected 'class' keyword`, source.getPosition());
         }
-        context.tokens.push({ start: source.offset - ClassToken.value.length, end: source.offset, type: 'keyword' });
+        context.tokens.push({ start: source.offset - (isStruct ? StructToken : ClassToken).value.length, end: source.offset, type: 'keyword' });
+        // a struct is a native class held by value
+        if (isStruct)
+            Object.assign(modifiers, { isNative: true, isValue: true });
 
 
         source.skipWhitespaceAndComments(context.tokens);
 
         // Parse class name
-        const name = parser.readIdentifier(source);
+        // a class expression may have no name (`const C = class { .. }`): it gets one of its own
+        // (`class extends Base { .. }`: no name, `extends` is not one)
+        const name = (/^extends(?![\w$])/.test(source.string.slice(source.offset, source.offset + 8)) ? undefined : parser.readIdentifier(source))
+            ?? (context.currentMode === 'expressions' ? `$class${nextAnonymousClass++}` : undefined);
         if (!name)
         {
             return context.reportRecoverableError(`Expected class name`, source.getPosition());
@@ -236,12 +260,42 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
         const methods: (Located & ClassMethod<TNative>)[] = [];
         const accessors: (Located & ClassAccessor<Type<TNative>>)[] = [];
         let constructor: (Located & ClassMethod<TNative>) | undefined;
+        let indexSignature: { keyType: Type<TNative>; valueType: Type<TNative> } | undefined;
+        let staticBlocks = 0;
 
         while (!source.eof && source.char !== '}')
         {
             source.skipWhitespaceAndComments(context.tokens);
 
             if (source.char === '}') break;
+            // `;` alone is an empty class element
+            if (source.read(';'))
+                continue;
+
+            // `static { .. }`: a static method run once, in order with the static fields (it initializes one)
+            const blockStart = source.getPosition();
+            if (name && source.exec(/static\s*(?=\{)/))
+            {
+                context.tokens.push({ start: blockStart.offset, end: blockStart.offset + 'static'.length, type: 'keyword' });
+                const body = new BraceBlockStatementPlugin<TNative>().parse(source, context, parser);
+                if (!body.success || !body.output)
+                    return context;
+                const loc = { start: blockStart, end: source.getPosition() };
+                const block = body.output as Located & BlockStatement;
+                const blockName = `tsn_static_block${staticBlocks++}`;
+                // (it gives a value, so that the field it initializes has a type)
+                (block.statements as unknown[]).push({ statementKind: 'return', value: Object.assign(new ConstantExpression(0), { loc }), loc });
+                methods.push({
+                    type: 'function-declaration', name: blockName, isAsync: false, isOwned: false, parameters: [], returnType: undefined, generic: undefined,
+                    body: block, visibility: 'public', static: true, loc,
+                } as unknown as Located & ClassMethod<TNative>);
+                const call = Object.assign(new CallExpression(
+                    Object.assign(new ParameterExpression(name), { loc }) as any,
+                    Object.assign(new ConstantExpression(blockName), { loc }) as any, [], false), { loc });
+                properties.push({ statementKind: 'class-property', name: `${blockName}$done`, optional: false, visibility: 'public', static: true, readonly: false, initializer: call, loc } as unknown as ClassProperty<Type<TNative>>);
+                source.skipWhitespaceAndComments(context.tokens);
+                continue;
+            }
 
             // Parse a class member using the plugins
             const member = parseInModifierScope(parser, modifiers, () => parser.parse<Located & (ClassProperty<Type<TNative>> | ClassMethod<TNative> | ClassAccessor<Type<TNative>>)>(source, context, parser));
@@ -252,7 +306,7 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             }
 
             // Categorize the member based on its statementKind
-            const kind = member.output && 'statementKind' in member.output ? member.output?.statementKind : member.output?.type;
+            const kind: string | undefined = member.output && 'statementKind' in member.output ? member.output?.statementKind : member.output?.type;
 
             switch (kind)
             {
@@ -272,6 +326,15 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
                     accessors.push(member.output as Located & ClassAccessor<Type<TNative>>);
                     source.skipWhitespaceAndComments(context.tokens);
                     parser.tryReadEndOfStatement(source);
+                    break;
+
+                case 'class-index-signature':
+                    {
+                        const signature = member.output as unknown as { keyType: Type<TNative>; valueType: Type<TNative> };
+                        indexSignature = { keyType: signature.keyType, valueType: signature.valueType };
+                        source.skipWhitespaceAndComments(context.tokens);
+                        parser.tryReadEndOfStatement(source);
+                    }
                     break;
             }
 
@@ -297,6 +360,7 @@ export class ClassDeclarationPlugin<TNative> implements ParserWalkerPlugin<Locat
             constructor,
             extends: bases[0],
             implements: ifaces.length > 0 ? ifaces : undefined,
+            indexSignature,
             types: gen?.output?.kind === 'generic' ? gen?.output?.typeParams : undefined,
             loc: { start, end: source.getPosition() }
         };

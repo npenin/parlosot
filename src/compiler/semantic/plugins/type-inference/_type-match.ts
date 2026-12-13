@@ -144,6 +144,10 @@ type MatchResult<T, TFunc extends FunctionType<T>> = { fn: TFunc; totalScore: nu
 
 function tryMatchCandidate<Kind, TFunc extends FunctionType<Kind>>(fn: TFunc, args: Type<Kind>[]): MatchResult<Kind, TFunc> | null
 {
+    // an operator may limit the operand types it is a candidate for (`acceptsArguments`)
+    const gate = (fn as { acceptsArguments?: (argumentTypes: Type<Kind>[]) => boolean }).acceptsArguments;
+    if (gate && !gate(args))
+        return null;
     // Optionally infer generic type params first
     const typeEnv: Map<string, Type<Kind>> = fn.typeParams?.length
         ? inferTypeParams(fn, args)   // see Step 5
@@ -256,8 +260,9 @@ function collectTypeParamBindings<Kind>(
 
     // typeRef WITH type args, e.g. Array<T> written as a typeRef instead of
     // a GenericType — recurse the same way, matched by name + arity.
+    // (a reference may name its class only through its base: `{ base: class Pointer, typeArgs: [i32] }`)
     if (paramType.kind === "typeRef" && argType.kind === "typeRef"
-        && paramType.typeArgs?.length && paramType.name === argType.name
+        && paramType.typeArgs?.length && paramType.name === referenceName(argType)
         && paramType.typeArgs.length === (argType.typeArgs?.length ?? 0))
     {
         const paramTypeArgs = (paramType as TypeReference<Kind>).typeArgs!;
@@ -452,6 +457,17 @@ function _objEqual<Kind>(a: ObjectType<Kind>, b: ObjectType<Kind>, seen: Seen): 
 //  `target` is expected — no coercion needed.
 // ════════════════════════════════════════════════════════════════════
 
+/** the class a reference names: its own name, or its base's (`{ base: class Pointer, typeArgs: [i32] }`) */
+function referenceName<Kind>(reference: TypeReference<Kind>): string | undefined
+{
+    if (reference.name !== undefined)
+        return reference.name;
+    const base = reference.base;
+    if (base && base.kind === 'class')
+        return base.name;
+    return undefined;
+}
+
 export function isAssignableTo<Kind>(
     source: Type<Kind>,
     target: Type<Kind>,
@@ -567,6 +583,18 @@ export function isAssignableTo<Kind>(
     {
         const shape = resolveObjectType(source.instanceType, env);
         return shape ? _objAssignable(shape, target, env, seen) : false;
+    }
+
+    // two references to the same class with the same arguments, one naming it (`Pointer<i32>`), the other only through its base
+    if (source.kind === "typeRef" && target.kind === "typeRef" && source.typeArgs?.length && source.typeArgs.length === target.typeArgs?.length)
+    {
+        const sourceName = referenceName(source);
+        const targetName = referenceName(target);
+        if (sourceName !== undefined && sourceName === targetName)
+        {
+            const targetArgs = target.typeArgs;
+            return source.typeArgs.every((argument, i) => typesEqual(argument, targetArgs[i]!));
+        }
     }
 
     // ── Class → Class (nominal + inheritance) ─────────────────────
@@ -1411,7 +1439,8 @@ function subst<Kind>(type: Type<Kind>, env: Map<string, Type<Kind>>): Type<Kind>
                 const v = subst(o.indexSignature.valueType, env);
                 if (k !== o.indexSignature.keyType || v !== o.indexSignature.valueType)
                 {
-                    newIdx = { keyType: k, valueType: v };
+                    // (the rest kept: `keyPrefix`, the names a mapped type `[key in `can_${P}`]` covers)
+                    newIdx = { ...o.indexSignature, keyType: k, valueType: v };
                     propsChanged = true;
                 }
             }

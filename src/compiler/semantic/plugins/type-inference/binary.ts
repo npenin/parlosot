@@ -27,7 +27,7 @@ import { applyFacts, factsOf, wrapNarrow, widen, type NarrowingFact } from './_n
 import { unionOf } from './_type-match.js';
 import { contextualizeLambdas, contextualizeObjectLiteral, insertImplicitCast } from './_implicit-casts.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
-import { ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
+import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 
 export class TypeInferenceBinaryExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & BinaryExpression<Located & ExpressionLite>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>
@@ -91,6 +91,17 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                             const assigned = (expression.left as unknown as { name?: unknown }).name;
                             contextualizeObjectLiteral(expression.right, typeof assigned === 'string' ? context.lookupVariable(assigned)?.type : context.getType(expression.left), context);
                         }
+                        // `if (x === undefined) x = load();`: what was known about `x` no longer holds
+                        const assignedName = (expression.left as unknown as { name?: unknown }).name;
+                        if (expression.operator === '=' && typeof assignedName === 'string')
+                        {
+                            const variable = context.lookupVariable(assignedName);
+                            if (variable?.declaredType)
+                            {
+                                context.registerVariable({ name: assignedName, type: variable.declaredType, declaredType: variable.declaredType, mutable: variable.mutable, exported: false });
+                                context.setType(expression.left, variable.declaredType);
+                            }
+                        }
                         if (expression.operator === '=')
                         {
                             adoptDeclaredTypeArguments(context, expression.right, context.getType(expression.left));
@@ -100,6 +111,9 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                             const target = typeof name === 'string' ? context.lookupVariable(name)?.type : context.getType(expression.left);
                             if (target?.kind === 'primitive' && (target.name === 'any' || target.name === 'unknown'))
                                 contextualizeObjectLiteral(expression.right, target, context);
+                            // a literal stored into a native array type (`later = [1, 2]` into a `u32[]`) is built as that type
+                            else if ((expression.right as { newType?: string }).newType === '[')
+                                contextualizeObjectLiteral(expression.right, context.getType(expression.left) ?? target, context);
                         }
                     }
                     finally
@@ -188,6 +202,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     }
                     if (!context.getType(newExp))
                         context.setType(newExp, wrapNarrow(inferredType.returnType ?? inferredType, allFacts) ?? inferredType.returnType);
+                    // the receiver of a synthesized `ECMAScriptString.concat(a, b)` is typed with it (the call is not always walked again)
+                    const receiver = (newExp as { source?: { value?: unknown } }).source;
+                    if (receiver && receiver.value === ECMAScriptStringMarker && !context.getType(receiver as never))
+                        context.setType(receiver as never, ecmascriptStringType as Type<any>);
                     // a tree walked again by another inference context types this call from here
                     (newExp as { synthesizedType?: unknown }).synthesizedType = context.getType(newExp);
                     return context.pass(newExp);
@@ -195,7 +213,9 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 else
                 {
                     // `x && f(x)` / `x || y` with an operand that is not a boolean: the value of one of the operands (what `x && f(x)` holds when `x` is falsy is its absence)
-                    const valueType = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right)) : undefined;
+                    // (an operator declared `resultIsLeft`, `pointer + count`: its result is of the type of its left operand)
+                    const valueType = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right))
+                        : (inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined;
                     context.setType(expression, wrapNarrow(valueType ?? inferredType.returnType, allFacts) ?? valueType ?? inferredType.returnType);
                 }
 
@@ -213,7 +233,8 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
 function combineShortCircuitFacts(left: NarrowingFact<any>[], right: NarrowingFact<any>[], shortCircuit: 'whenTrue' | 'whenFalse' | undefined,
     declared: (key: string) => Type<any> | undefined): NarrowingFact<any>[]
 {
-    if (!shortCircuit || !left.length || !right.length)
+    // (an operand without facts narrows nothing: the keys of the other one are not narrowed on the side where either decided the result)
+    if (!shortCircuit)
     {
         const everything: NarrowingFact<any>[] = [];
         for (const fact of left)

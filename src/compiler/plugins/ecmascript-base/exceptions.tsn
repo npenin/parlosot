@@ -37,6 +37,14 @@ export class ExceptionRuntime
         top = top.next;
     }
 
+    /** whether a `throw` here would reach a `catch` */
+    static canCatch(): boolean
+    {
+        if (top)
+            return true;
+        return false;
+    }
+
     static raise(value: JSValue): void
     {
         thrown = value;

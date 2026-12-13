@@ -61,8 +61,8 @@ function rejects(source: string, message: RegExp): void
 describe('Lend, refused', () =>
 {
     for (const [what, body, message] of [
-        ['reading the value of a handle', 'let h = Lend.run(make); return h.value.x;', /A Lend is opaque/],
-        ['reading it through a declared type', 'let h: Lend<Vec> = Lend.run(make); let v = h.value; return 0 as i32;', /A Lend is opaque/],
+        ['reading the value of a handle', 'let h = Lend.run(make); return h.value.x;', /'value' is private to Lend/],
+        ['reading it through a declared type', 'let h: Lend<Vec> = Lend.run(make); let v = h.value; return 0 as i32;', /'value' is private to Lend/],
         ['building a handle by hand', 'let h = new Lend<i32>(1 as i32); return 0 as i32;', /made by Lend\.run or Lend\.of/],
         ['taking an owned value out', 'let h = Lend.run(make); let v = h.take(); return 0 as i32;', /only owned code can/],
         ['taking it out of the result of a chain', 'let v = Lend.run(make).take(); return 0 as i32;', /only owned code can/],

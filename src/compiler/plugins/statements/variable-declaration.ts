@@ -21,6 +21,7 @@ import type { Modifiers } from './class-member-utils.js';
 import { parseBorrowPrefix } from '../../../shared/borrow-syntax.js';
 
 const letToken = new Token('let');
+export const varToken = new Token('var');
 export const constToken = new Token('const');
 const assignToken = new Token('=');
 const exportToken = new Token('export');
@@ -57,6 +58,7 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
     {
         exportToken.registerKeyword(parser);
         letToken.registerKeyword(parser);
+        varToken.registerKeyword(parser);
         constToken.registerKeyword(parser);
         assignToken.registerKeyword(parser);
     }
@@ -64,7 +66,7 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
     can_parse(source: StringCursor, context: ParseContext, parser: Parser<TNative>, previous?: ExpressionLite): boolean
     {
         if (context.currentMode !== 'statements' && context.currentMode !== 'exports') return false;
-        return letToken.can_parse(source, /\s/) || constToken.can_parse(source, /\s/);
+        return letToken.can_parse(source, /\s/) || constToken.can_parse(source, /\s/) || varToken.can_parse(source, /[\s[{]/);
 
         // const frozen = source.freeze();
         // if (!exportToken.parse(frozen))
@@ -86,7 +88,22 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
 
         if (!name)
         {
+            // a parameter pattern with defaults inside (`([a = 1, { b = 2 }])`) is read like the pattern of a `let`: as an expression
+            // literal (one without keeps the parameter reading, whose shape typing from the callee relies on)
+            let asExpression = false;
+            if (context.currentMode === 'parameter' && (source.char === '[' || source.char === '{'))
+            {
+                const view = source.freeze();
+                const close = source.char === '[' ? ']' : '}';
+                view.read(source.char);
+                if (parser.fastForwardToClosingPair(view, close))
+                    asExpression = /=(?![=>])/.test(source.string.slice(source.offset + 1, view.offset).replace(/==+|=>|[!<>]=/g, ''));
+            }
+            if (asExpression)
+                context.enterMode('expressions');
             const patternResult = parser.parseWithPostfix(source, context, 1);
+            if (asExpression && !context.exitMode('expressions').success)
+                return context;
             augmentResults(context, patternResult);
 
             if (!patternResult.success)
@@ -170,12 +187,15 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         const isExported = context.currentMode === 'exports';
 
         const isConst = constToken.parse(source);
-        if (context.currentMode !== 'parameter' && !isConst && !letToken.parse(source))
+        const isVar = !isConst && varToken.parse(source);
+        if (context.currentMode !== 'parameter' && !isConst && !isVar && !letToken.parse(source))
         {
-            return context.reportRecoverableError(`Expected 'let' or 'const'`, source.getPosition());
+            return context.reportRecoverableError(`Expected 'let', 'const' or 'var'`, source.getPosition());
         }
         if (isConst)
             context.tokens.push({ start: source.offset - constToken.value.length, end: source.offset, type: 'keyword' })
+        else if (isVar)
+            context.tokens.push({ start: source.offset - varToken.value.length, end: source.offset, type: 'keyword' })
         else if (context.currentMode !== 'parameter')
             context.tokens.push({ start: source.offset - letToken.value.length, end: source.offset, type: 'keyword' })
 
@@ -260,6 +280,7 @@ export class VariableDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
                 exported: !!isExported,
                 declaredType: decl.output.declaredType,
                 initializer: decl.output.initializer,
+                ...(isVar ? { isVar: true } : {}),
                 loc: { start: nextStart, end: declarationEnd }
             } as Located & VariableDeclaration<TNative>);
             // (a loop: the natively compiled dialect has no call spread)

@@ -1,0 +1,276 @@
+# Roadmap
+
+Consolidated open task list, written 2026-12-11 on branch `shapes` (arrays and pointers brought up to date 2026-12-12). Details, history and the reasons stay in the source files
+named after each section (`→ FILE §`); this file only lists what is left. When a task is done, tick it here and record it in
+its source file as before.
+
+Done tasks were left out, as were tasks that are obsolete. See "Sources" at the end.
+
+---
+
+## 1. Self-host (stage 2 and beyond)
+
+→ `agent-guide/state-glossary.md` §13a, `SELF_HOST_PLAN.md`
+
+The fixed point was reached on 2026-12-09. The Node-built and native-built compilers write the same IR for all 396 files (2026-12-10).
+
+- [ ] A real command to build stage 2. Today the IR files are linked by hand, in dependency order, with the collector.
+- [ ] Stage 2 build cost: about 30 min and 13.7 GB without optimization. Profile it.
+- [ ] Native parse speed: the collector and `RegExp.run` dominate. Whitespace and comments are skipped again on every backtrack.
+- [ ] `a?.b` on a number is boxed even when the source can never be absent.
+- [ ] Errors of a module that is imported only for types are no longer reported.
+- [ ] `import.ts` inference turns load exceptions into warnings.
+- [ ] `async` works only at module top level.
+- [ ] `A.prototype` is unsupported.
+- [ ] A named recursive function expression cannot be typed.
+- [ ] Typing runtime modules twice fails in `uint8array.tsn`.
+- [ ] Some compiler files fail to compile alone (module order).
+- [ ] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown.
+
+## 2. Open compiler bugs (LLVM backend)
+
+→ `agent-guide/state-glossary.md` §13b
+
+- [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
+- [ ] A barrel module that only re-exports still compiles and links what it re-exports (needs tree shaking).
+- [ ] Classes reached through a re-export or through `import * as ns` / `new ns.Node()` are not renamed (`_qualify-classes.ts`). Neither are exported functions reached that way.
+- [ ] A native-built compiler call to the erased `Map.get` has a `%class.JSObject*` result and no bitcast (15 IR files differed on 2026-12-09; `convertResult` in `erasure.ts`). Re-check after the 12-10 fix.
+- [ ] An array of an ECMAScript class (`[new ParameterExpression(..)]`) is stamped `opaqueSlots` (9), so its objects get wrapped as `JSNative` when read as `any`.
+
+## 3. Values: JSValue, generics, arrays
+
+→ `JSVALUE_REFACTOR_PLAN.md`, `DYNAMIC_CALL_PLAN.md`, `VALUES_AND_GC.md`
+
+JSValue refactor (steps 1, 2 and 4 are done; step 5 is partly done):
+- [ ] Step 3: remove the string header. Tried and not committed. It breaks the native self-compile because of the kind-2 `Map` / `Set`. Pick a way out: tag at the call, do step 6 first, or type the 109 sites.
+- [ ] Step 5: native integers and booleans in slots (waits on the native/ECMAScript split); `Map` / `Set` / `RegExp` elements need `JSNative` on store.
+- [ ] Step 7: replace the `if (tag === ..)` chains of `value.tsn` with a generated per-kind dispatch (a "kind operators" plan is still to write).
+
+Generics (C# style):
+- [ ] Decide step (c) for generic classes other than `Map` / `Set`: share only the pass-through members, adopt the C# rule (members of `T` only through `extends`), or keep one copy per type.
+- [ ] Step (d): remove the remaining `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
+- [ ] Generic iterator classes (`SetIterator<T>`), once step (c) covers all generic classes.
+- [ ] Native generics: `new Box(5)` without explicit type arguments, generic methods and functions, plain (non-native) generic classes.
+
+Native arrays as `TypedArray<T>`:
+- [x] `ptr[]` is a `TypedArray<ptr>`; the runtime's growing lists are `ECMAScriptArray<ptr>`.
+- [x] Indexing a variable declared `ECMAScriptArray<i32>` / `Array<i32>` reads the element type.
+- [ ] Delete `kind`, `stampArray` and `array-kinds.ts` (needs the step 5 items above).
+- [x] `TypedArray` methods (`at`, `slice`, `subarray`, `set`, `map`, `forEach`, `indexOf`, `includes`, `reverse`); `Uint8Array` is `TypedArray<u8>`.
+- [x] Indexer syntax (`[index: number]: T;` in a class body); the emitters still recognise the `TypedArray` struct by name.
+- [x] A negative index is reported signed; a `number` index above 2^31 needs no cast.
+- [x] `private` and `protected` are enforced, in generic method copies too.
+
+No pointers in the language (→ `SPAN_PLAN.md`):
+- [x] 1. Value types: `struct`.
+- [x] 2. `ArrayBuffer` owns memory; typed arrays are views over one (`Int8Array` .. `Float64Array`).
+- [x] 3. The C boundary: typed arrays as buffers, `FILE` handles, `std:unsafe` (`Pointer`, `slice`); raw-memory functions are the runtime's alone.
+- [ ] 4. C strings (property names, the other `char*` uses) become `Uint8Array` views.
+- [ ] 5. Identity hash and function references, instead of addresses and function pointers.
+- [ ] 6. `JSValue` without pointers: the word operations of `value.tsn` become compiler-provided operations.
+- [ ] 7. Delete `ptr` and `RawPointer<T>` (user code can still write `ptr`; `lib:` header bindings type pointers as `ptr`).
+- [ ] Gaps of 1 to 3: `a.b.c.x = 1` and a struct field of an ECMAScript object are written to a copy; `null` for a struct and `===` on
+  structs are not refused; `DataView`, `BigInt64Array`; `number` lengths and offsets in the view constructors.
+
+Encoding and memory:
+- [ ] Keep `null` apart from `undefined` in typed storage (a `null` type through inference and lowering).
+- [ ] Symbol (tag 12) and BigInt (tag 14) are done. Still open: `i64` / `u64` boxed as BigInt
+  or kept out of boxed storage.
+- [ ] Remove the bare-pointer rule and `Value.rawSlot` (uniform closure entry).
+- [ ] Out-of-range reads of number and boolean arrays (and a generic `v?: T` holding a number) give garbage or `NaN`.
+- [ ] GC: `GC_malloc_atomic` for byte buffers; verify Linux and x86_64; musl builds do not collect.
+- [x] Decide inlining: compiler-emitted (the property cache check at each site, and `inline` functions copied into the calling
+  module for LLVM to inline under `-O`).
+- [ ] Store numbers so that a property read or write needs no conversion, if it still shows in profiles after the inline
+  `Value` conversions.
+
+## 4. ECMAScript runtime and test262
+
+→ `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
+
+Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-13, with
+`test262` and `shapes` merged: 231 of 4,073 (5.7%). The whole suite has not been measured again.
+
+- [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
+- [x] Merge `test262` back into `shapes` (2026-12-13).
+
+- [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
+  parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
+  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`, `RangeError`, `ReferenceError`);
+  a `.js` catch
+  parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
+  letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
+  - [ ] `this` in an object-literal method (`{ f() { return this.n; } }`) cannot be typed.
+  - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
+  - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
+    unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
+  - [x] Untyped values in `.js` are `any`; `isNaN` / `isFinite`; `Symbol`; `BigInt` (arithmetic other than `+` on two
+    values that are both only `any` still works on doubles).
+  - [ ] `BigInt`: `asIntN` / `asUintN`, `toString(radix)`; division by zero and a negative exponent throw `TypeError`
+    (should be `RangeError`).
+- [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
+  - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
+    `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
+  - [ ] A getter or setter given to `defineProperty` gets no `this` (arrow functions and closures work).
+  - [ ] `getOwnPropertyDescriptor(..).get` of a class accessor returns the internal wrapper, which cannot be called.
+  - [ ] `console.log` calls the getters of an object instead of printing `[Getter]`.
+- [ ] Phase C, language semantics (destructuring, classes, generators, TDZ, per-iteration bindings, async and a microtask queue, …).
+- [ ] Phase D, early errors as `SyntaxError` (can run in parallel with C).
+- [ ] Phase E, built-ins as dialect classes (Object → Error → Array → String → … → Temporal → Atomics). Map and Set become fully compliant; decide header or `JSNative` for them.
+- [ ] Phase F: `eval` / `new Function` behind `--eval` (interpreter first, then an ORC JIT).
+- [ ] Phase G: modules, dynamic `import()`, top-level await.
+- [ ] Phase H: host hooks (`$262`, realms, agents).
+- [ ] Phase I: annexB and intl402 (own CLDR, Unicode and tz tables as submodules).
+- [ ] Proxy: `apply` / `construct`, the remaining traps, `Proxy.revocable`, typed records behind a proxy.
+- [ ] Async core (`node:fs/promises`, parallel parse). Design it before the loader's `fs.readFile`.
+- [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
+- [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
+
+## 5. Language and backend gaps (probes of 2026-11-30)
+
+→ `SELF_HOST_PLAN.md` "Pending: known gaps" and "Pending: language / backend gaps"
+
+Most of these were found before the fixed point and **have not been re-checked since**. Write a failing test before fixing one;
+drop it here if it already passes.
+
+- [ ] A method read through an interface-typed value does not find a class field. An `instanceof` narrowing stays on the variable afterwards.
+- [ ] `Array.isArray` is static. `typeof x === 'function'` on an `any` is static.
+- [ ] A computed key in a spread literal; destructuring defaults; a call spread into non-rest parameters.
+- [ ] `o[key]` on an `any` compiles to pointer arithmetic; indexed access on a boxed `any` needs `Value.indexAt`.
+- [ ] Indexed-access types (`X['tokens']`) are not resolved natively.
+- [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
+- [ ] A `this:` parameter on a function expression shifts every argument.
+- [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
+- [ ] `(x as any).y` is still typed as the class of `x` ("cannot access y on P").
+- [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
+- [ ] A string-keyed `Map` / `Set` asked for a number crashes.
+- [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
+- [ ] An `export const n = 8` imported inside a cycle is read as a double.
+- [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
+- [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
+- [ ] `X ?? []` on arrays of a generic reads `never`.
+- [ ] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module.
+- [ ] A class is not a value in the dialect.
+- [ ] `switch` on a double; switch-based narrowing.
+- [ ] A rest-declared function value implemented with fixed parameters gets its arguments packed into one array.
+- [ ] `Exclude<..>` / `Extract<..>` as a return type (fix belongs in the type checker).
+- [ ] An instance method of a class imported into a runtime module is declared without `this`.
+- [ ] Contextual type for object-literal arguments of calls.
+- [ ] Classes: abstract methods, interfaces as runtime values, static accessors.
+- [ ] Plain objects: dynamic keys on class instances, `o[k] += 1`, number keys, property order.
+- [ ] Closures: `this` in arrows inside methods, mutated captured parameters, `arguments`, `const f = obj.method; f()`, calling a field typed by a generic function alias.
+- [ ] Exceptions: `catch (e)` is always `Error`; `e.name`; stack traces.
+- [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
+- [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
+- [ ] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module.
+- [ ] Overloads: `u32` vs `number` is ambiguous (`i < arr.length`); add a tie-break in `findOverload`.
+- [ ] Script-mode top-level variables are not visible to functions.
+- [ ] Array-typed public fields of imported classes (`r.caps[0]`).
+- [ ] Wide natives (i128 / u128): box with a warning.
+- [ ] Core cleanup: `lowerSemanticType` special-cases `String`; `string-usage.ts` injects `#Map` / `#Set` / `#RegExp`; `MapClassType` / `SetClassType` / `ArrayClassType` in `_types.ts`.
+- [ ] The implicit `ECMAScriptArray` import is skipped for in-memory snippets. Runtime files need `uint8array` imported before `string`.
+- [ ] Narrowing on member chains; invalidating a narrowing on reassignment (`state-glossary.md` §13).
+- [ ] `.tsn` is not tried by import resolution (§13).
+
+## 6. Ownership
+
+→ `OWNERSHIP_PLAN.md` §6
+
+Stages 0 to 6 are done.
+
+- [ ] Ownership attribute on types.
+- [ ] Warning for a leaked `Lend` (never released, passed on or returned).
+- [ ] Closure capture by move: needs a decision (closures are never freed).
+- [ ] Arrays of owned values.
+- [ ] 7a. Cross-module checks and destructors.
+- [ ] 7b. Recursive types (`next: Node | null`).
+- [ ] 7c. Owned module globals: what happens at exit, and moving out of a global.
+- [ ] 7d. Owned `List<T>`, `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`.
+- [ ] 7e. `take` / swap out of an owned field.
+- [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
+- [ ] 7g. Hand an owned value to C and back; C calling owned callbacks.
+- [ ] 7h. Borrow limits: a field borrowed alone, values holding borrows returned or stored, methods with inheritance or overloading.
+- [ ] 7i. Strict (freestanding) mode: what ownership cannot follow is an error.
+- [ ] Remove the dead `OwnershipAnalyzer` / `lifetime` / `borrow-checker` scaffolding (ask before editing `llvm.ts`).
+
+## 7. External libraries (C and Rust)
+
+→ `EXTERNAL_DEPS_PLAN.md` §4–5
+
+- [ ] Run the `cbindgen` path for Rust crates.
+- [ ] `llvm.d.ts` and editor typings for `lib:` imports and the new types.
+- [ ] Self-host: `src/ffi/` needs `node:child_process`.
+- [ ] Check the operators of `i16 u16 f32 f64` and their struct fields (`u64` and `i64` have theirs since `inline` functions;
+  their struct fields are not checked).
+- [ ] A function stored in a variable or a field is a closure, not a C function pointer.
+- [ ] `"x" as ptr` returns the string object, not the characters.
+- [ ] Memory held only by a C library is not scanned by the collector.
+
+## 8. DialDeck (C to TSN)
+
+→ `DIALDECK_PLAN.md` §4. Second goal, now that the self-host is done. `examples/dialdeck/` holds early demos only.
+
+- [ ] Update the plan to match `EXTERNAL_DEPS_PLAN.md` (`native function`, `lib:` imports instead of `declare function` and `.d.tsn`).
+- [ ] Phase 0: baseline tests on the C code (`json`, `caps`, `store`, `input`, `eink`).
+- [ ] Phase 1: C interop (C string literals, `sizeof`, C function pointers, layout asserts).
+- [ ] Phase 2: one object per module, `--freestanding`, fixed-size arrays and constant initializers.
+- [ ] Phase 2b: ownership ready (section 6, stage 7) and a leak check on every native test.
+- [ ] Phase 3: port `caps`, `json` and `store`. This is the go / no-go review.
+- [ ] Phase 4: wasm32 and Android targets.
+- [ ] Phase 5: port the rest (logic, protocol, UI, VM glue). Generate the LVGL bindings.
+- [ ] Phase 6: delete the C compatibility layers.
+- [ ] Usability: `i32 + 1` without `as i32` (G8).
+
+## 9. Facets
+
+→ `FACETS_PLAN.md` "Milestones". Designed, not started.
+
+- [ ] 1. Fixed facets, native (`facet`, `can`, `embeds`, `self`, `requires`, construction, perspectives).
+- [ ] 2. Interfaces (`implements` with a real check, one provider per interface, interface-typed values).
+- [ ] 3. Compile-time extensions (`extend`, program-wide coherence).
+- [ ] 4. Run-time attach (`dynamic`, facet table, `as?`).
+- [ ] 5. ECMAScript side (interface calls through shapes).
+- [ ] Settle before the milestone that needs it: an orphan rule, associated types, default methods, operators.
+
+## 10. Tooling, performance and other ideas
+
+→ former `TODO.md`, `agent-guide/state-glossary.md` §13
+
+- [ ] Handle exports to change visibility.
+- [ ] Symbols.
+- [ ] Non-ECMAScript runtime modules (`AnyMembers`, `ObjectRuntime`, …).
+- [ ] `native` and `owned` as decorators for TypeScript compatibility (imported from a fake module?).
+- [ ] Move compiler code to `.tsn` step by step, to use the dialect (`owned` and `native` classes).
+- [x] Pure (deterministic) functions; only pure functions can be inlined: `inline function` / `static inline`, checked on the
+  IR (`llvm/inline-check.ts`), with `bitcast<T>(x)` to read bits.
+  - [ ] Allow reading fields of parameters (`o.x`), if a helper needs it.
+  - [ ] Unoptimized builds (`llc`) do not inline: they call the local copy. The JavaScript backend neither inlines nor checks.
+  - [ ] Editors reject `inline` in `.tsn` files (it is not TypeScript).
+  - [ ] Document `inline` and `bitcast` in `agent-guide/`.
+- [ ] More performance work. Property reads and writes are cached inline (4 inline slots per object).
+  - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
+  - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
+- [ ] Documentation website (`docs/*.html` exists; keep it current).
+- [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
+- [ ] The CLI `--help` says the default preset is `full`; it is `none`.
+
+---
+
+## Sources
+
+| File | Status |
+|---|---|
+| `TODO.md` | merged into section 10, then deleted |
+| `SELF_HOST_PLAN.md` | sections 1, 4, 5. Its ladder and "NEXT" list are out of date (the fixed point was reached) |
+| `SELF_HOST_DONE.md` | history only, no open tasks |
+| `agent-guide/state-glossary.md` | sections 1, 2, 5 |
+| `JSVALUE_REFACTOR_PLAN.md`, `DYNAMIC_CALL_PLAN.md`, `VALUES_AND_GC.md` | section 3 |
+| `SPAN_PLAN.md` | section 3 |
+| `TEST262_PLAN.md` | section 4 |
+| `OWNERSHIP_PLAN.md` | section 6 |
+| `EXTERNAL_DEPS_PLAN.md` | section 7 |
+| `DIALDECK_PLAN.md` | section 8 |
+| `FACETS_PLAN.md` | section 9 |
+| `COMPLETION_CHECKLIST.md`, `docs/architecture-multi-file.md`, `docs/implementation-guide.md`, `docs/plugin-migration-progress.md` | **deleted** 2026-12-11 (obsolete design; their open boxes were done or replaced). Still in git history |
+| `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `claude-memory.md`, other `docs/*.md` | no task lists (old designs, AGENTS.md rule 11) |

@@ -3,14 +3,18 @@ import { f64Type, i1Type } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { NewExpression } from '../../../../parser/expressions/new-expression.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
+import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { templateOf } from '../../../runtime-classes.js';
 import { i8Type, i32Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { lowerSemanticType, getSemanticType } from '../type-inference/inferred-type.js';
+import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { LLVMEmitPlugin, type CompilerResult, type ILLVMEmitPlugin } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
-import { fromSlot, slotSize, slotType, toSlot } from '../slots.js';
+import { cast, fromSlot, slotSize, slotType, toSlot } from '../slots.js';
+import { declareRuntimeFunction } from '../runtime-declare.js';
 import { boxValue, boxingEnabled, isValuePointer, valuePointer } from '../value-emit.js';
-import { arrayKindsOf, opaqueSlots, slotKind } from '../../array-kinds.js';
+import { arrayKindsOf, opaqueSlots, slotKind, slotSpeaksForItself } from '../../array-kinds.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import { arrayHeader } from '../../object-header.js';
 import { arrayElementOf } from '../../../semantic/plugins/type-inference/_types.js';
@@ -79,25 +83,57 @@ export function emitCall(
     return { kind: 'ssa', name: result, type: returnType };
 }
 
-/** Byte size of one array element: every element is stored as one slot, whatever its type (see slots.ts). */
-export function sizeOfElement(_type: LLVMIRType): number
+/**
+ * Whether an array of `type` elements keeps them raw, at their own width, instead of as slots. The one place that decides it
+ * (JSVALUE_REFACTOR_PLAN.md, the array class, stage 1): nothing is raw yet, every element is one slot (see slots.ts).
+ */
+export function storesRaw(_type: LLVMIRType): boolean
 {
-    return slotSize;
+    return false;
 }
 
-/** Pointer to the slot holding element `index` of the raw data pointer `data` (an `i8*`). */
-export function slotAddress(context: LLVMCodeGenContext, data: LLVMIRValue, index: LLVMIRValue): LLVMIRValue
+const byteSizes: Partial<Record<LLVMIRType['kind'], number>> = { i8: 1, u8: 1, i16: 2, u16: 2, i32: 4, u32: 4, float: 4, i64: 8, u64: 8, double: 8, i1: 1 };
+
+/** Byte size of one array element: one slot, or its own width where `storesRaw`. */
+export function sizeOfElement(type: LLVMIRType): number
 {
-    const slots = emitCast(context, data, { kind: 'ptr', to: slotType });
+    return storesRaw(type) ? byteSizes[type.kind] ?? slotSize : slotSize;
+}
+
+/** the width of the type itself, as a `RawPointer<T>` is indexed by it (the `stride`); `undefined` when it is not a scalar */
+export function strideOf(type: LLVMIRType): number | undefined
+{
+    return type.kind === 'ptr' || type.kind === 'jsvalue' ? slotSize : byteSizes[type.kind];
+}
+
+/** Pointer to element `index` of the raw data pointer `data` (an `i8*`): a slot, or a raw element of `elementType` where `storesRaw`. */
+/** an unsigned index (`u8`, `u16`, `u32`) widened with zeros: a `getelementptr` reads its indexes as signed, so `250 as u8` would be -6 */
+export function unsignedIndex(context: LLVMCodeGenContext, index: LLVMIRValue): LLVMIRValue
+{
+    return index.type.kind === 'u8' || index.type.kind === 'u16' || index.type.kind === 'u32'
+        ? cast(context, 'zext', index, { kind: 'i64' })
+        : index;
+}
+
+export function slotAddress(context: LLVMCodeGenContext, data: LLVMIRValue, index: LLVMIRValue, elementType?: LLVMIRType): LLVMIRValue
+{
+    const stored = elementType && storesRaw(elementType) ? elementType : slotType;
+    const elements = emitCast(context, data, { kind: 'ptr', to: stored });
     const result = context.nextSSA();
-    context.currentBlock!.instructions.push({ kind: 'gep', result, type: slotType, ptr: slots, indices: [index] });
-    return { kind: 'ssa', name: result, type: { kind: 'ptr', to: slotType } };
+    context.currentBlock!.instructions.push({ kind: 'gep', result, type: stored, ptr: elements, indices: [index] });
+    return { kind: 'ssa', name: result, type: { kind: 'ptr', to: stored } };
 }
 
 /** Reads element `index` (an integer value) of the array data `data` (an `i8*`), converted to `elementType`. */
 export function loadElement(context: LLVMCodeGenContext, data: LLVMIRValue, index: LLVMIRValue, elementType: LLVMIRType): LLVMIRValue
 {
-    const address = slotAddress(context, data, index);
+    const address = slotAddress(context, data, index, elementType);
+    if (storesRaw(elementType))
+    {
+        const raw = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'load', result: raw, type: elementType, ptr: address });
+        return { kind: 'ssa', name: raw, type: elementType };
+    }
     const slot = context.nextSSA();
     context.currentBlock!.instructions.push({ kind: 'load', result: slot, type: slotType, ptr: address });
     const slotValue: LLVMIRValue = { kind: 'ssa', name: slot, type: slotType };
@@ -123,7 +159,7 @@ export function loadElementInRange(context: LLVMCodeGenContext, source: LLVMIRVa
     // unsigned: a negative index is past the end too
     const inRange = ssa(i1Type);
     instructions().push({ kind: 'icmp', result: inRange.name, type: i32Type, cond: 'ult', left: index, right: length.value });
-    const element = slotAddress(context, data, index);
+    const element = slotAddress(context, data, index, elementType);
     const address = ssa(slotPointer);
     instructions().push({ kind: 'select', result: address.name, condition: inRange.value, trueValue: element, falseValue: absent.value, type: slotPointer });
     const slot = ssa(slotType);
@@ -134,9 +170,9 @@ export function loadElementInRange(context: LLVMCodeGenContext, source: LLVMIRVa
 /** Writes `value` (already of the element type) as element `index` of the array data `data` (an `i8*`). */
 export function storeElement(context: LLVMCodeGenContext, data: LLVMIRValue, index: LLVMIRValue, value: LLVMIRValue): void
 {
-    const address = slotAddress(context, data, index);
-    const slot = toSlot(context, value) ?? value;
-    context.currentBlock!.instructions.push({ kind: 'store', value: slot, ptr: address });
+    const address = slotAddress(context, data, index, value.type);
+    const stored = storesRaw(value.type) ? value : toSlot(context, value) ?? value;
+    context.currentBlock!.instructions.push({ kind: 'store', value: stored, ptr: address });
 }
 
 /** Element type of the array expression `node`, from its semantic `T[]` type. */
@@ -281,6 +317,65 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             && node.newType === '[';
     }
 
+    /** `[1, 2]` where a `TypedArray<T>` is declared: built in place (`length`, then `data` of `length * stride` bytes holding the elements raw), `undefined` when it is not one */
+    private emitTypedArrayLiteral(expression: Located & NewExpression<any>, semanticType: Type<any> | undefined, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, typeContext: LLVMTypeInferenceContext): CompilerResult | undefined
+    {
+        const named = semanticType as { kind?: string; name?: string; base?: { name?: string; cloneTypeArgs?: Type<any>[] }; typeArgs?: Type<any>[]; cloneTypeArgs?: Type<any>[] } | undefined;
+        // (the copy made for the element type, `TypedArray$u32`, is named by reference, or is the class itself)
+        const className = named?.base?.name ?? named?.name;
+        if (!named || !className || templateOf(className) !== 'TypedArray')
+            return undefined;
+        // (a copy named by reference: the class it stands for remembers the element it was made for)
+        const resolved = lookupRegisteredClass(className) as { cloneTypeArgs?: Type<any>[] } | undefined;
+        const elementArgument = named.typeArgs?.[0] ?? named.cloneTypeArgs?.[0] ?? named.base?.cloneTypeArgs?.[0] ?? resolved?.cloneTypeArgs?.[0];
+        if (!elementArgument)
+            return undefined;
+        const element = lowerSemanticType(elementArgument, typeContext);
+        const lowered = lowerSemanticType(semanticType as never, typeContext);
+        if (element?.kind !== 'native' || lowered?.kind !== 'native' || lowered.native.kind !== 'ptr' || lowered.native.to.kind !== 'struct')
+            return undefined;
+        const structType = lowered.native.to;
+        const width = strideOf(element.native);
+        if (width === undefined)
+            return undefined;
+        const values: LLVMIRValue[] = [];
+        for (const entry of expression.init)
+        {
+            const emitted = walker.emit(entry.source as unknown as LocatedASTNode, context, walker);
+            if (!emitted.success || !emitted.output || !isValue(emitted.output))
+                return emitted.success ? context.reportRecoverableError('Array element did not produce a value', expression.loc) : emitted;
+            values.push(coerceElement(context, emitted.output, element.native));
+        }
+        // the array (and its buffer) is made by the class itself, `TypedArray.ofLength(n)`; the elements are then stored through its `data`
+        const factory = `${String(structType.name).replace(/^%?class\./, '')}.ofLength`;
+        const lengthType: LLVMIRType = { kind: 'u32' };
+        if (!context.module.functions.some(func => func.name === factory))
+            context.module.functions.push({ kind: 'function', name: factory, returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }], blocks: [], linkage: 'external' });
+        const made = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'call', result: made, type: lowered.native,
+            func: { kind: 'var', name: factory, type: { kind: 'function', returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }] } },
+            args: [{ kind: 'const-int', value: values.length, type: lengthType }],
+        });
+        const typedInstance: LLVMIRValue = { kind: 'ssa', name: made, type: lowered.native };
+        const dataField = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'gep', result: dataField, type: structType, ptr: typedInstance,
+            indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, 'data'), type: i32Type }],
+        });
+        const dataPointerType: LLVMIRType = { kind: 'ptr', to: element.native };
+        const loadedData = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'load', result: loadedData, type: dataPointerType, ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataPointerType } } });
+        const typedData: LLVMIRValue = { kind: 'ssa', name: loadedData, type: dataPointerType };
+        values.forEach((value, index) =>
+        {
+            const address = context.nextSSA();
+            context.currentBlock!.instructions.push({ kind: 'gep', result: address, type: element.native, ptr: typedData, indices: [{ kind: 'const-int', value: index, type: i32Type }] });
+            context.currentBlock!.instructions.push({ kind: 'store', value, ptr: { kind: 'ssa', name: address, type: { kind: 'ptr', to: element.native } } });
+        });
+        return context.pass(typedInstance);
+    }
+
     emit(expression: Located & NewExpression<any>, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
     {
         if (expression.newType !== '[')
@@ -288,6 +383,10 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
 
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const semanticType = getSemanticType(typeContext!, expression);
+        // a literal stored into a `u32[]` (a `TypedArray<u32>`): the typed array itself, its elements raw
+        const typed = this.emitTypedArrayLiteral(expression, (expression as { typedArrayTarget?: Type<any> }).typedArrayTarget ?? semanticType, context, walker, typeContext!);
+        if (typed)
+            return typed;
         // elements of a union (`["x", 5]`) are untagged slots, whatever the union lowers to elsewhere
         const lowerableElementType = semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]
             ? lowerSemanticType(semanticType.typeArgs[0], typeContext!)
@@ -360,10 +459,11 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             ptr: lengthField,
         });
         // (an empty literal is described where it becomes `any`, once its element type matters)
-        // (mixed raw slots say nothing about themselves: seen as `any` they read as opaque pointers, which nothing follows)
-        const kinds = mixedElements ? opaqueSlots : !expression.init.length ? 0 : arrayKindsOf(slotKind(loweredElementType));
+        const kinds = mixedElements || !expression.init.length ? 0 : arrayKindsOf(slotKind(loweredElementType));
         if (kinds)
             context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: kinds, type: i32Type }, ptr: emitFieldPointer(context, typedInstance, 2, i32Type) });
+        // mixed slots that say what they are (boxes, plain objects, strings, numbers) are read as they are, seen as `any`
+        let opaque = false;
 
         for (let index = 0; index < expression.init.length; index++)
         {
@@ -388,14 +488,21 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                         unionHasNumber = true;
             // (an absent element is no number: converting it would make it NaN)
             const absent = tupleElement as { undefinedLiteral?: boolean; nullLiteral?: boolean };
-            if (unionHasNumber && !absent.undefinedLiteral)
+            // (a boolean next to a number stays a boolean: `[2, true]` is not `[2, 1]`)
+            const isBooleanElement = (tupleElement.type as { kind: string; bits?: number }).kind === 'i1';
+            if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
                 tupleElement = coerceNumeric(tupleElement, f64Type, context) ?? tupleElement;
             // a slot read as a value tells `null` from `undefined`
             if (mixedElements && absent.nullLiteral && boxingEnabled(context))
                 tupleElement = boxValue(context, tupleElement) ?? tupleElement;
+            if (mixedElements && !slotSpeaksForItself(tupleElement.type))
+                opaque = true;
             const item = mixedElements ? toSlot(context, tupleElement) ?? tupleElement : coerceElement(context, itemResult.output, loweredElementType);
             storeElement(context, data, { kind: 'const-int', value: index, type: i32Type }, item);
         }
+        // (one bare word among them, and the slots say nothing about themselves: seen as `any` they read as opaque pointers, which nothing follows)
+        if (opaque)
+            context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: opaqueSlots, type: i32Type }, ptr: emitFieldPointer(context, typedInstance, 2, i32Type) });
 
         return context.pass(typedInstance);
     }
@@ -514,3 +621,65 @@ export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRVa
     instructions().push({ kind: 'store', value: next.value, ptr: indexSlot.value }, { kind: 'br', label: condLabel }, { kind: 'label', text: endLabel });
 }
 
+
+/** whether a struct is a `TypedArray<T>` (typed-array.tsn): fixed length, raw elements behind a `RawPointer<T>` in its `data` field */
+export function isTypedArrayStruct(type: LLVMIRType): boolean
+{
+    return type.kind === 'struct' && /^%?class\.TypedArray(\$|$)/.test(String(type.name));
+}
+
+/** the `data` pointer of the `TypedArray<T>` `source`, typed as a pointer to its elements (`elementType`, what `T` lowers to) */
+/** the function of the runtime (`typed-array.tsn`) called when an index of a `TypedArray` is outside `0 .. length - 1`: it ends the program */
+const outOfRangeFunction = 'TypedArrayRange.outOfRange';
+
+/**
+ * Checks `index` against the `length` of the `TypedArray` `source` before it is read or written: outside `0 .. length - 1`
+ * (a negative index included: it is compared as unsigned) nothing is accessed and the runtime's `outOfRange` ends the program.
+ */
+export function checkTypedArrayIndex(context: LLVMCodeGenContext, source: LLVMIRValue, structType: LLVMIRType, index: LLVMIRValue): void
+{
+    const instructions = () => context.currentBlock!.instructions;
+    const lengthField = context.nextSSA();
+    instructions().push({
+        kind: 'gep', result: lengthField, type: structType, ptr: source,
+        indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, 'length'), type: i32Type }],
+    });
+    const length = context.nextSSA();
+    instructions().push({ kind: 'load', result: length, type: { kind: 'u32' }, ptr: { kind: 'ssa', name: lengthField, type: { kind: 'ptr', to: { kind: 'u32' } } } });
+    const lengthValue: LLVMIRValue = { kind: 'ssa', name: length, type: { kind: 'u32' } };
+    // both as 64 bits: a `u32` index above 2^31 stays positive, a negative `i32` (from a `number`) becomes a huge unsigned one
+    const wideIndex = index.type.kind === 'i64' ? index : cast(context, index.type.kind.startsWith('u') ? 'zext' : 'sext', index, { kind: 'i64' });
+    const wideLength = cast(context, 'zext', lengthValue, { kind: 'i64' });
+    const inRange = context.nextSSA();
+    instructions().push({ kind: 'icmp', result: inRange, type: { kind: 'i64' }, cond: 'ult', left: wideIndex, right: wideLength });
+    const fail = context.nextLabel('index_out_of_range'), pass = context.nextLabel('index_in_range');
+    instructions().push({ kind: 'condbr', condition: { kind: 'ssa', name: inRange, type: i1Type }, thenLabel: pass, elseLabel: fail }, { kind: 'label', text: fail });
+    const declaration = declareRuntimeFunction(context, outOfRangeFunction);
+    if (!declaration)
+        throw new Error(`Runtime function ${outOfRangeFunction} is not available`);
+    // (the index as it was, sign included: a negative one is reported as such)
+    const args: LLVMIRValue[] = [wideIndex, lengthValue];
+    instructions().push({
+        kind: 'call',
+        func: { kind: 'var', name: `@${outOfRangeFunction}`, type: { kind: 'function', returnType: { kind: 'void' }, parameters: args.map((arg, i) => ({ name: `arg${i}`, type: arg.type })) } },
+        args,
+        type: { kind: 'void' },
+    } as never);
+    instructions().push({ kind: 'unreachable' }, { kind: 'label', text: pass });
+}
+
+/** the `data` of the `TypedArray` `source`, once `index` (when given; else the caller checks it) is checked against its `length` */
+export function typedArrayData(context: LLVMCodeGenContext, source: LLVMIRValue, structType: LLVMIRType, elementType: LLVMIRType, index?: LLVMIRValue): LLVMIRValue
+{
+    if (index)
+        checkTypedArrayIndex(context, source, structType, index);
+    const dataType: LLVMIRType = { kind: 'ptr', to: elementType };
+    const field = context.nextSSA();
+    context.currentBlock!.instructions.push({
+        kind: 'gep', result: field, type: structType, ptr: source,
+        indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(structType as never, 'data'), type: i32Type }],
+    });
+    const data = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'load', result: data, type: dataType, ptr: { kind: 'ssa', name: field, type: { kind: 'ptr', to: dataType } } });
+    return { kind: 'ssa', name: data, type: dataType };
+}

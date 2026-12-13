@@ -1,3 +1,4 @@
+import { impurityOf, isInlineFunction } from '../../inline-check.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { i32Type, i8Type, llvmVoidType, type LLVMIRFunction, type LLVMIRModule, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -22,7 +23,7 @@ export function semanticClass(context: LLVMCodeGenContext, className: string): C
     return lookupRegisteredClass(className);
 }
 
-function findCompiledFunction(context: LLVMCodeGenContext, name: string): LLVMIRFunction | undefined
+export function findCompiledFunction(context: LLVMCodeGenContext, name: string): LLVMIRFunction | undefined
 {
     for (const module of context.options.compiledModules?.values() ?? [])
     {
@@ -114,6 +115,10 @@ export function ensureFunctionDeclared(context: LLVMCodeGenContext, name: string
     }
     // the declaring module is still running (an import cycle: it cannot be compiled from inside itself): the declaration comes from its class declaration
     imported ??= declareFromClassDeclaration(context, name);
+    // an inline function: its body, here, for LLVM to put where it is called (inline-check.ts)
+    const copied = imported ? copyInlineFunction(context, imported) : undefined;
+    if (copied)
+        return copied;
     if (imported)
     {
         const declaration: LLVMIRFunction = { ...imported, blocks: [], linkage: 'external' };
@@ -121,6 +126,27 @@ export function ensureFunctionDeclared(context: LLVMCodeGenContext, name: string
         return declaration;
     }
     return undefined;
+}
+
+/**
+ * `fn`, an inline function of another module, copied into this one (module-private): with the inline functions it calls, the only globals a
+ * pure body names. Undefined when `fn` is not inline or not pure (its module reported that): the caller declares it as usual.
+ */
+function copyInlineFunction(context: LLVMCodeGenContext, fn: LLVMIRFunction): LLVMIRFunction | undefined
+{
+    if (!isInlineFunction(fn))
+        return undefined;
+    const inlineAnywhere = (name: string): boolean => isInlineFunction(context.module.functions.find(func => func.name === name)) || isInlineFunction(findCompiledFunction(context, name));
+    if (impurityOf(fn, inlineAnywhere))
+        return undefined;
+    const copy: LLVMIRFunction = { ...fn, blocks: cloneIR(fn.blocks) as LLVMIRFunction['blocks'], linkage: 'internal', inlineCopy: true };
+    context.module.functions.unshift(copy);
+    // the inline functions it calls come along
+    for (const block of fn.blocks)
+        for (const instruction of block.instructions as unknown as { kind: string; func?: { kind: string; name: string } }[])
+            if (instruction.kind === 'call' && instruction.func?.kind === 'var' && !instruction.func.name.startsWith('llvm.'))
+                ensureFunctionDeclared(context, instruction.func.name.replace(/^@/, ''));
+    return copy;
 }
 
 setRuntimeDeclarer(ensureFunctionDeclared);
@@ -305,4 +331,38 @@ export function emitMethodCallOn(context: LLVMCodeGenContext, receiver: LLVMIRVa
         type: implementation.returnType,
     });
     return result ? { kind: 'ssa', name: result, type: implementation.returnType } : undefined;
+}
+
+/**
+ * A deep copy of IR data (arrays, plain objects, the `Map`s struct types hold), as `structuredClone` makes one, which the natively
+ * compiled compiler does not have. What is shared stays shared in the copy (`memo`), cycles included.
+ */
+function cloneIR(value: unknown, memo: Map<object, unknown> = new Map()): unknown
+{
+    if (value === null || typeof value !== 'object')
+        return value;
+    const known = memo.get(value);
+    if (known !== undefined)
+        return known;
+    if (value instanceof Map)
+    {
+        const copy = new Map<unknown, unknown>();
+        memo.set(value, copy);
+        for (const [key, entry] of value)
+            copy.set(cloneIR(key, memo), cloneIR(entry, memo));
+        return copy;
+    }
+    if (Array.isArray(value))
+    {
+        const copy: unknown[] = [];
+        memo.set(value, copy);
+        for (const item of value)
+            copy.push(cloneIR(item, memo));
+        return copy;
+    }
+    const copy: Record<string, unknown> = {};
+    memo.set(value, copy);
+    for (const [key, entry] of Object.entries(value))
+        copy[key] = cloneIR(entry, memo);
+    return copy;
 }

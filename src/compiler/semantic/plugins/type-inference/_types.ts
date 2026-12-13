@@ -90,12 +90,16 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     operator: string,
     tokenType: TokenTypes,
     replace?(context: TypeInferenceContext<Type<TNativeKind>>, ...args: ExpressionLite[]): ExpressionLite,
+    /** the result is of the type of the left operand, as it was written (`pointer + count` is the pointer's own `RawPointer<T>`) */
+    resultIsLeft?: boolean,
     // combine?<T extends TCombine>(...args: T[]): T,
     precedence: number,
     parsingModes: string[],
     follow?: RegExp,
     assignable?: boolean,
     appliesTo?(previous: MaybeLocated): boolean,
+    /** an extra type-time gate: the overload is a candidate only for operand types it accepts (e.g. only when one is `any`) */
+    acceptsArguments?(argumentTypes: Type<TNativeKind>[]): boolean,
     // Shared across EVERY operator kind — infix, prefix, etc. Takes the
     // operand type(s) (already-widened value types, or a NarrowType if the
     // caller wants this operator to see an existing narrowing — see boolean.ts's
@@ -130,6 +134,8 @@ export type TernaryOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOp
 export type DelimitedOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOperator<TNativeKind, TCombine> & {
     type: 'delimited',
     associativity: 'left',
+    /** what must follow the operator's last delimiter for it to apply (`TypedArray<u8>;` is an instantiation, `a < b && c > d` is not) */
+    after?: RegExp,
     // combine<T extends TCombine>(...args: T[]): T,
 }
 export type SuffixOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOperator<TNativeKind, TCombine> & {
@@ -212,6 +218,10 @@ export interface ClassType<TNative>
     ownMethods?: Set<string>;
     /** names of the static fields: read from their storage, even when they hold a function (unlike a static method) */
     staticFields?: Set<string>;
+    /** names of the members this class declares `private` (fields, methods, accessors, constructor parameter properties, static ones too): only the class itself uses them */
+    privateMembers?: Set<string>;
+    /** names of the members this class declares `protected`: only the class and the classes derived from it use them */
+    protectedMembers?: Set<string>;
     /**
      * Virtual dispatch table layout (method names, base slots first). Present on every class of an
      * inheritance hierarchy; instances then carry the table pointer in their first field (`__vtable`).
@@ -224,6 +234,8 @@ export interface ClassType<TNative>
      * (`JSObject` with a prototype chain). Undefined for built-in classes without a declaration.
      */
     native?: boolean;
+    /** a value type (`struct`): held by value, copied on assignment and when passed or returned */
+    valueType?: boolean;
 }
 
 export const ArrayClassType = {
@@ -332,6 +344,8 @@ ArrayClassType.instanceType.properties.set('concat', {
     // `[index, value]` pairs: each a tuple (an array of slots), built by the runtime's `entries()` / `values()`
     method('entries', [], arrayOf({ kind: 'tuple', elements: [{ type: numberType }, { type: T }] } as any));
     method('values', [], arrayOf(T));
+    // `[Symbol.iterator]()`: the array itself
+    method('__iterator', [], arrayOf(T));
     method('reduce', [{ name: 'callback', type: callback(U, U, T, numberType) }, { name: 'initial', type: U }], U, [{ kind: 'typeParam', name: 'U' }]);
 }
 // (an empty array has nothing to give)
@@ -355,6 +369,28 @@ ArrayClassType.instanceType.properties.set('push', {
         returnType: numberType
     }
 })
+
+/**
+ * `RawPointer<T>`: a native pointer to elements of type `T`, indexed by the width of `T` (it lowers to `T*`). The block it points at has
+ * no header and no length; it is what `TypedArray<T>` is built over (JSVALUE_REFACTOR_PLAN.md, the array class).
+ */
+export const PointerClassType = {
+    kind: 'class',
+    name: 'RawPointer',
+    // (a native class indexed by number: its indexes follow the native array rules)
+    native: true,
+    typeParams: [{ kind: 'typeParam', name: 'T' }],
+    superClass: undefined,
+    interfaces: [],
+    constructors: [] as FunctionType<any>[],
+    instanceType: {
+        kind: 'object',
+        callSignatures: [],
+        indexSignature: { keyType: numberType, valueType: { kind: 'typeParam', name: 'T' } },
+        properties: new Map<string, PropertyDescriptor<any>>([['stride', { type: { kind: 'native', native: { kind: 'u32' } } as Type<any>, optional: false, readonly: true }]])
+    },
+    staticType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: undefined }
+} satisfies ClassType<LLVMIRType>;
 
 export const TypedArrayClassType = {
     kind: 'class',
@@ -394,78 +430,6 @@ TypedArrayClassType.instanceType.properties.set('subarray', {
     }
 })
 
-export const Uint8ArrayClassType = {
-    kind: 'class',
-    constructors: [{
-        kind: 'function',
-        parameters: [{ name: 'length', optional: true, rest: false, type: { kind: 'native', native: u32Type } }],
-        returnType: { kind: 'typeRef', name: 'Uint8Array' }
-    }],
-    superClass: undefined,
-    instanceType: {
-        properties: new Map<string, PropertyDescriptor<LLVMIRType>>([
-            ['length', { type: { kind: 'native', native: u32Type }, optional: false, readonly: false }],
-            ['subarray', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'start', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                        { name: 'end', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            ['slice', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'start', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                        { name: 'end', optional: true, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            // (the bytes themselves, and another array over them: a string grows in place, see string.ts)
-            ['address', { type: { kind: 'function', parameters: [], returnType: { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } } } }, optional: false, readonly: false }],
-            ['view', {
-                type: {
-                    kind: 'function',
-                    parameters: [{ name: 'length', optional: false, rest: false, type: { kind: 'native', native: u32Type } }],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }],
-            // (this empty array made to cover bytes elsewhere: a string's, see `ECMAScriptString.buffer`)
-            ['over', {
-                type: {
-                    kind: 'function',
-                    parameters: [
-                        { name: 'data', optional: false, rest: false, type: { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } } } },
-                        { name: 'length', optional: false, rest: false, type: { kind: 'native', native: u32Type } },
-                    ],
-                    returnType: { kind: 'typeRef', name: 'Uint8Array' }
-                },
-                optional: false,
-                readonly: false
-            }]
-        ]),
-        callSignatures: [],
-        indexSignature: {
-            keyType: numberType,
-            valueType: { kind: 'native', native: u8Type }
-        },
-        kind: 'object',
-    },
-    interfaces: [],
-    name: 'Uint8Array',
-    staticType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: undefined },
-    typeParams: []
-} satisfies ClassType<LLVMIRType>;
 
 export const StringClassType = {
     kind: "class",
@@ -711,6 +675,9 @@ for (const [name, descriptor] of Object.entries({
     entries: method([], arrayOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })),
 }))
     (MapClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+// `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its entries)
+// (set apart: `Object.entries` does not list a name starting with `__`, which the runtime keeps for itself)
+(MapClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })));
 
 /**
  * The standard `Error`, a plain (prototype based) class implemented by `ecmascript-base/error.tsn`.
@@ -756,6 +723,8 @@ for (const [name, descriptor] of Object.entries({
     union: method([['other', selfRef('Set', SetClassType, ['T'])]], selfRef('Set', SetClassType, ['T'])),
 }))
     (SetClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+// `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its values; set apart like Map's)
+(SetClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf(typeParamRef('T'))));
 
 /** `RegExp`: typing surface of the runtime class in `ecmascript-base/regexp.tsn` (like `Map`). */
 export const RegExpClassType: ClassType<PrimitiveKind> = {
@@ -803,6 +772,18 @@ const objectFunction = (returnType: Type<PrimitiveKind>, implementation?: string
     readonly: true
 });
 
+/** `Object.freeze(o)` and the others that hand back the object they were given: `(o: T, ...rest) => T` */
+const sameObjectFunction = (...rest: { name: string; type: Type<PrimitiveKind> }[]): PropertyDescriptor<PrimitiveKind> => ({
+    type: {
+        kind: 'function',
+        parameters: [{ name: 'o', type: { kind: 'typeRef', name: 'T' }, optional: false, rest: false }, ...rest.map(parameter => ({ ...parameter, optional: false, rest: false }))],
+        returnType: { kind: 'typeRef', name: 'T' },
+        typeParams: [{ kind: 'typeParam', name: 'T' }],
+    } as unknown as FunctionType<PrimitiveKind>,
+    optional: false,
+    readonly: true,
+});
+
 /** Minimal `Object` global: enough surface for type inference; runtime support is future work. */
 export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
     kind: 'object',
@@ -824,6 +805,18 @@ export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
             readonly: true,
         }],
         ['getOwnPropertyNames', objectFunction(stringArrayType)],
+        ['defineProperty', sameObjectFunction({ name: 'key', type: anyType }, { name: 'attributes', type: anyType })],
+        ['getOwnPropertyDescriptor', {
+            type: { kind: 'function', parameters: [{ name: 'o', type: anyType, optional: false, rest: false }, { name: 'key', type: anyType, optional: false, rest: false }], returnType: anyType } as FunctionType<PrimitiveKind>,
+            optional: false,
+            readonly: true,
+        }],
+        ['freeze', sameObjectFunction()],
+        ['seal', sameObjectFunction()],
+        ['preventExtensions', sameObjectFunction()],
+        ['isFrozen', objectFunction(booleanType)],
+        ['isSealed', objectFunction(booleanType)],
+        ['isExtensible', objectFunction(booleanType)],
         ['create', objectFunction(anyType)],
         ['getPrototypeOf', objectFunction(anyType)],
         ['entries', objectFunction({ kind: 'typeRef', name: 'unknown[][]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [unknownArrayType] }, 'ObjectRuntime.entriesOf')],
@@ -935,7 +928,7 @@ export const BuiltInTypes = {
     ReadonlySet: SetClassType,
     ReadonlyArray: ArrayClassType,
     '##Mandatory': MandatoryType,
-    Uint8Array: Uint8ArrayClassType,
+    RawPointer: PointerClassType,
     Error: ErrorClassType,
     RegExp: RegExpClassType,
     RegExpExecArray: stringArrayType,
@@ -947,10 +940,21 @@ export const BuiltInTypes = {
     parseInt: parseIntType,
     parseFloat: parseTextType,
     /** what `Number(text)` on a string is rewritten into */
-    __toNumber: parseTextType,
+    tsn_toNumber: parseTextType,
+    /** what `Number(value)` on anything else that is not a number is rewritten into: ToNumber at run time */
+    tsn_anyToNumber: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: numberType, implementation: 'Value.toNumberValue' } as FunctionType<PrimitiveKind>,
     true: { kind: 'literal', parent: booleanType, value: true, tokenType: 'constant' },
     false: { kind: 'literal', parent: booleanType, value: false, tokenType: 'constant' },
-    isFinite: { kind: 'function', parameters: [{ name: 'input', optional: false, rest: false, type: numberType }], returnType: booleanType },
+    // (any value: converted to a number by ToNumber at run time)
+    isFinite: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isFiniteOf' } as FunctionType<PrimitiveKind>,
+    isNaN: { kind: 'function', parameters: [{ name: 'value', optional: false, rest: false, type: anyType }], returnType: booleanType, implementation: 'Value.isNaNOf' } as FunctionType<PrimitiveKind>,
+    /** `bitcast<u64>(x)`: the same bits seen as another type of the same size (`number` and `u64`, `u64` and `ptr` ...): llvm/plugins/parser/call-emit.ts */
+    bitcast: {
+        kind: 'function',
+        parameters: [{ name: 'value', optional: false, rest: false, type: { kind: 'typeRef', name: 'U' } }],
+        returnType: { kind: 'typeRef', name: 'T' },
+        typeParams: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }],
+    } as unknown as FunctionType<PrimitiveKind>,
 } satisfies Record<string, Type<any>>;
 /** the element type of an array type: `Array<T>` as a reference, or a specialized array class (which remembers its type arguments) */
 export function arrayElementOf<Kind>(type: Type<Kind> | undefined): Type<Kind> | undefined
@@ -960,4 +964,48 @@ export function arrayElementOf<Kind>(type: Type<Kind> | undefined): Type<Kind> |
     if (type?.kind === 'class')
         return type.appliedTypeArgs?.[0];
     return undefined;
+}
+
+
+/**
+ * Whether `T[]` is a `TypedArray<T>` (fixed length, raw elements) rather than an `Array<T>`: for the native numeric types
+ * (`i8`..`u64`, `f32`, `f64`). A growable array of them is asked for by name (`ECMAScriptArray<JSNative<T>>`).
+ */
+export function isNativeElementType(type: { kind: string; name?: string; base?: unknown; native?: { kind: string; to?: { kind: string } } } | undefined): boolean
+{
+    let element = type;
+    if (element?.kind === 'typeRef' && !element.base && element.name !== undefined)
+        element = (BuiltInTypes as unknown as Record<string, typeof element>)[element.name];
+    if (element?.kind !== 'native' || !element.native)
+        return false;
+    const native = element.native;
+    // (`ptr[]` too: a growing list of raw pointers is written `ECMAScriptArray<ptr>`)
+    return ['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'float', 'double', 'ptr'].includes(native.kind);
+}
+
+/** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */
+export const enclosingClassVariable = '#class';
+
+/**
+ * an opaque handle C gives and takes (`FILE`, and `Pointer` of `std:unsafe`): a byte pointer the code can hold and pass back, but not index
+ * or offset. A `Pointer` is read through a typed array view of a length the code states (`slice`).
+ */
+export function opaqueHandle(name: string): Type<any>
+{
+    return { kind: 'native', native: { kind: 'ptr', to: { kind: 'i8' } }, opaque: name } as unknown as Type<any>;
+}
+
+/** the names a class declaration makes `visibility` (`private` or `protected`): the members of `groups` (its fields, methods and accessors, static or not) and its constructor parameter properties */
+export function memberNamesWithVisibility(visibility: string, groups: { name: unknown; visibility?: string }[][], parameters: { name: unknown; propertyModifiers?: { visibility?: string } }[] | undefined): Set<string>
+{
+    const names = new Set<string>();
+    for (const group of groups)
+        for (const member of group)
+            if (member.visibility === visibility && typeof member.name === 'string')
+                names.add(member.name as string);
+    if (parameters)
+        for (const parameter of parameters)
+            if (parameter.propertyModifiers?.visibility === visibility && typeof parameter.name === 'string')
+                names.add(parameter.name as string);
+    return names;
 }

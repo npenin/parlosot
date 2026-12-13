@@ -1,11 +1,11 @@
 {
   "name": "compiler-vscode",
-  "displayName": "Compiler Language",
-  "description": "Language support (live diagnostics) for the dynamic LLVM compiler",
+  "displayName": "TSN",
+  "description": "Language support for TSN, a plugin-based compiler for a TypeScript-like language (.tsn) targeting LLVM, WebAssembly and JavaScript: live diagnostics and semantic highlighting.",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "./dist/extension.js",
+  "main": "./out/extension.cjs",
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -20,7 +20,8 @@
       {
         "id": "compiler",
         "aliases": [
-          "Compiler"
+          "TSN",
+          "tsn"
         ],
         "extensions": [
           ".tsn"
@@ -34,7 +35,7 @@
       }
     },
     "configuration": {
-      "title": "Compiler",
+      "title": "TSN",
       "properties": {
         "compiler.debounceMilliseconds": {
           "type": "number",
@@ -46,15 +47,24 @@
   },
   "scripts": {
     "build": "tsc",
-    "watch": "tsc --watch"
+    "watch": "tsc --watch",
+    "bundle": "node scripts/bundle.mjs",
+    "package": "node scripts/bundle.mjs && vsce package --no-dependencies --allow-missing-repository --skip-license -o compiler-language.vsix"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1",
-    "compiler": "file://../../"
+    "compiler": "file://../../",
+    "vscode-languageclient": "^9.0.1"
   },
   "devDependencies": {
     "@types/node": "^26",
     "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
     "typescript": "^7"
+  },
+  "publisher": "local",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/npenin/tsn.git"
   }
 }

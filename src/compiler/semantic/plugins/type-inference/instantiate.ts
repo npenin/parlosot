@@ -41,6 +41,18 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                 if (sourceResult.success)
                     previous = (sourceResult.output ?? previous) as Located & ExpressionLite | undefined;
             }
+            // `new Uint8Array(n)` where `const Uint8Array = TypedArray<u8>`: a name for a native class makes that class's instance
+            const constructedName = expression.callExpression.source ? undefined : (expression.callExpression.method as { type?: unknown, name?: unknown }).name;
+            if (typeof constructedName === 'string' && (expression.callExpression.method as { type?: unknown }).type === ExpressionType.ParameterExpression)
+            {
+                const alias = context.lookupVariable(constructedName);
+                let aliasedClass = alias && !alias.mutable ? alias.type : undefined;
+                // (imported: what its module exports)
+                if (aliasedClass?.kind === 'typeRef' && aliasedClass.modulePath)
+                    aliasedClass = context.modules.get(aliasedClass.modulePath)?.output?.exports[aliasedClass.name!] ?? aliasedClass;
+                if (aliasedClass?.kind === 'class' && (aliasedClass as { native?: unknown }).native && aliasedClass.name !== constructedName)
+                    (expression.callExpression.method as { name?: unknown }).name = aliasedClass.name;
+            }
             // `new Box(v)` on a class with template methods: its name is only known once the arguments are
             const specializesClass = needsClassSpecialization(expression.callExpression, context, walker);
             if (!specializesClass)
@@ -287,8 +299,11 @@ function markEntryLiterals(argument: unknown): void
             return;
         if (candidate.statementKind === 'return')
         {
-            if (candidate.value?.newType === '[' && candidate.value.init?.length === 2)
-                (candidate.value as { entryTuple?: boolean }).entryTuple = true;
+            // (`[k, v] as const` is the same pair)
+            const written = candidate.value as { operator?: string; left?: unknown; newType?: string; init?: unknown[] } | undefined;
+            const pair = (written?.operator === 'as' ? written.left : written) as { newType?: string; init?: unknown[]; entryTuple?: boolean } | undefined;
+            if (pair?.newType === '[' && pair.init?.length === 2)
+                pair.entryTuple = true;
             return;
         }
         for (const [key, child] of Object.entries(node))

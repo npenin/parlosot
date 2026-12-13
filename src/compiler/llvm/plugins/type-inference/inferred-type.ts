@@ -8,7 +8,7 @@ import type { LocatedASTNode } from '../../../../shared/extensions.js';
 import { i32Type, isLLVMType, typeToLLVM, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { PointerClassType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { llvmTypesEqual } from './_type-match.js';
 import { jsValueType } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -180,6 +180,14 @@ export function lowerSemanticType(
         }
     }
 
+    // `RawPointer<T>`: a pointer to `T` as it is stored, whatever width that is
+    if (type.kind === 'typeRef' && (type.base === PointerClassType as unknown || !type.base && type.name === 'RawPointer') && type.typeArgs?.length)
+    {
+        const element = lowerSemanticType(type.typeArgs[0] as Type<LLVMIRType>, context);
+        if (element?.kind === 'native')
+            return { kind: 'native', native: { kind: 'ptr', to: element.native } };
+    }
+
     let resolvedType: Type<LLVMIRType> = type;
     const seen = new Set<Type<LLVMIRType>>();
     while (resolvedType.kind === 'typeRef' && !seen.has(resolvedType))
@@ -280,7 +288,9 @@ export function lowerSemanticType(
         const source = (context?.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName;
         // (a type argument, `Map<string, number | undefined>`, may still name them by reference)
         const named = present as { kind: string; name?: string; base?: unknown };
-        if ((named.kind === 'primitive' || named.kind === 'typeRef' && !named.base) && (named.name === 'number' || named.name === 'boolean') && !(source && isRuntimeSource(source)))
+        // (a copy of a runtime class keeps the runtime's representation in any module: `runtimeScalar`, `_monomorphize.ts`)
+        if ((named.kind === 'primitive' || named.kind === 'typeRef' && !named.base) && (named.name === 'number' || named.name === 'boolean') && !(source && isRuntimeSource(source))
+            && !(named as { runtimeScalar?: boolean }).runtimeScalar)
             return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: 'class.Value', fields: new Map() } } };
         return lowerSemanticType(optionalMember, context);
     }
@@ -348,6 +358,9 @@ export function lowerSemanticType(
     if (resolvedType.kind === 'class' && resolvedType.name === 'Array')
         return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: arrayStructName(), fields: new Map() } } };
 
+    // a value type (`struct`) is its struct itself, held by value; any other class is a pointer to its struct
+    if (resolvedType.kind === 'class' && resolvedType.valueType)
+        return { kind: 'native', native: { kind: 'struct', name: classStructName(resolvedType.name), fields: new Map() } };
     if (resolvedType.kind === 'class')
         return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: classStructName(resolvedType.name), fields: new Map() } } };
 

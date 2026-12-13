@@ -250,6 +250,12 @@ export class ECMAScriptArray<T>
         return result;
     }
 
+    /** `[Symbol.iterator]()`: the array itself (`for..of` over `map.get(k) ?? []` asks a `Map | Array` for it) */
+    [Symbol.iterator](): T[]
+    {
+        return this as ptr as T[];
+    }
+
     values(): T[]
     {
         const slots = this as ptr as JSValue[];

@@ -1,49 +1,44 @@
 # State of the code and glossary
 
+> Open bugs from sections 13, 13a and 13b are also listed in `ROADMAP.md` (sections 1, 2 and 5). Remove an entry from both when it is fixed.
+
 Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and commands); section numbers below are the ones used across the guide.
 
 ---
 
-## 13. State of the code on 2026-11-12 (branch `move-narrowing-to-types`)
+## 13. State of the code (history, superseded by 13a)
 
-- The working tree has many uncommitted changes, and there is new untracked work: `src/compiler/llvm/plugins/operators/`, `_implicit-casts.ts`, `number.operators.ts`, `uint8array.ts`, `as-operator-emit.ts`.
-- **`pnpm build` is clean** (0 errors), and **`examples/hello-world.tsn` compiles, links and runs** (`node dist/cli.js examples/hello-world.tsn -r` prints `Hello world`). It goes through the real `ECMAScriptString` runtime, without the C-string lowering shortcut.
-- The test run shows **157 passed, 69 failed of 226**. More tests run than before because files that used to crash at import now load. No test that passed before is failing now. The remaining failures were already there:
-  - many suites (`precedence`, `power-operator`, `class`, `for-loop-enhanced`, string integration) build a `Parser`/`Compiler` without an `OperatorRegistry` or without calling `loader.initializeOptions`. This shows up as `Cannot read properties of undefined (reading 'initializeParser')`, or as operators never parsing. Fix the test setup, not the compiler;
-  - the string integration tests still expect the removed `__ecmascript_string_literal` helper (literals are now built inline as `ECMAScriptString` objects);
-  - `ecmascript-string-cstring.test` expects `calloc(i32, i32)`, while the cstring conversion calls `calloc(i64, i64)` (`size_t`). The libc table in `stdlib-handler.ts` still declares the `i32` version. The two must be reconciled;
-  - `Invalid typed array length` in the string ECMA-262 tests; `context.enterMode is not a function` in forced-parser dispatch; delimited look-ahead; tagged templates; two native-class tests; dynamic-import resolution.
-- Known backend limits found while doing this: class getters/setters (`get length()`) are not emitted, so runtime code reads fields directly; object literals with methods are not emitted (`Math` in `number.ts` is a class with static methods); `for…in` emission is still a placeholder.
-- When you get a task, first run `pnpm build`, then the relevant test file. Report the current pass/fail state and don't assume it.
-- Known open design items:
-  - narrowing on member chains, and invalidating narrowing on reassignment;
-  - `.tsn` is not tried by import resolution;
-  - the old lifetime and borrow phases are written but disabled (ownership was rewritten as `llvm/plugins/ownership/`, see `OWNERSHIP_PLAN.md` for what it does not do yet);
-  - the `web` target only serializes the LLVM module and calls `wat2wasm` on it; there is no real WAT generator.
+The 2026-11-12 snapshot (branch `move-narrowing-to-types`: 157 of 226 tests passing, many suites missing an `OperatorRegistry`,
+getters/setters and object literals with methods not emitted) no longer describes the code. Current state: see 13a.
+Still-open design items from then:
 
+- narrowing on member chains, and invalidating narrowing on reassignment;
+- `.tsn` is not tried by import resolution;
+- the old lifetime and borrow phases are written but disabled (ownership was rewritten as `llvm/plugins/ownership/`, see `OWNERSHIP_PLAN.md`);
+- the `web` target only serializes the LLVM module and calls `wat2wasm` on it; there is no real WAT generator.
+- When you get a task, run `pnpm build`, then the relevant test file, and report the real pass/fail state; don't assume it.
 
 ---
 
 ## 13a. Self-hosting status (2026-12-09, branch `shapes`, commit `718ce95`)
 
 - **Fixed point reached.** The natively built compiler (stage 1) compiles the whole compiler to 391 IR files. A compiler built from
-  that IR (stage 2) compiles it again to **the same 391 files** (0 differences). Test suite: 1116 tests, 0 failures, 6 todo.
+  that IR (stage 2) compiles it again to **the same 391 files** (0 differences). Test suite (checked 2026-12-09, `pnpm build` 0 `error TS`): 1123 tests, 1117 pass, 0 fail, 6 todo (after the 2026-12-09 fixes in 13b).
 - Driver: `tmp-selfhost-drv2/self.tsn` (untracked; arguments: input, output directory). Node equivalent: `node tmp-selfhost-drv2/self.mjs <input> <outDir>`.
   Stage 1: `node dist/cli.js tmp-selfhost-drv2/self.tsn -c compiler.config.json --arch arm64 -o <exe>`.
 - **Stage 2 has no command.** It was linked by hand: the IR files in dependency order (Mach-O runs module initializers in link order:
   dependencies first, the root last), with the collector (`useCollectorAllocator`, `src/native/gc-shim.c`, `build/bdwgc-darwin-arm64/libgc.a`).
   Without the collector the process is killed; in another order it crashes at start. Neither is a compiler bug.
 - **Cost:** stage 2 took about 30 minutes and 13.7 GB (built without optimization); stage 1 about 6 minutes. Not investigated.
-- **Native output is not Node's output:** 306 of 391 files differ. Known causes: numbering, and bug 8 below. Not all accounted for.
+- **Native output is not Node's output:** 306 of 391 files differ (2026-12-09: 2 of 392 now, see bug 8 below). Not all accounted for.
 - Bugs this found, now fixed (each with a test in `src/test/selfhost/`): a parameter left out before `...rest` was never passed
   (`splice(0)` removed part of the list); a cast removed by typing broke a second inference pass; `?.` and `??` on a number or boolean
   that may be absent; fields declared ahead without a type; string `<` `>`; spread of a specialized `Array`; a function-local alias
   hiding an exported interface; the event loop installed when `async.tsn` was only read for a type.
-- Still open, not in 13b: the **same name in two modules** for functions and classes (the user wants it fixed properly, not worked around);
+- Still open, not in 13b: 
   `a?.b` on a number is boxed even when the source can never be absent; errors of a module imported only for types are not reported
   any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level; `A.prototype` is unsupported;
-  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; some compiler files
-  fail to compile alone (module order); no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
+  a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; no timeout on a test: one compile hung for hours (0% CPU, cause unknown), run
   `node --test --test-timeout=300000` to be safe.
 
 ---
@@ -52,20 +47,25 @@ Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and comman
 
 Remove an entry when it is fixed, with a test.
 
-1. `x?.replace(/re/, y)` with `x` absent still calls the RegExp runtime: segfault. Workaround: test `x` first, in a typed `string` local
-   (see `typeName` in `llvm/plugins/ownership/ast.ts`).
-2. A string held as `any` has no `replace` method natively ("replace is not a function"). Workaround: a typed `string` local.
-3. `sum += map.get('n' + i)!` in a loop does not compile ("Global indexers are not implemented"). Workaround: the key in a local.
-4. A boolean in a tuple or pair literal is stored as a number: `const p: [number, boolean][] = [[2, true]]` prints `[ [ 2, 1 ] ]`, and
-   `new Map<number, boolean>(p).get(2)` reads `false`. Workaround: `set` each entry.
-5. Self-compile: a member of a generic class can keep the bare type parameter (`expression.left` stays `T` on a
-   `BinaryExpression<ExpressionLite>` after the `if` chain in `emitAssignment`), depending on module order. Workaround: an explicit type.
-6. Two modules cannot declare exported functions with the same name: "duplicate symbol" at link time. (Classes can: the first module
-   to declare `Node` keeps the name, the next gets `Node__<file>`; see `resolve-import/_qualify-classes.ts`. Not handled: a class reached
-   through a re-export, `export { Node } from './b.js'`, nor `import * as ns` then `new ns.Node()`.)
-7. A barrel's `export … from` still compiles and links the imported module. (`import type`, or an import whose names are all type-only, no longer does.)
-8. **The natively built compiler does not clone `Set<T>` / `Map<K, V>`**: its programs get the erased classes, while the Node-built
-   compiler gives them clones (`Set$String`). Compare the two on a program that uses a typed collection.
+1. A barrel (an `index` module that only re-exports: `export { x } from './m.js'`) still compiles and links the imported module, even when nothing it exports is used. (`import type`, or an
+   import whose names are all type-only, no longer does.) A limitation until tree shaking is implemented.
+2. Fixed (2026-12-10): after the `incremental-build` merge (`36a24eb`) the natively built compiler threw while compiling the compiler.
+   Cause: calls on a shared `Map` reached through a ternary, a `Map | undefined`, or an alias (`type ModuleCounters = Map<string, number>`)
+   skipped the boxing, so `nextInModule` repeated labels. Fixed in `ternary.ts` and LLVM `type-inference/call.ts`, tests in
+   `shared-collection-receivers.test.ts`. The Node- and native-built compilers now write the same IR for all 396 files.
+   It broke again with later commits and was restored (2026-12-11, 399 files identical): `Object.keys` / `entries` skip a name starting
+   with `__` (`JSObject.isInternal`), so the compiler's own tables must not use such names (`tsn_process_argc`, `tsn_toNumber`; a Map's
+   `__iterator` is set apart); the natively compiled compiler has no `BigInt`, `structuredClone` or `Number.isSafeInteger` of its own
+   (`wrapInteger`, `exactIntegerText`, `cloneIR`); and what it compiles must type: a call of a `x is T` function narrows, an alias of an
+   alias keeps its arguments across modules. **Whoever adds code to `src/` should run the native self-compile** (`tmp-selfhost-drv2`,
+   `agent-guide/architecture.md`): the suite passes without it.
+3. Classes through a re-export (`export { Node } from './b.js'`), and `import * as ns` then `new ns.Node()`, are not handled by the
+   same-name renaming (`resolve-import/_qualify-classes.ts`); neither are exported functions reached that way.
+
+Fixed on 2026-12-09, each with a test in `src/test/selfhost/`: `x?.replace(/re/, y)` with `x` absent (`optional-regex-replace`); `replace` /
+`replaceAll` on a string held as `any` (`any-string-replace`); `sum += f('n' + i)` (`compound-assign-concat`); a boolean next to a number in an
+array literal (`boolean-in-tuple-literal`); two modules exporting a function of the same name (`same-name-functions`; an exported function
+has the symbol `<module file name>_<name>` for every top-level function in the LLVM target (not `main`, `native` functions or the runtime's); the JavaScript output keeps the source names).
 
 ## 14. Glossary
 

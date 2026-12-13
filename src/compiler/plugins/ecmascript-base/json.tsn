@@ -188,7 +188,7 @@ class JsonReader
         const length = (this.at - start) as u32;
         const copy = new Uint8Array(length);
         for (let i = 0 as u32; i < length; i++)
-            copy.set(i as u32, this.bytes[(start + i) as u32] as u8);
+            copy[i as u32] = this.bytes[(start + i) as u32] as u8;
         const text = new ECMAScriptString(copy, length) as unknown as string;
         return Number(text);
     }
@@ -298,7 +298,7 @@ class JsonReader
         for (let i = 0; i < bytes.length; i++)
         {
             const unit = bytes[i]! as u32;
-            buffer.set(i as u32, unit as u8);
+            buffer[i as u32] = unit as u8;
             if (unit < 128 || unit >= 192)
                 characters++;
         }

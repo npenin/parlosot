@@ -1,5 +1,7 @@
 # Plan: compile the compiler with itself (to LLVM)
 
+> The open tasks of this plan are tracked in `ROADMAP.md` (sections 1, 4 and 5). Its ladder and "NEXT" list below are out of date: the fixed point was reached on 2026-12-09.
+
 Branch: `self-host-llvm` (from `move-narrowing-to-types`). Written 2026-11-12, trimmed 2026-11-16, cleaned up 2026-11-27.
 
 **This file holds only what is pending.** Finished work, with the how and why, is in `SELF_HOST_DONE.md`

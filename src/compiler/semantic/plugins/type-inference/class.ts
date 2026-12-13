@@ -17,7 +17,7 @@ import type { ClassAccessor, ClassDeclaration, ClassMethod, ClassProperty, State
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
+import { enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
@@ -102,8 +102,11 @@ export class TypeInferenceClassDeclarationPlugin
                 },
                 superClass: base?.type,
                 native: isNative,
+                valueType: !!(classDecl.modifiers as { isValue?: boolean } | undefined)?.isValue,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
+                privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
+                protectedMembers: memberNamesWithVisibility('protected', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 typeParams: (classDecl.types ?? []) as any,
                 ...monomorphicOriginOf(classDecl)
             }
@@ -141,16 +144,9 @@ export class TypeInferenceClassDeclarationPlugin
                     (self.staticType as { properties: Map<string, any> }).properties.set(name, descriptor);
             }
 
-            //TODO: implement indexer syntax
-            if (classDecl.name === 'Uint8Array' && self.instanceType.kind === 'object')
-            {
-                console.warn('Global indexers are not implemented. For now, only Uint8Array supports it');
-                self.instanceType.indexSignature = {
-                    keyType: numberType,
-                    valueType: { kind: 'native', native: { kind: 'u8' } },
-                };
-            }
-
+            // `[index: number]: T;` in the body (a copy made for a `T` has it with its argument written in)
+            if (classDecl.indexSignature && self.instanceType.kind === 'object')
+                self.instanceType.indexSignature = { keyType: classDecl.indexSignature.keyType as Type<any>, valueType: classDecl.indexSignature.valueType as Type<any> };
             // declaration merging: `interface Foo extends Bar {}` next to `class Foo` adds the interface's members to the class
             const merged = context.lookupVariable(classDecl.name)?.type;
             if (merged?.kind === 'object' && self.instanceType.kind === 'object')
@@ -168,10 +164,10 @@ export class TypeInferenceClassDeclarationPlugin
                 exported: classDecl.modifiers?.visibility === 'public'
             });
 
-            for (const prop of classDecl.properties)
+            // a static field initialized from the class itself (`static y = A.m()`, a `static {}` block) needs the methods: inferred after them
+            const deferredStatics: typeof classDecl.properties = [];
+            const inferProperty = (prop: typeof classDecl.properties[number]) =>
             {
-                if ((prop as { inherited?: boolean }).inherited || (prop as { synthetic?: boolean }).synthetic)
-                    continue;
                 // (before anything infers the initializer)
                 contextualizeLambdas(prop.initializer as unknown as ExpressionLite | undefined, prop.type as Type<any> | undefined, context);
                 augmentResults(context, composer.inferType(prop as Located & ClassProperty<Type<any>>, context, composer))
@@ -187,7 +183,10 @@ export class TypeInferenceClassDeclarationPlugin
                 }
                 const propType = prop.type!;
                 if (!propType)
+                {
                     context.reportRecoverableError(`Could not determine the type of property '${prop.name}' of class ${classDecl.name}`, (prop as unknown as { loc?: never }).loc as never);
+                    return;
+                }
                 if (prop.static)
                 {
                     if (self.staticType.kind === 'object')
@@ -209,6 +208,15 @@ export class TypeInferenceClassDeclarationPlugin
                         });
                     else
                         throw new Error('NotImplemented')
+            };
+            for (const prop of classDecl.properties)
+            {
+                if ((prop as { inherited?: boolean }).inherited || (prop as { synthetic?: boolean }).synthetic)
+                    continue;
+                if (prop.static && !prop.type && prop.initializer && mentionsName(prop.initializer, classDecl.name))
+                    deferredStatics.push(prop);
+                else
+                    inferProperty(prop);
             }
 
             // ════════════════════════════════════════════════════════════
@@ -312,19 +320,17 @@ export class TypeInferenceClassDeclarationPlugin
             const walkOrder = [...ordered.filter(method => untypedGetters.has(method.name)), ...ordered.filter(method => !untypedGetters.has(method.name))];
             for (const method of walkOrder)
             {
+                context.enterScope(method);
+                // (the class whose body this is, for every method, static ones too: what may use its private members)
+                context.registerVariable({ name: enclosingClassVariable, type: self, mutable: false, exported: false });
                 if (!method.static)
-                {
-                    context.enterScope(method);
-
                     context.registerVariable({
                         name: 'this',
                         type: self,
                         mutable: false,
                         exported: false,
                     });
-
-                    context.exitScope(method);
-                }
+                context.exitScope(method);
                 augmentResults(context, composer.inferType(method as Located & ClassMethod<Type<any>>, context, composer))
                 // no annotation: the signature registered in pass 1 gets the type the body returns, for the callers inferred after this class
                 const target = method.static ? self.staticType : self.instanceType;
@@ -343,11 +349,14 @@ export class TypeInferenceClassDeclarationPlugin
             }
 
             // accessor bodies were moved into the `__get_x` / `__set_x` methods (inferred above)
+            for (const prop of deferredStatics)
+                inferProperty(prop);
 
             if (classDecl.constructor)
             {
                 context.enterScope(classDecl.constructor);
 
+                context.registerVariable({ name: enclosingClassVariable, type: self, mutable: false, exported: false });
                 context.registerVariable({
                     name: 'this',
                     type: self,
@@ -522,9 +531,14 @@ function computeVirtualSlots(classDecl: Located & ClassDeclaration<Type<any>>, b
         return slots;
     }
     // (a generic subclass is not in its module's program: only its clones are, and they may be elsewhere)
+    // (`export class B extends A` is a class declaration inside an export declaration)
     const hasSubclass = !!(classDecl as { extendedByTemplate?: boolean }).extendedByTemplate || [...context.modules.values()].some(module => module.output?.program?.statements.some(statement =>
-        'statementKind' in statement && statement.statementKind === 'class-declaration'
-        && baseClassName(statement as ClassDeclaration<any>) === classDecl.name));
+    {
+        const declaration = 'statementKind' in statement && statement.statementKind === 'export-declaration'
+            ? (statement as { declaration?: unknown }).declaration as typeof statement | undefined : statement;
+        return !!declaration && 'statementKind' in declaration && declaration.statementKind === 'class-declaration'
+            && baseClassName(declaration as ClassDeclaration<any>) === classDecl.name;
+    }));
     return hasSubclass ? ownMethods : undefined;
 }
 
@@ -727,4 +741,18 @@ function monomorphicOriginOf(declaration: unknown): { templateName?: string; clo
 {
     const origin = (declaration as { monomorphicOrigin?: { template: { name: string }; typeArgs: Type<any>[] } }).monomorphicOrigin;
     return origin ? { templateName: origin.template.name, cloneTypeArgs: origin.typeArgs } : {};
+}
+
+/** whether `node` refers to `name` (a parameter expression of that name, not inside a nested function's own declarations) */
+function mentionsName(node: unknown, name: string, seen = new Set<object>()): boolean
+{
+    if (!node || typeof node !== 'object' || seen.has(node))
+        return false;
+    seen.add(node);
+    if (Array.isArray(node))
+        return node.some(item => mentionsName(item, name, seen));
+    const record = node as Record<string, unknown>;
+    if (record['type'] === 'param' && record['name'] === name)
+        return true;
+    return Object.keys(record).some(key => key !== 'loc' && mentionsName(record[key], name, seen));
 }

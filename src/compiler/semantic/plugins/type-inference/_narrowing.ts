@@ -504,6 +504,7 @@ export function applyFacts<Kind>(
         context.registerVariable({
             name: fact.key,
             type: fact[side],
+            declaredType: existing?.declaredType ?? existing?.type,
             mutable: existing?.mutable ?? false,
             exported: false,
         });

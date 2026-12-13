@@ -1,4 +1,4 @@
-import { ExtensionLoader, Parser } from 'compiler';
+import fs from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { LanguageClient, TransportKind, type LanguageClientOptions, type ServerOptions } from 'vscode-languageclient/node.js';
@@ -34,7 +34,12 @@ export interface LanguageDescription
 
 export async function activate(context: vscode.ExtensionContext): Promise<void>
 {
-    const serverModule = context.asAbsolutePath(path.join('..', 'server', 'dist', 'server.js'));
+    // Packaged (.vsix): the server is bundled next to the client in out/.
+    // Development (repo checkout): fall back to the sibling server package.
+    const bundled = context.asAbsolutePath(path.join('out', 'server.cjs'));
+    const serverModule = fs.existsSync(bundled)
+        ? bundled
+        : context.asAbsolutePath(path.join('..', 'server', 'dist', 'server.js'));
 
     const serverOptions: ServerOptions = {
         module: serverModule,
@@ -54,7 +59,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void>
 
     const client = new LanguageClient(
         'compiler',
-        'Compiler Language Server',
+        'TSN Language Server',
         serverOptions,
         clientOptions,
     );

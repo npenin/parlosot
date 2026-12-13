@@ -1,3 +1,4 @@
+import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { TernaryExpression } from '../../../../parser/expressions/ternary-expression.js';
@@ -75,8 +76,17 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
             for (const branch of [expression.second, expression.third] as Located[])
                 if (!context.getType(branch as ExpressionLite))
                     return context.reportRecoverableError('Could not determine the type of a ternary branch', branch.loc) as never;
-            const secondType = widen(context.resolveGeneric!(context.getType(expression.second)!))!;
-            const thirdType = widen(context.resolveGeneric!(context.getType(expression.third)!))!;
+            // a reference to a class with one shared copy for reference types (`Map<string, number>`) stays one: specialized, its methods would take `string` and `number`
+            // where the shared class takes boxes, and the calls on the result would skip the boxing
+            const resolveBranch = (type: Type<any>): Type<any> =>
+                type.kind === 'typeRef' && (type as { base?: { kind?: string } }).base?.kind === 'class' && type.typeArgs?.length && hiddenConstructorArgumentsOf((type as { base: { name: string } }).base.name)
+                    ? type : context.resolveGeneric!(type);
+            // (two branches of one type, `ModuleCounters` on both sides, keep it as written: nothing to reconcile)
+            const writtenSecond = widen(context.getType(expression.second)!)!;
+            const writtenThird = widen(context.getType(expression.third)!)!;
+            const sameWritten = typesEqual(writtenSecond, writtenThird);
+            const secondType = sameWritten ? writtenSecond : widen(resolveBranch(context.getType(expression.second)!))!;
+            const thirdType = sameWritten ? writtenThird : widen(resolveBranch(context.getType(expression.third)!))!;
             if (!typesEqual(secondType, thirdType))
             {
                 // `c ? 1 : x` with a `number` x is a `number`: taking the literal's type would convert `x` to what holds a `1`

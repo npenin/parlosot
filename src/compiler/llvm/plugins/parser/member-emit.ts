@@ -1,3 +1,4 @@
+import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
 import type { FunctionType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -8,7 +9,7 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
-import { f64Type, i32Type, isValue, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { f64Type, i1Type, i32Type, isValue, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { ASTNoPhaseSupport, PipelineContext } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
@@ -24,8 +25,9 @@ import { emitTruthiness } from '../../truthiness.js';
 import { closurePointer, emitFunctionValue } from '../statements/closure.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { cast, fromSlot, slotType } from '../slots.js';
+import { isStructValue, structAddress } from '../value-types.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange } from './array-emit.js';
+import { emitArrayFieldPointer, isLLVMArrayType, loadElement, loadElementInRange, strideOf, isTypedArrayStruct, typedArrayData, unsignedIndex } from './array-emit.js';
 import { pointeeOf, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /**
@@ -146,7 +148,23 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const inferred = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
         const cls = lookupRegisteredClass(String(source.name).replace(/^#/, '')) ?? (inferred?.kind === 'class' ? inferred : undefined);
         const descriptor = cls?.staticType.kind === 'object' ? cls.staticType.properties.get(fieldName) : undefined;
-        if (!cls || !descriptor || cls.accessors?.get(fieldName)?.static)
+        // `static get x()`: a call of the static method `Class.__get_x`
+        const accessor = cls?.accessors?.get(fieldName);
+        if (cls && accessor?.static && accessor.get)
+        {
+            const getter = ensureFunctionDeclared(context, `${cls.name}.__get_${fieldName}`);
+            if (!getter)
+                return context.reportRecoverableError(`Unable to find the static getter '${cls.name}.${fieldName}'`, expression.loc);
+            const result = context.nextSSA();
+            context.currentBlock!.instructions.push({
+                kind: 'call', result,
+                func: { kind: 'var', name: getter.name, type: { kind: 'function', returnType: getter.returnType, parameters: getter.parameters } },
+                args: [], type: getter.returnType,
+            });
+            const expected = context.getType(expression) ?? getter.returnType;
+            return context.pass(convertResult(context, { kind: 'ssa', name: result, type: getter.returnType }, expected));
+        }
+        if (!cls || !descriptor || accessor?.static)
             return undefined;
         // (a static method is its function, also in a plain class: the closure on the constructor object expects a receiver)
         if (descriptor.type.kind === 'function' && !cls.staticFields?.has(fieldName))
@@ -352,34 +370,14 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 return context.pass(convertResult(context, readProperty(context, plainSource, name, valuePointer), expected));
             if (this.readsBoxedSlot(expression, context) || this.readsGenericSlot(expression, name, context))
                 return context.pass(convertResult(context, readProperty(context, plainSource, name, valuePointer), expected));
-            // an object whose class the inference could not name may still define the property as an accessor (`__get_name` on its prototype)
-            if (anonymousObject && !functionSource && !plainClass && !name.startsWith('__') && expected.kind !== 'void')
-            {
-                const instructions = () => context.currentBlock!.instructions;
-                const getter = readProperty(context, plainSource, `__get_${name}`, closurePointer);
-                const present = emitTruthiness(getter, context);
-                if (present)
-                {
-                    const slot = context.nextSSA();
-                    instructions().push({ kind: 'alloca', result: slot, type: expected });
-                    const slotPointer: LLVMIRValue = { kind: 'ssa', name: slot, type: { kind: 'ptr', to: expected } };
-                    const accessorLabel = context.nextLabel('getter_call'), plainLabel = context.nextLabel('getter_plain'), doneLabel = context.nextLabel('getter_done');
-                    instructions().push({ kind: 'condbr', condition: present, thenLabel: accessorLabel, elseLabel: plainLabel }, { kind: 'label', text: accessorLabel });
-                    const viaAccessor = convertResult(context, callAccessor(context, plainSource, '__get_', name, expected, [])!, expected);
-                    instructions().push({ kind: 'store', value: viaAccessor, ptr: slotPointer }, { kind: 'br', label: doneLabel }, { kind: 'label', text: plainLabel });
-                    instructions().push({ kind: 'store', value: readProperty(context, plainSource, name, expected), ptr: slotPointer }, { kind: 'br', label: doneLabel }, { kind: 'label', text: doneLabel });
-                    const loaded = context.nextSSA();
-                    instructions().push({ kind: 'load', result: loaded, type: expected, ptr: slotPointer });
-                    return context.pass({ kind: 'ssa', name: loaded, type: expected });
-                }
-            }
+            // (an accessor, `get name()`, is a property too: the read calls its getter, whatever the class)
             return context.pass(readProperty(context, plainSource, name, expected));
         }
 
         // `o[key]` on a boxed value (`unknown` narrowed to an object by a type guard) with a string key: the box holds a plain object
         const keyType = isIndexAccess ? context.getType(expression.member) : undefined;
         let boxedObject: LLVMIRValue | undefined = undefined;
-        if (isIndexAccess && isTaggedBox(plainSource) && keyType?.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value'))
+        if (isIndexAccess && isTaggedBox(plainSource) && keyType?.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value' || propertyKeyFunctionOf(String(keyType.to.name))))
             boxedObject = asPlainObject(context, plainSource!);
         const objectSource = boxedObject ?? plainSource;
         // `o[key]` on a plain object with a runtime (string) key
@@ -390,18 +388,20 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             if (!keyResult.success || !isValue(keyResult.output))
                 return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.loc) : keyResult;
             const expected = context.getType(expression) ?? i32Type;
-            // a key held in a box (`phase: TPhase`) is read as the string it holds
-            const keyValue = keyResult.output.type.kind === 'ptr' && keyResult.output.type.to.kind === 'struct' && keyResult.output.type.to.name === 'class.Value'
-                ? convertResult(context, keyResult.output, { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } })
-                : keyResult.output;
-            const key = emitDynamicKey(context, keyValue);
+            // (a key held in a box, `phase: TPhase` or a symbol, becomes its property key at run time: `emitDynamicKey`)
+            const key = emitDynamicKey(context, keyResult.output);
             if (this.readsBoxedSlot(expression, context))
                 return context.pass(convertResult(context, readPropertyByKey(context, objectSource, key, valuePointer), expected));
             return context.pass(readPropertyByKey(context, objectSource, key, expected));
         }
 
         // a string literal is typed `i64` while inferring and becomes an `ECMAScriptString` when emitted (`'abc'.length`): the emitted value decides
-        const inferredSourceType = context.getType(expression.source);
+        // a field of a struct value is read where the value is: its variable, or a copy (`this` of a struct's method is already its address)
+        if (isValue(sourceResult.output) && isStructValue(sourceResult.output.type))
+            sourceResult.output = structAddress(context, expression.source, sourceResult.output);
+        let inferredSourceType = context.getType(expression.source);
+        if (isStructValue(inferredSourceType) && isValue(sourceResult.output) && isPointer(sourceResult.output.type))
+            inferredSourceType = sourceResult.output.type;
         const sourceType = expression.source.type === ExpressionType.ConstantExpression && typeof (expression.source as ConstantExpression<unknown>).value === 'string'
             && isValue(sourceResult.output) && isPointer(sourceResult.output.type) ? sourceResult.output.type : inferredSourceType;
         // `s[i]` on a string: `s.charAt(i)`
@@ -465,9 +465,9 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             const rawIndex = boxingEnabled(context) && isValuePointer(indexResult.output.type)
                 ? callValueFunction(context, 'toNumber', [indexResult.output], f64Type)
                 : indexResult.output;
-            const indexValue = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float'
+            let indexValue = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float'
                 ? coerceNumeric(rawIndex, i32Type, context) ?? rawIndex
-                : rawIndex;
+                : unsignedIndex(context, rawIndex);
 
             let dataPointer = sourceResult.output;
             let elementType = pointee;
@@ -532,30 +532,13 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 });
                 dataPointer = { kind: 'ssa', name: castResult, type: { kind: 'ptr', to: elementType } };
             }
-            else if (pointee.kind === 'struct' && pointee.name === 'class.Uint8Array')
+            else if (isTypedArrayStruct(pointee) && context.getType(expression)?.kind !== undefined)
             {
-                const dataField = context.nextSSA();
-                const dataType = { kind: 'ptr', to: { kind: 'i8' } } as const;
-                context.currentBlock!.instructions.push({
-                    kind: 'gep',
-                    result: dataField,
-                    type: pointee,
-                    ptr: sourceResult.output,
-                    indices: [
-                        { kind: 'const-int', value: 0, type: i32Type },
-                        { kind: 'const-int', value: context.getFieldIndex(pointee, 'data'), type: i32Type },
-                    ],
-                });
-                const dataValue = context.nextSSA();
-                context.currentBlock!.instructions.push({
-                    kind: 'load',
-                    result: dataValue,
-                    type: dataType,
-                    ptr: { kind: 'ssa', name: dataField, type: { kind: 'ptr', to: dataType } },
-                });
-                dataPointer = { kind: 'ssa', name: dataValue, type: dataType };
-                // unsigned: a byte above 127 must not widen with a sign
-                elementType = { kind: 'u8' };
+                elementType = context.getType(expression)!;
+                // (a `number` index as 64 bits: above 2^31 it is a large index, not a negative one)
+                const wideIndex = rawIndex.type.kind === 'double' || rawIndex.type.kind === 'float' ? coerceNumeric(rawIndex, { kind: 'i64' }, context) ?? indexValue : indexValue;
+                indexValue = wideIndex;
+                dataPointer = typedArrayData(context, sourceResult.output, pointee, elementType, indexValue);
             }
             else if (pointee.kind === 'struct')
             {
@@ -577,7 +560,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             const memberType = tupleTarget ? slotType
                 : pointee.kind === 'opaque'
                 ? elementType
-                : pointee.kind === 'struct' && pointee.name === 'class.Uint8Array'
+                : pointee.kind === 'struct' && isTypedArrayStruct(pointee)
                 ? elementType
                 : context.getType(expression) ?? elementType;
             const loadResult = context.nextSSA();
@@ -596,6 +579,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             }
             return context.pass({ kind: 'ssa', name: loadResult, type: memberType });
         }
+
+        // `pointer.stride`: how many bytes one element of a `RawPointer<T>` takes (what the pointer is indexed by); the pointer itself is not read
+        if (sourceType?.kind === 'ptr' && expression.member instanceof ConstantExpression && String((expression.member as unknown as { value: unknown }).value) === 'stride' && strideOf(sourceType.to) !== undefined)
+            return context.pass({ kind: 'const-int', value: strideOf(sourceType.to)!, type: { kind: 'u32' } } as LLVMIRValue);
 
         if (!sourceType || sourceType.kind !== 'ptr' || sourceType.to.kind !== 'struct')
             return context.reportRecoverableError(`Cannot access member on non-struct type: ${JSON.stringify(sourceType)}`, expression.loc);
@@ -686,7 +673,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // a field declared with a type parameter (`v: T`) holds a slot; the use site sees the concrete type
         const erased = accessorClass?.instanceType.kind === 'object'
             && isTypeParameter(accessorClass.instanceType.properties.get(memberName)?.type);
-        const memberType = erased ? erasedSlotType : expectedType;
+        // (`map?.size` is `number | undefined`, a box, while the field holds the number itself: load that, then box it)
+        const declared = accessorClass?.instanceType.kind === 'object' ? accessorClass.instanceType.properties.get(memberName)?.type as { name?: string } | undefined : undefined;
+        const scalar = !isValuePointer(expectedType) ? undefined : declared?.name === 'number' ? f64Type : declared?.name === 'boolean' ? i1Type : undefined;
+        const memberType = erased ? erasedSlotType : scalar ?? expectedType;
         const loadResult = context.nextSSA();
         context.currentBlock!.instructions.push({
             kind: 'load',

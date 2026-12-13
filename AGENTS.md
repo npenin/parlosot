@@ -18,7 +18,7 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 8. **Every `enterScope(node)` needs a matching `exitScope(node)`, with the same node, in LIFO order.** If they don't match, the context throws.
 9. **Keep narrowing local to the operator.** The operator's `narrow` hook produces the narrowing information. Do not write a central function that pattern-matches conditions from the outside. That design was tried and rejected twice.
 10. **Keep `src/` next to `dist/`.** The string runtime (`src/compiler/plugins/ecmascript-base/string.ts`, `uint8array.ts`) is compiled as source code *by the compiler itself*, and it is located through `import.meta.resolve('../../../../src/...')`.
-11. **Don't trust the other top-level markdown files without checking.** `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `COMPLETION_CHECKLIST.md`, most of `docs/*.md`, and parts of `claude-memory.md` describe older designs. Some of the paths they mention, such as `src/compiler/codegen/` and `main.ts`, do not exist anymore. When they disagree with this guide (`AGENTS.md` and `agent-guide/`), trust the code, then this guide.
+11. **Don't trust the other top-level markdown files without checking.** `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, most of `docs/*.md`, and parts of `claude-memory.md` describe older designs. Some of the paths they mention, such as `src/compiler/codegen/` and `main.ts`, do not exist anymore. When they disagree with this guide (`AGENTS.md` and `agent-guide/`), trust the code, then this guide.
 12. **Don't commit generated junk.** The repository root holds outputs such as `out.ll`, `out.o`, `a.out`, `*.ll`, `*.o`, `sumExecutable`, `tmp.log` and `.build.log`. Leave them alone unless you are asked to clean up.
 13. **The core must not know runtime types.** No per-type emitters for `Array`, `Map`, `string`: behavior comes from configuration (operators, runtime classes registered by an extension) and from classes/helpers written in the dialect (`.tsn`). Arrays are an `ECMAScriptArray` dialect class; raw `ptr` arrays get dialect helper functions.
 
@@ -109,3 +109,5 @@ CLI flags (from `src/cli.ts`):
 | `llvm-backend.md` | 9 lowering, emit, serialize, native output | touch code generation or the string runtime |
 | `extensions-recipes.md` | 10 extensions, 11 recipes, 12 testing | add an operator, statement, phase or built-in, or write tests |
 | `state-glossary.md` | 13 known breakage (2026-11-12), 14 glossary | hit a failure you suspect is already known, or meet an unfamiliar term |
+
+Open tasks across all plans are listed in `ROADMAP.md` at the repository root. Tick a task there when you finish it, and record the details in its source plan.

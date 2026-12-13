@@ -81,13 +81,22 @@ Add an entry to `BuiltInTypes` (`_types.ts`). For a C function, add it to `Stand
 ### 12.1 test262
 
 `vendor/test262` is the official ECMAScript suite, as a shallow git submodule (`git submodule update --init --depth 1 vendor/test262`).
-It is not part of `pnpm test`: run a subset with `pnpm build` then
+It is not part of `pnpm test`. After `pnpm build`:
 
-    pnpm test262 built-ins/Math language/statements/if    # paths under vendor/test262/test; --batch 25 --jobs 4 --out build/test262
+    pnpm test262 built-ins/Math language/statements/if    # paths under vendor/test262/test; none = everything but staging/
+    pnpm test262:smoke                                    # every 25th file (~2 000), compared with the baseline: use it on each change
+
+Options: `--batch 25 --jobs 4 --out build/test262`, `--modes strict,sloppy`, `--shard k/n` (every n-th file, to split a full run
+over several processes or machines), `--smoke`, `--compare`, `--update-baseline`.
 
 The runner is `src/test/test262/run.ts`. It writes `summary.md` (score per directory, most common failure reasons) and `results.json`
-(outcome and first error for every test) to `build/test262/`.
+(outcome and first error for every test) to `build/test262/`. The plan to reach 100 % is `TEST262_PLAN.md`.
 
+- **Modes.** A file runs once per mode test262 asks for: strict (`"use strict";` first in the test's body) and sloppy (as written);
+  `onlyStrict` runs strict only, `noStrict` and `raw` sloppy only. A result's id is `file (strict)` or `file (sloppy)`.
+- **Baseline.** `src/test/test262/passing.txt` lists the ids that passed. `--compare` prints the tests of this run that left it
+  (exit code 1) or joined it; `--update-baseline` writes this run's results into it (tests outside the run keep their entry).
+  A test that passes in the baseline and fails now is a regression, whatever else improved.
 - **Harness.** The real harness (`assert.js`, `sta.js`) does not compile yet, so `src/test/test262/harness.tsn` stands in for it
   with the same checks. Properties on a function crash at run time (`JSObject.set`), so the runner rewrites `assert.X(` to `assert_X(`
   in test bodies. Nothing else in a test is changed.
@@ -95,6 +104,8 @@ The runner is `src/test/test262/run.ts`. It writes `summary.md` (score per direc
   that breaks the compile is found from the error's line (or by splitting the batch) and recorded as `compile-error`; the rest are
   compiled again without it. A test that crashes or hangs is recorded as `crash` / `timeout`, and the program restarts after it
   (`argv[2]` is the index to start from). Test output goes to stderr, which is not buffered, so a crash loses nothing.
-- **Not run (skip):** flags `module`, `async`, `raw`, `noStrict`; negative tests of the parse or resolution phase (a compile error
+- **Not run (skip):** flags `module`, `async`, `raw`; negative tests of the parse or resolution phase (a compile error
   there may have another cause, so they would score falsely); includes other than `assert.js`, `sta.js`, `compareArray.js`.
-- **Score** = pass / tests run. Tests run inside a function, not at the top level of a script, so tests about global scope may differ.
+- **Score** = pass / all tests, skipped ones included (the number that has to reach 100 %); **run score** = pass / tests not skipped.
+  Tests run inside a function, not at the top level of a script, so tests about global scope may differ: a program with no `main`
+  does not link yet (top-level statements are not an entry point), which phase A of the plan fixes.

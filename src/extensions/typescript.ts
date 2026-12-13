@@ -29,6 +29,7 @@ import { NewPlugin } from '../parser/plugins/new-plugin.js';
 // import { AsOperatorPlugin } from '../parser/plugins/as-operator-plugin.js';
 import { NonNullAssertionPlugin } from '../parser/plugins/non-null-assertion-plugin.js';
 import { stringOperators as stringOperators } from '../compiler/plugins/ecmascript-base/string.operators.js'
+import { bigintOperators } from '../compiler/plugins/ecmascript-base/bigint.operators.js';
 import { booleanOperators as booleanOperators } from "../compiler/plugins/ecmascript-base/boolean.js";
 import { intersectionOperator } from "../parser/plugins/type/intersection-plugin.js";
 import { unionOperator, prefix as prefixUnionOperator } from "../parser/plugins/type/union-plugin.js";
@@ -59,7 +60,11 @@ import { ConstantExpression } from '../parser/expressions/constant-expression.js
 
 // Statement plugins
 import { ClassDeclarationPlugin } from '../compiler/plugins/statements/class-declaration.js';
+import { ClassExpressionPlugin, liftClassExpressions } from '../compiler/plugins/statements/class-expression.js';
+import { liftLocalClasses } from '../compiler/plugins/statements/local-classes.js';
+import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { ClassPropertyPlugin } from '../compiler/plugins/statements/class-property.js';
+import { ClassIndexSignaturePlugin } from '../compiler/plugins/statements/class-index-signature.js';
 import { ClassMethodPlugin } from '../compiler/plugins/statements/class-method.js';
 import { ClassAccessorPlugin } from '../compiler/plugins/statements/class-accessor.js';
 import { InterfaceDeclarationPlugin } from '../compiler/plugins/ecmascript/interface-declaration.js';
@@ -108,7 +113,7 @@ import { AnonymousConstructorTypePlugin } from '../compiler/plugins/ecmascript/a
 import { LambdaTypePlugin } from '../compiler/plugins/ecmascript/lambda-type.js';
 import { RegexPlugin } from '../parser/plugins/regex-plugin.js'
 import { callOperator, optionalCallOperator } from '../parser/plugins/call-plugin.js';
-import { genericCallOperator } from '../parser/plugins/call-plugin.js';
+import { genericCallOperator, instantiationOperator } from '../parser/plugins/call-plugin.js';
 import { DelimitedPlugin } from '../parser/plugins/delimited-plugin.js';
 import { DynamicImportPlugin } from '../parser/plugins/dynamic-import-plugin.js';
 import { SpreadWalkerPlugin } from '../compiler/semantic/plugins/expressions/spread-walker-plugin.js';
@@ -122,6 +127,18 @@ import { runtimeFile } from '../shared/source-root.js';
 // The ECMAScript runtime is only pulled in when this extension is used (never from the core).
 registerImplicitImport({ name: 'Reflect', from: runtimeFile('reflect.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Proxy', from: runtimeFile('proxy.tsn'), when: 'used' });
+
+/** is the type written after `as` a `Map` or a `Set` (alone or in a union)? */
+function namesCollection(written: unknown): boolean
+{
+    // (`Map<K, V>` is a reference to the class, `base`, with its arguments)
+    const type = written as { name?: unknown; base?: { name?: unknown }; members?: unknown[] } | undefined;
+    const name = type?.name ?? type?.base?.name;
+    if (name === 'Map' || name === 'Set' || name === 'ReadonlyMap' || name === 'ReadonlySet')
+        return true;
+    const members: unknown[] = type?.members ?? [];
+    return members.some(member => namesCollection(member));
+}
 
 export const TypeScriptExtension: Extension<any> = {
     metadata: {
@@ -147,6 +164,7 @@ export const TypeScriptExtension: Extension<any> = {
         new ImportResolverAnalyzer(),
         new RegexPlugin(),
         operatorPluginOf(stringOperators),
+        operatorPluginOf(bigintOperators),
         operatorPluginOf(booleanOperators),
         // Member access and calls
         new MemberPlugin(),
@@ -260,7 +278,8 @@ export const TypeScriptExtension: Extension<any> = {
                 }
                 // A literal is simply retyped; a runtime value needs a real conversion at emit time.
                 const numericTarget = (right as any)?.kind === 'native' || ((right as any)?.kind === 'primitive' && (right as any)?.name === 'number');
-                if (!numericTarget || (left as ExpressionLite).type === ExpressionType.ConstantExpression)
+                // ... and so does a cast to a collection: a plain object type holds it in its wrapper (`Value.toPlainObject`)
+                if (!numericTarget && !namesCollection(right) || (left as ExpressionLite).type === ExpressionType.ConstantExpression)
                 {
                     // the cast leaves the tree: a tree walked again (a clone of a template) reads its type from here
                     (left as { castType?: unknown }).castType = right;
@@ -333,11 +352,12 @@ export const TypeScriptExtension: Extension<any> = {
             returnType: booleanType,
             narrow(leftType, rightType, leftKey, rightKey)
             {
+                // (a call of a function returning `x is T` asks this for its argument: true, it is a `T`; false, it is what it was)
                 return rightType && leftKey ? {
                     kind: 'narrow', of: leftType, facts: [{
                         key: leftKey,
                         whenTrue: rightType,
-                        whenFalse: unknownType
+                        whenFalse: leftType ?? unknownType
                     }]
                 } : undefinedType;
             }
@@ -709,6 +729,7 @@ export const TypeScriptExtension: Extension<any> = {
             callOperator,
             optionalCallOperator,
             genericCallOperator,
+            instantiationOperator,
             ternaryConditionOperator,
             {
                 // `typeof x` in code: the name of the static type (values are statically typed, there are no run-time tags)
@@ -839,6 +860,8 @@ export const TypeScriptExtension: Extension<any> = {
         // new InstanceofOperatorPlugin(),
         // TypeScript statements
         new ClassDeclarationPlugin(),
+        new ClassIndexSignaturePlugin(),
+        new ClassExpressionPlugin(),
         new ClassPropertyPlugin(),
         new ClassMethodPlugin(),
         new ClassAccessorPlugin(),
@@ -894,3 +917,7 @@ export const TypeScriptExtension: Extension<any> = {
     ]
 };
 
+// a class expression is declared just before its statement: see class-expression.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => liftClassExpressions(program));
+// a class declared in a function that uses nothing of it is declared at module level: see local-classes.ts
+ModuleScheduler.registerParsedHook((modulePath, program) => { liftLocalClasses(program, modulePath); });

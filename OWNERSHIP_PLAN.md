@@ -1,5 +1,7 @@
 # Ownership extension plan
 
+> Open tasks are tracked in `ROADMAP.md` (section 6); this file keeps the details.
+
 Status tracker for the `ownership` extension: Rust-style ownership keywords that let native classes be freed deterministically, with no GC.
 
 Branch at time of writing: `self-host-llvm`. Written 2026-11-25.

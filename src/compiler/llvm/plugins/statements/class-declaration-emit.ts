@@ -1,3 +1,4 @@
+import { inlineAttribute } from '../../inline-check.js';
 import { emitDestructor, emitLibraryDestruction, enterParameterDrops, leaveParameterDrops } from '../ownership/drops.js';
 import { arrayClassName } from '../../../runtime-classes.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
@@ -147,9 +148,14 @@ export class ClassDeclarationEmitPlugin
                     const knownStatements = knownModule.output?.program.statements;
                     if (importedClass || !knownStatements)
                         continue;
-                    for (const statement of knownStatements)
+                    for (const written of knownStatements)
+                    {
+                        // (`export native class ..` holds the declaration)
+                        const statement = ('statementKind' in written && written.statementKind === 'export-declaration' && (written as { declaration?: Statement }).declaration
+                            ? (written as unknown as { declaration: Statement }).declaration : written) as Statement;
                         if (!importedClass && 'statementKind' in statement && statement.statementKind === 'class-declaration' && 'name' in statement && statement.name === referencedClass)
                             importedClass = statement as unknown as Located & ClassDeclaration<LLVMIRType>;
+                    }
                 }
             const nativeFields: [string, LLVMIRType][] = [];
             let allFieldsNative = importedClass !== undefined;
@@ -159,8 +165,13 @@ export class ClassDeclarationEmitPlugin
                     if (prop.static)
                         continue;
                     const propType = prop.type as { kind?: string; native?: LLVMIRType } | undefined;
-                    if (propType?.kind === 'native' && propType.native)
-                        nativeFields.push([prop.name as string, propType.native]);
+                    // (a field written with a dialect type, `u32`, `RawPointer<u8>`, `boolean`: what it lowers to; a module of an import cycle
+                    // that is not compiled yet still gives its native classes' layout this way)
+                    const lowered = propType?.kind === 'native' ? propType : propType && context.executedPhases.llvmInferType
+                        ? lowerSemanticType(propType as never, context.executedPhases.llvmInferType as LLVMTypeInferenceContext) as { kind?: string; native?: LLVMIRType } | undefined
+                        : undefined;
+                    if (lowered?.kind === 'native' && lowered.native && importedClass.modifiers?.isNative)
+                        nativeFields.push([prop.name as string, lowered.native]);
                     else
                         allFieldsNative = false;
                 }
@@ -414,7 +425,9 @@ export class ClassDeclarationEmitPlugin
                     ...(!method.static ? [{ name: 'this', type: thisType }] : []),
                     ...methodParameterNames.map((name, index) => ({ name, type: methodParameterTypes[index]!.native }))
                 ],
-                blocks: [context.currentBlock!]
+                blocks: [context.currentBlock!],
+                // `static inline name()`: checked pure once the module is emitted, copied into the modules that call it (inline-check.ts)
+                ...((method as { isInline?: boolean }).isInline ? { attributes: [inlineAttribute], loc: method.loc } : {}),
             };
             const existingMethodIndex = context.module?.functions.findIndex(func => func.name === methodName) ?? -1;
             if (existingMethodIndex >= 0)
