@@ -150,18 +150,24 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     context.setType(call, ecmascriptStringType as Type<any>);
                     expression.right = call as never;
                 }
-                expression.left = insertImplicitCast(
-                    expression.left,
-                    context.getType(expression.left),
-                    inferredType.parameters[0]?.type,
-                    context,
-                ) as never;
-                expression.right = insertImplicitCast(
-                    expression.right,
-                    context.getType(expression.right),
-                    inferredType.parameters[1]?.type,
-                    context,
-                ) as never;
+                // `a && b` / `a || b` that give the value of an operand: the operands stay what they are. Casting them to the
+                // operator's boolean parameters would make the value `true` / `false` (a condition tests the value itself)
+                const logical = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right)) : undefined;
+                if (!logical)
+                {
+                    expression.left = insertImplicitCast(
+                        expression.left,
+                        context.getType(expression.left),
+                        inferredType.parameters[0]?.type,
+                        context,
+                    ) as never;
+                    expression.right = insertImplicitCast(
+                        expression.right,
+                        context.getType(expression.right),
+                        inferredType.parameters[1]?.type,
+                        context,
+                    ) as never;
+                }
 
                 let ownFacts: NarrowingFact<any>[] = [];
                 if (inferredType.narrow)
@@ -206,6 +212,13 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     const receiver = (newExp as { source?: { value?: unknown } }).source;
                     if (receiver && receiver.value === ECMAScriptStringMarker && !context.getType(receiver as never))
                         context.setType(receiver as never, ecmascriptStringType as Type<any>);
+                    // `a ||= b` hands back `a || (a = b)`, which is typed like the expression it is
+                    if ((newExp as { logicalAssignment?: boolean }).logicalAssignment)
+                    {
+                        const walked = walker.inferType(newExp, context, walker);
+                        augmentResults(context, walked);
+                        return context.pass(walked.success && walked.output ? walked.output : newExp);
+                    }
                     // a tree walked again by another inference context types this call from here
                     (newExp as { synthesizedType?: unknown }).synthesizedType = context.getType(newExp);
                     return context.pass(newExp);
@@ -214,7 +227,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 {
                     // `x && f(x)` / `x || y` with an operand that is not a boolean: the value of one of the operands (what `x && f(x)` holds when `x` is falsy is its absence)
                     // (an operator declared `resultIsLeft`, `pointer + count`: its result is of the type of its left operand)
-                    const valueType = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right))
+                    // `a &&= b` is stored in `a`: a falsy `a` is kept as it is, never turned into the absent value
+                    const valueType = (expression.operator === '&&' || expression.operator === '||')
+                        ? logical && expression.operator === '&&' && (expression as { logicalAssignment?: boolean }).logicalAssignment
+                            ? unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]) : logical
                         : (inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined;
                     context.setType(expression, wrapNarrow(valueType ?? inferredType.returnType, allFacts) ?? valueType ?? inferredType.returnType);
                 }
@@ -307,7 +323,10 @@ function isBooleanish(type: Type<any> | undefined): boolean
  */
 function logicalValueType(operator: string, left: Type<any> | undefined, right: Type<any> | undefined): Type<any> | undefined
 {
-    const leftPlain = widen(left), rightPlain = widen(right);
+    // (`n || 7` is a `number`: a literal operand does not make a union of its own, which no value could be held as)
+    const base = (type: Type<any> | undefined): Type<any> | undefined => type?.kind === 'literal' ? type.parent as Type<any>
+        : type?.kind === 'union' ? unionOf(type.members.map(member => base(member)!)) : type;
+    const leftPlain = base(widen(left)), rightPlain = base(widen(right));
     if (!leftPlain || !rightPlain || isBooleanish(leftPlain) && isBooleanish(rightPlain))
         return undefined;
     const absent = { kind: 'primitive', name: 'undefined', tokenType: 'constant' } as Type<any>;

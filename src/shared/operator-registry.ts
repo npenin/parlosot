@@ -157,6 +157,13 @@ export class OperatorRegistry<Kind>
             //         + `'${compoundSymbol}' is already a distinct registered operator.`
             //     );
 
+            // `a ||= b` / `a &&= b` of a short-circuit operator: not `a = a || b`
+            if ((op as unknown as { shortCircuit?: string }).shortCircuit)
+            {
+                this.registerShortCircuitAssignment(op as InfixOperator<Kind, ExpressionLite>, compoundSymbol);
+                return;
+            }
+
             this.register({
                 ...op,
                 operator: compoundSymbol,
@@ -200,6 +207,43 @@ export class OperatorRegistry<Kind>
                 }
             });
         }
+    }
+
+    /**
+     * `a ||= b` is `a || (a = b)`: the operands keep their values (no parameter types that would cast them to those of
+     * the operator) and `b` is only evaluated when it is assigned. Declared once for all the overloads of the operator.
+     */
+    private registerShortCircuitAssignment(op: InfixOperator<Kind, ExpressionLite>, compoundSymbol: string): void
+    {
+        if (this.get(compoundSymbol, 'infix').length)
+            return;
+        const unknown = { kind: 'primitive', name: 'unknown' } as Type<any>;
+        const assignment = this.assignmentOperator;
+        this.register({
+            ...op,
+            operator: compoundSymbol,
+            assignable: false,
+            shortCircuit: undefined,
+            narrow: undefined,
+            precedence: this.assignmentOperatorDecl!.precedence,
+            associativity: (this.assignmentOperatorDecl as InfixOperator<Kind, ExpressionLite>).associativity,
+            parsingModes: this.assignmentOperatorDecl!.parsingModes,
+            commutative: false,
+            parameters: [{ name: 'left', rest: false, optional: false, type: unknown }, { name: 'right', rest: false, optional: false, type: unknown }],
+            returnType: unknown,
+            replace(context: TypeInferenceContext<Type<Kind>>, left: ExpressionLite, right: ExpressionLite)
+            {
+                const loc = (right as unknown as Located).loc;
+                return {
+                    type: ExpressionType.BinaryExpression,
+                    operator: op.operator,
+                    logicalAssignment: true,
+                    left,
+                    right: { type: ExpressionType.BinaryExpression, operator: assignment, left, right, loc },
+                    loc: { start: (left as unknown as Located).loc?.start, end: loc?.end },
+                } as unknown as ExpressionLite;
+            }
+        } as unknown as Operator<Kind>);
     }
 
     registerAll(ops: Operator<Kind>[]): void

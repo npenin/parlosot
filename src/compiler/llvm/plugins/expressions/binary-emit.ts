@@ -79,7 +79,11 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         if (expression.operator === '=' || (expression as ExpressionLite).type === ExpressionType.AssignmentExpression)
             return this.emitAssignment(expression, context, walker);
         if (expression.operator === '&&' || expression.operator === '||')
-            return this.emitShortCircuit(expression, context, walker);
+        {
+            if (!(expression as { logicalAssignment?: boolean }).logicalAssignment)
+                return this.emitShortCircuit(expression, context, walker);
+            return this.emitLogicalAssignment(expression, context, walker);
+        }
         if (expression.operator === 'instanceof')
         {
             // `x instanceof Foo`: is `Foo.prototype` on x's prototype chain (plain classes)
@@ -396,12 +400,27 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         const slotValue: LLVMIRValue = { kind: 'ssa', name: slot, type: { kind: 'ptr', to: resultType } };
         const absent: LLVMIRValue = isPointer(resultType) ? { kind: 'const-null', type: resultType } : resultType.kind === 'double' || resultType.kind === 'float' ? { kind: 'const-float', value: 0, type: resultType } : { kind: 'const-int', value: 0, type: resultType } as LLVMIRValue;
         const isAnd = expression.operator === '&&';
-        // the `undefined` literal is the absent value of a pointer result
-        const toResult = (value: LLVMIRValue): LLVMIRValue => value.kind === 'const-int' && isPointer(resultType) ? { kind: 'const-null', type: resultType } : isValuePointer(resultType) && !isValuePointer(value.type) ? convertArgument(context, value, resultType) : convertResult(context, value, resultType);
+        // the `undefined` literal is the absent value of a pointer result. A number constant is not (`n || 7`): it goes
+        // there as the double a `number` is, never as the pointer 7
+        const constantBase = (node: ExpressionLite): string | undefined =>
+        {
+            const type = this.semanticTypeOf(node, context);
+            const base = type?.kind === 'literal' ? type.parent as Type<any> : type;
+            return base?.kind === 'primitive' ? base.name : undefined;
+        };
+        const toResult = (value: LLVMIRValue, node: ExpressionLite): LLVMIRValue =>
+        {
+            const name = constantBase(node);
+            if (value.kind === 'const-int' && isPointer(resultType) && name !== 'number' && name !== 'boolean')
+                return { kind: 'const-null', type: resultType };
+            if ((name === 'number' || resultType.kind === 'double') && value.type.kind !== 'double' && value.type.kind !== 'i1' && !isPointer(value.type))
+                value = coerceNumeric(value, f64Type, context) ?? value;
+            return isValuePointer(resultType) && !isValuePointer(value.type) ? convertArgument(context, value, resultType) : convertResult(context, value, resultType);
+        };
         // the operand kept as the result when the test decides. An `a` of another type (`flag && name`) has no
         // place in the slot of `b`'s type: the absent value stands for it
         const keepsLeft = !isAnd || isValuePointer(resultType) || isSameOperandType(left.type, resultType);
-        instructions().push({ kind: 'store', value: keepsLeft ? toResult(left) : absent, ptr: slotValue });
+        instructions().push({ kind: 'store', value: keepsLeft ? toResult(left, expression.left) : absent, ptr: slotValue });
         const rightLabel = context.nextLabel('sc_right'), endLabel = context.nextLabel('sc_end');
         instructions().push(isAnd
             ? { kind: 'condbr', condition: leftTruth, thenLabel: rightLabel, elseLabel: endLabel }
@@ -409,10 +428,40 @@ export class BinaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & BinaryE
         const right = walker.emit(expression.right, context, walker);
         if (!right.success || !isValue(right.output))
             return right.success ? context.reportRecoverableError(`Right operand of '${expression.operator}' did not produce a value`, expression.loc) : right;
-        instructions().push({ kind: 'store', value: toResult(right.output), ptr: slotValue }, { kind: 'br', label: endLabel }, { kind: 'label', text: endLabel });
+        instructions().push({ kind: 'store', value: toResult(right.output, expression.right), ptr: slotValue }, { kind: 'br', label: endLabel }, { kind: 'label', text: endLabel });
         const result = context.nextSSA();
         instructions().push({ kind: 'load', result, type: resultType, ptr: slotValue });
         return context.pass({ kind: 'ssa', name: result, type: resultType });
+    }
+
+    /**
+     * `o().p ||= v` reads and writes the same place: the object and the key of the target are evaluated here, once
+     * (`context.precomputed`), before the branch. Constants (`.name`) and class names (`Class.field`) are not values.
+     */
+    private emitLogicalAssignment(expression: BinaryExpression<ExpressionLite>, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult
+    {
+        const held: object[] = [];
+        try
+        {
+            const left = expression.left as ExpressionLite;
+            const parts = left instanceof MemberExpression ? [left.source, left.member] as unknown as (LocatedASTNode & { type?: string; name?: unknown })[] : [];
+            for (const part of parts)
+            {
+                if (part.type === ExpressionType.ConstantExpression || part instanceof ParameterExpression && !context.lookupVariable(String(part.name)))
+                    continue;
+                const result = walker.emit(part, context, walker);
+                if (!result.success || !isValue(result.output))
+                    return result.success ? context.reportRecoverableError('Assignment target did not produce a value', expression.loc) : result;
+                context.precomputed.set(part, result.output);
+                held.push(part);
+            }
+            return this.emitShortCircuit(expression, context, walker);
+        }
+        finally
+        {
+            for (const part of held)
+                context.precomputed.delete(part);
+        }
     }
 
     private emitShortCircuit(expression: BinaryExpression<ExpressionLite>, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult

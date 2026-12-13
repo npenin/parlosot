@@ -126,7 +126,7 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - Wide natives (i128/u128) wider than a slot: box with a warning (not done).
 - Strings (done, `src/test/selfhost/string-truthiness.test.ts`): the empty string is falsy in conditions (`__truthy`), `substring()`,
   `u32.toString()` and `toString()` on a number in an imported module behave as in JavaScript; `a && b` now keeps a falsy `a` when the
-  result can hold it. Left: `||=` / `&&=`, `a && b` of unlike types, `toString()` on 64-bit integers and `toString(radix)` (see `ROADMAP.md`).
+  result can hold it. `||=` / `&&=` and the values of `a || b` / `a && b` on numbers were fixed on 2026-12-13. Left: `a && b` of unlike types, `toString()` on 64-bit integers and `toString(radix)` (see `ROADMAP.md`).
 - Overloads: `u32` vs `number` operands give AmbiguousOverloadError (`i < arr.length`); cast for now, tie-break in `findOverload` later.
 - Script-mode top-level variables are stack locals of `main` (not visible to functions).
 - Array-typed public fields of imported classes (`r.caps[0]`) fail with "No typeRef base specified".

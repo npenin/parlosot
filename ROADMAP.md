@@ -178,7 +178,8 @@ drop it here if it already passes.
 - [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
 - [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
 - [x] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module (2026-12-13; only `&&` still needed a fix, see `SELF_HOST_PLAN.md`).
-- [ ] `||=` / `&&=` are lowered as `||` / `&&` to a boolean: `let n = 0; n ||= 3` gives `1`; on a string or an object they do not compile.
+- [x] `||=` / `&&=` follow JavaScript, and `a || b` / `a && b` on numbers give an operand instead of a boolean (2026-12-13; the compound is `a || (a = b)`, the target's object and key are evaluated once; `src/test/logical-assign.test.ts`). Not tested on `owned` targets.
+- [ ] `+=` and the other compound assignments, and `??=`, evaluate the target's object and index twice (`m[next()] += 2` calls `next` twice); `??=` also stores when the target is not nullish.
 - [ ] `a && b` of unlike types (`n && "x"` with `n === 0`) is `undefined`, not `a`.
 - [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
 - [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.

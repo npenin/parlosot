@@ -33,6 +33,7 @@ export const i1Operators: Operator<any, ExpressionLite>[] = [
         associativity: 'left',
         parsingModes: ['expressions'],
         assignable: true,
+        shortCircuit: 'whenTrue',
     },
     {
         ...binaryFunction, operator: '||',
@@ -45,6 +46,7 @@ export const i1Operators: Operator<any, ExpressionLite>[] = [
         associativity: 'left',
         parsingModes: ['expressions'],
         assignable: true,
+        shortCircuit: 'whenFalse',
     },
     {
         ...unaryFunction, operator: '!',
