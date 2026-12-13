@@ -585,7 +585,7 @@ export class JSObject
         target.shape = PropertyShape.ownedBy(target.shape);
     }
 
-    /** what throws the `TypeError` of a refused write (error.tsn) */
+    /** what throws the `TypeError` of a refused write (error.tsn); it returns when there is no `catch` for it */
     static onRefusal(hook: (key: JSValue, reason: u32) => void): void
     {
         refusal = hook;
@@ -595,11 +595,9 @@ export class JSObject
     static refuse(key: ptr, reason: u32): void
     {
         const hook = refusal;
+        // (the hook throws, unless nothing would catch it)
         if (hook)
-        {
             hook(key as JSValue, reason);
-            return;
-        }
         if (reason === (refusedReadOnly as u32))
             printf("Uncaught TypeError: Cannot assign to read only property '%s' of object\n", key);
         else if (reason === (refusedGetterOnly as u32))

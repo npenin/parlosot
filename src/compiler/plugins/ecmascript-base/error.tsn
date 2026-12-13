@@ -5,6 +5,7 @@ import { JSObject } from './js-object';
 import { strlen } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
+import { ExceptionRuntime } from './exceptions.js';
 
 // The standard `Error`. A plain class: instances are JSObjects, `new Error("x")` / `e.message` work like any class.
 export class Error
@@ -47,9 +48,11 @@ function nameOf(key: ptr): string
 }
 
 // The writes the object runtime refuses (js-object.tsn, `refused...`) throw here, where `TypeError` is known: a program that can catch
-// anything links this module.
+// anything links this module. With no `catch` to reach, it returns and the object runtime says what stopped the program.
 JSObject.onRefusal((key: JSValue, reason: u32): void =>
 {
+    if (!ExceptionRuntime.canCatch())
+        return;
     const name = nameOf(key as ptr);
     if (reason === (1 as u32))
         throw new TypeError("Cannot assign to read only property '" + name + "' of object");

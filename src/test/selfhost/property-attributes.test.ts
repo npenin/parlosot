@@ -142,4 +142,23 @@ export function main(): i32
 }
 `), /Uncaught TypeError: Cannot set property level of #<Object> which has only a getter/);
     });
+
+    it('says which write was refused when the runtime can throw it but nothing catches it', () =>
+    {
+        // a `Map` links the module that throws the `TypeError`
+        assert.throws(() => runProgram(`
+class Gauge
+{
+    get level(): number { return 3; }
+}
+function poke(g: any): void { g.level = 4; }
+export function main(): i32
+{
+    const seen = new Map<string, number>();
+    seen.set("a", 1);
+    poke(new Gauge());
+    return 0 as i32;
+}
+`), /Uncaught TypeError: Cannot set property level of #<Object> which has only a getter/);
+    });
 });
