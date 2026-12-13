@@ -63,7 +63,7 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - The native `RegExp` has no backreferences: `\\1` silently matches the digit (`NATIVE_DIRECTIVE` rewritten without one).
 - A string held as `any` has no `replace` / `replaceAll` (runtime `AnyMembers.onString` throws).
 - In typed storage `null` and `undefined` are the same empty pointer, so `x === null` is true for a missing value (it made every class without a base skip inference).
-- `puts(c ? 'literal' : text)` (and a nested ternary with `??`) passes the string object itself to `puts`.
+- ~~`puts(c ? 'literal' : text)` (and a nested ternary with `??`) passes the string object itself to `puts`.~~ 2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.
 - `new Map(pairs)` without type arguments, with the pairs written `as const`, still compares string keys by pointer.
 - A string-keyed `Map` / `Set` asked for a number (`string | number` key) reads it as a string and crashes, where JavaScript just does not find it.
 - Callbacks returning a non-boolean where a boolean is wanted are coerced only for arrows typed by their callee (`p => p.name`); a named function or an arrow with every parameter annotated is not.
@@ -77,7 +77,7 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - A class is not a value in the dialect (`instanceof` search used instead).
 - `class` METHOD: `if (p !== undefined && p > 5) return ..;` with an optional `p` fails in emit ("void vs i32"); worked around in `member-plugin.ts`.
 - `depth = 0` then `depth > 4` in a function without annotation: 'Unable to determine result type for >' (annotate `depth: number = 0`).
-- `cond ? 'none' : this.esc` with `esc: string | undefined` prints garbage (ternary of a string and a `string | undefined`).
+- ~~`cond ? 'none' : this.esc` with `esc: string | undefined` prints garbage (ternary of a string and a `string | undefined`).~~ 2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.
 - `switch` on a double fails in LLVM; no switch-based narrowing; template literals lower to `ECMAScriptString.concat`.
 - Runtime `any` gaps: an array literal passed straight to an `any[]` parameter does not box its elements; `Tables[name]` with `name: keyof typeof Tables` crashes at run time (worked around in `getStandardLibrary`, test `record-from-table.test.ts`); `if (typeof o.name === 'string')` on `o: { name?: unknown }` declares `JSObject.get` twice in emit (clang error).
 - Older probe walls not re-verified since the parser probe passed (re-check before trusting): `pipeline/plugin-registry.ts` for-of over `Iterable<..> | undefined` (arrays, Sets, Maps, generators share no runtime tag: design decision), `shared/extension-loader.ts:110` async `fs.readFile`, `core-renderer.ts:35` spread of an optional iterator, `import-cycle-tool.ts:60`, `compiler/plugins/ecmascript/llvm.ts:80` ('new' property), `runtime-declare.ts:20`, `delete` as an expression value, anonymous objects have no `constructor`.
@@ -86,7 +86,7 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 
 - A regexp cache inside `regexp.tsn`: a class there named `RegExp` in a type position resolves to the built-in one; a module-level array of a class declared in the same file reads
   its elements as `Value` until cast.
-- `puts` of a nested conditional's result prints garbage.
+- ~~`puts` of a nested conditional's result prints garbage.~~ 2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.
 - Speed: after the 2026-12-01 fixes the native parse of the whole compiler is still far slower than Node's; the remaining time is the collector and `RegExp.run`
   (whitespace and comments are skipped again on every parser backtrack).
 

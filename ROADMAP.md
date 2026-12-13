@@ -154,7 +154,7 @@ drop it here if it already passes.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
 - [x] `(x as any).y` is still typed as the class of `x` ("cannot access y on P"). (`any` matched the marker parameter of the `x!` overload of `as`, so the cast was read as `x!`; 2026-12-13, `src/test/as-cast.test.ts`)
 - [ ] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127).
-- [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
+- [x] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage. (2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.)
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
 - [x] An `export const n = 8` imported inside a cycle is read as a double.
