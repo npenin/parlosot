@@ -608,6 +608,22 @@ export class Value
         return value as ptr;
     }
 
+    /** like `toObject`, for a value read as a plain object (`Record`, an interface): a `Map` or a `Set` found there keeps its wrapper, as
+     * nothing could give it back once it is a value again (`node[key] = visit(node[key])`); `collectionOf` takes it off */
+    static toPlainObject(value: Value): ptr
+    {
+        const tag = Value.tagOf(value);
+        return tag === 10 || tag === 11 ? value as ptr : Value.toObject(value);
+    }
+
+    /** what a plain object type holds, cast to `Map` or `Set`: the collection itself, out of its wrapper if it has one */
+    static collectionOf(held: ptr): ptr
+    {
+        if (held && (held as ptr as ValueHeaderView).header === (6 as u32))
+            return (held as ptr as JSNative).target;
+        return held;
+    }
+
     /** like `toPointer`, for a value read as an object: a string keeps its tag, as nothing could give it back */
     static toObject(value: Value): ptr
     {

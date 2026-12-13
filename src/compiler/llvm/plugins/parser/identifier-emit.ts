@@ -5,7 +5,7 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { Statement } from '../../../../parser/statements/index.js';
 import { type LLVMVariable } from '../../codeGenerator.js';
-import { boxingEnabled, isValuePointer, unboxValue } from '../value-emit.js';
+import { boxingEnabled, isValuePointer, unboxValue, unwrapCollection } from '../value-emit.js';
 import { isValue, i1Type, i32Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineContext } from '../../../../index.js';
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
@@ -68,11 +68,17 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         if (use && result.success && isValue(result.output))
             return context.pass(emitOwnershipUse(context, use, expression.name.toString(), result.output, (expression as { ownershipGlue?: string }).ownershipGlue));
         const value = result.success ? result.output : undefined;
-        if (!value || !isValue(value) || !boxingEnabled(context) || !isValuePointer(value.type))
+        if (!value || !isValue(value) || !boxingEnabled(context))
             return result;
-        // a variable declared `any` / `unknown` that narrowing gave a concrete type (`typeof x === 'string'`) is read unboxed
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const narrowed = typeContext ? lowerSemanticType(getSemanticType(typeContext, expression), typeContext) : undefined;
+        if (!isValuePointer(value.type))
+        {
+            // a plain object that narrowing showed to be a collection (`isMap(x)`)
+            const collection = narrowed?.kind === 'native' ? unwrapCollection(context, value, narrowed.native) : undefined;
+            return collection ? context.pass(collection) : result;
+        }
+        // a variable declared `any` / `unknown` that narrowing gave a concrete type (`typeof x === 'string'`) is read unboxed
         if (narrowed?.kind !== 'native' || isValuePointer(narrowed.native) || narrowed.native.kind === 'opaque' || narrowed.native.kind === 'void')
             return result;
         const unboxed = unboxValue(context, value, narrowed.native);
