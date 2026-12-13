@@ -9,7 +9,7 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
-import { f64Type, i32Type, isValue, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { f64Type, i1Type, i32Type, isValue, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { ASTNoPhaseSupport, PipelineContext } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
@@ -673,7 +673,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // a field declared with a type parameter (`v: T`) holds a slot; the use site sees the concrete type
         const erased = accessorClass?.instanceType.kind === 'object'
             && isTypeParameter(accessorClass.instanceType.properties.get(memberName)?.type);
-        const memberType = erased ? erasedSlotType : expectedType;
+        // (`map?.size` is `number | undefined`, a box, while the field holds the number itself: load that, then box it)
+        const declared = accessorClass?.instanceType.kind === 'object' ? accessorClass.instanceType.properties.get(memberName)?.type as { name?: string } | undefined : undefined;
+        const scalar = !isValuePointer(expectedType) ? undefined : declared?.name === 'number' ? f64Type : declared?.name === 'boolean' ? i1Type : undefined;
+        const memberType = erased ? erasedSlotType : scalar ?? expectedType;
         const loadResult = context.nextSSA();
         context.currentBlock!.instructions.push({
             kind: 'load',
