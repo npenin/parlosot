@@ -441,6 +441,31 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
     }
 }
 
+/**
+ * `export { f }` makes the module's own `f` as visible as `export function f` would: its symbol keeps
+ * external linkage and it is one of the module's exports. A renamed one (`f as g`) has no symbol `g`, and is left alone.
+ */
+function markListedExports(statements: readonly unknown[]): void
+{
+    type Declaration = { statementKind?: string; type?: string; name?: unknown; exported?: boolean };
+    type Statement = Declaration & { declaration?: unknown; expression?: Declaration; exports?: { name: string; alias?: string | undefined }[] };
+    const listed = new Set<string>();
+    for (const statement of statements as Statement[])
+        if (statement.statementKind === 'export-declaration' && !statement.declaration)
+            for (const specifier of statement.exports ?? [])
+                if (specifier.alias === undefined || specifier.alias === specifier.name)
+                    listed.add(specifier.name);
+    if (listed.size === 0)
+        return;
+    for (const statement of statements as Statement[])
+    {
+        // a plain `function f() {}` statement is parsed as an expression statement holding the declaration
+        const declaration = statement.statementKind === 'expression' && statement.expression?.type === 'function-declaration' ? statement.expression : statement;
+        if ((declaration.type === 'function-declaration' || declaration.statementKind === 'variable-declaration') && typeof declaration.name === 'string' && listed.has(declaration.name))
+            declaration.exported = true;
+    }
+}
+
 /** the binding of an imported name */
 function importedBinding(name: string, exportName: string, resolvedPath: string, exports: Record<PropertyKey, Type<any>> | undefined)
 {
@@ -660,6 +685,9 @@ export class TypeInferenceAnalyzer<TNative>
             for (const item of items.imports)
                 context.registerVariable(importedBinding(item.alias ?? item.name, item.name, items.resolvedPath, moduleExports) as never);
         }
+
+        // before anything is registered or emitted: `export { f }` exports the declaration of `f`
+        markListedExports(program.statements ?? []);
 
         // Hoist top-level function declarations so they can be called from anywhere in the module
         // (before their definition, and recursively).

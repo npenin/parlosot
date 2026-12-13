@@ -122,8 +122,10 @@ export class ImportDeclarationEmitPlugin
                         continue;
                     for (const statement of moduleStatements)
                     {
-                        const candidate = (statement as { statementKind?: string; declaration?: { statementKind?: string; name?: unknown; isConst?: boolean } }).statementKind === 'export-declaration'
-                            ? (statement as { declaration?: { statementKind?: string; name?: unknown } }).declaration : undefined;
+                        const written = statement as { statementKind?: string; exported?: boolean; declaration?: { statementKind?: string; name?: unknown } };
+                        // `export const name`, or a declaration listed by `export { name }` (marked `exported`)
+                        const candidate = (written.statementKind === 'export-declaration' ? written.declaration
+                            : written.exported ? written : undefined) as { statementKind?: string; name?: unknown } | undefined;
                         if (candidate?.statementKind === 'variable-declaration' && candidate.name === name)
                         {
                             declared = true;

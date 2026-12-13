@@ -73,7 +73,7 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - Destructuring defaults (`{x = 1}`) and a call spread into non-rest parameters (rest parameters are handled since 2026-11-30).
 - `X ?? []` on arrays of a generic reads `never` (cast workaround in `_type-match.ts`; other `?? []` sites may hit it).
 - Indexed access on a boxed `any` / `class.Value` ("Indexed access is not supported on class.Value"): needs `Value.indexAt`.
-- Exported module-level names share ONE symbol namespace (link errors on duplicates; per-module mangling to do). A list export `export { f }` of an unexported function becomes internal. `export const f = (..) => ..` is not callable from another module.
+- Exported module-level names share ONE symbol namespace (link errors on duplicates; per-module mangling to do). Fixed 2026-12-13: `export { f }` exports `f`, and `export const f = (..) => ..` is callable from another module (`src/test/export-forms.test.ts`). Still open: an exported arrow `const` seen through a re-export crashes, and `export { g as h }` / `export default g` cannot be imported.
 - A class is not a value in the dialect (`instanceof` search used instead).
 - `class` METHOD: `if (p !== undefined && p > 5) return ..;` with an optional `p` fails in emit ("void vs i32"); worked around in `member-plugin.ts`.
 - `depth = 0` then `depth > 4` in a function without annotation: 'Unable to determine result type for >' (annotate `depth: number = 0`).
