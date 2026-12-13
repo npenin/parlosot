@@ -588,6 +588,8 @@ export const TypeScriptExtension: Extension<any> = {
                         rest: false
                     }
                 ],
+                // `x!` only: `any` (`x as any`) would match the marker too
+                acceptsArguments: types => (types[1] as { name?: string } | undefined)?.name === MandatoryType.name,
                 replace(context, left)
                 {
                     const type = context.getType(left)!;
