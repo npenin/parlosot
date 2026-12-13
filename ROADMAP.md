@@ -27,7 +27,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Some compiler files fail to compile alone (module order).
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
 - [x] Module cache can make a second compile differ (`typed-array.ll changed when compiled again`, 2026-12-13): the SSA counter is global, so the temporaries of a module that loads another while it is lowered went on from the other's end when that one was compiled, and not when it came from the cache. A cache with a dependency's entry but not its user's (a killed build) showed it. `emit` now puts the counter back; `module-cache.test.ts` removes each entry in turn.
-- [ ] Unexplained hang (2026-12-13): `this-parameter.test.ts` through `pnpm test-specific`, before the fix, still ran after 10 minutes with no child process and was stopped before the 15-minute file limit; `node --test` on the same file took 41 s.
+- [ ] `pnpm test` can hang: the `node --test` parent spins at full CPU (stack in `Buffer.indexOf` while reading a test file's output) after its test processes have exited. Seen 2026-12-13 twice on one branch (Node 25.7 and 24.0.2) and very probably in a `pnpm test-specific this-parameter.test.ts` run that had a failing test. Every file passes when run in its own process without `--test`. `hang-guard.ts` cannot catch it (its limits are below the parent), and `SIGTERM` does not stop it. Needs a limit or a runner that does not depend on that parent.
 - [ ] The self-compile comparison (compiler outputs of the native-built and the Node-built compiler) is not part of the test suite.
 
 ## 2. Open compiler bugs (LLVM backend)
