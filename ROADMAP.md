@@ -26,7 +26,9 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
 - [ ] Some compiler files fail to compile alone (module order).
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
-- [ ] Module cache can make a second compile differ: on 2026-12-13 `compile-session.test.ts` ("compiles each program as it compiles alone", `typed-array.ll changed when compiled again`) failed on every run with one worktree's `build/module-cache`, and passed with empty caches. How that cache got into this state is not known.
+- [ ] Module cache can make a second compile differ: on 2026-12-13 `compile-session.test.ts` ("compiles each program as it compiles alone", `typed-array.ll changed when compiled again`) failed on every run with one worktree's `build/module-cache`, and passed with empty caches. How that cache got into this state is not known. The failing caches are saved in
+  `~/Library/Application Support/Claude/side-session-notes/local_0cd9c812-7a5a-4af3-972a-6bef17fccbee/task1-bad-module-cache.tgz`.
+- [ ] The self-compile comparison (compiler outputs of the native-built and the Node-built compiler) is not part of the test suite.
 
 ## 2. Open compiler bugs (LLVM backend)
 
@@ -52,6 +54,8 @@ Generics (C# style):
 - [ ] Step (d): remove the remaining `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
 - [ ] Generic iterator classes (`SetIterator<T>`), once step (c) covers all generic classes.
 - [ ] Native generics: `new Box(5)` without explicit type arguments, generic methods and functions, plain (non-native) generic classes.
+- [ ] Rebase or redo the unmerged local branch `shapes-constraints` (commit `26d4f466`): the C# constraint rule for generic classes, `Array.isArray` as a
+  value, `Set` / `Map` `forEach`, `flat`, `Object.hasOwnProperty`.
 
 Native arrays as `TypedArray<T>`:
 - [x] `ptr[]` is a `TypedArray<ptr>`; the runtime's growing lists are `ECMAScriptArray<ptr>`.
@@ -94,6 +98,8 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).
+- [ ] Re-check the `built-ins/Array` subset run (before 2026-12-13): 22 of 2,676 passed. The main compile errors were untyped JS inference, `function` as an
+  object property value, numeric object keys, and `assert.throws(TypeError, ..)` (a constructor as a value). Some may be fixed since.
 
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
@@ -216,6 +222,8 @@ Stages 0 to 6 are done.
 
 - [ ] Update the plan to match `EXTERNAL_DEPS_PLAN.md` (`native function`, `lib:` imports instead of `declare function` and `.d.tsn`).
 - [ ] Phase 0: baseline tests on the C code (`json`, `caps`, `store`, `input`, `eink`).
+- [ ] The `cardprog` test (`src/test/ffi/cardprog-imports.test.ts`) locates `~/dev/dialdeck` relative to the checkout, so it is silently skipped from
+  `~/dev/compiler`. `wasm-interop.test.ts` and `wasm3-harness.ts` in the same folder use the same relative path.
 - [ ] Phase 1: C interop (C string literals, `sizeof`, C function pointers, layout asserts).
 - [ ] Phase 2: one object per module, `--freestanding`, fixed-size arrays and constant initializers.
 - [ ] Phase 2b: ownership ready (section 6, stage 7) and a leak check on every native test.
@@ -255,6 +263,7 @@ Stages 0 to 6 are done.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
+  - [ ] It shows only the first test262 subset (`docs/status.html`, run of 2026-12-10).
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [x] The CLI `--help` says the default preset is `full`; it is `none`.
 - [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
