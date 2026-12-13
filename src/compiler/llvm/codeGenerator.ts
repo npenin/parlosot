@@ -12,7 +12,7 @@ import { capturedByLambdas } from './plugins/statements/closure.js';
 import type { Located, LocatedASTNode } from '../../shared/extensions.js';
 import type { CodeGenerator } from '../../shared/CodeGenerator.js';
 import { CompilationTarget, type CompilationOptions } from '../types.js';
-import { resetSSA } from '../../llvm-adapter/ssa.js';
+import { currentSSA, resetSSA, restoreSSA } from '../../llvm-adapter/ssa.js';
 import { LLVMCodeGenContext } from './codeGenContext.js';
 import type { Program } from '../../parser/statements/index.js';
 import type { CompilerResult, LLVMOutput } from './emit-plugin.js';
@@ -114,9 +114,22 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
             return emitted;
         }
 
+        // every module numbers its temporaries from 1. A module whose lowering brings another in goes on where it was:
+        // whether the other is lowered then or comes from the module cache must not show in its text
+        const outerSSA = currentSSA();
         resetSSA();
+        try
+        {
+            return this.emitModule(node as Located & Program, context);
+        }
+        finally
+        {
+            restoreSSA(outerSSA);
+        }
+    }
 
-        const program = node as Located & Program;
+    private emitModule(program: Located & Program, context: LLVMCodeGenContext): CompilerResult<LLVMOutput>
+    {
 
         const module = context.module;
 

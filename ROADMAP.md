@@ -26,12 +26,13 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
 - [ ] Some compiler files fail to compile alone (module order).
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
-- [ ] Module cache can make a second compile differ: on 2026-12-13 `compile-session.test.ts` ("compiles each program as it compiles alone", `typed-array.ll changed when compiled again`) failed on every run with one worktree's `build/module-cache`, and passed with empty caches. How that cache got into this state is not known.
+- [x] Module cache can make a second compile differ (`typed-array.ll changed when compiled again`, 2026-12-13): the SSA counter is global, so the temporaries of a module that loads another while it is lowered went on from the other's end when that one was compiled, and not when it came from the cache. A cache with a dependency's entry but not its user's (a killed build) showed it. `emit` now puts the counter back; `module-cache.test.ts` removes each entry in turn.
 
 ## 2. Open compiler bugs (LLVM backend)
 
 → `agent-guide/state-glossary.md` §13b
 
+- [ ] `new Float64Array([1, 2, 3]).map(v => v * 2)` does not compile (`OverloadNotFoundError`, operands `native double` and `number=2`; seen 2026-12-13).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [ ] A barrel module that only re-exports still compiles and links what it re-exports (needs tree shaking).
 - [ ] Classes reached through a re-export or through `import * as ns` / `new ns.Node()` are not renamed (`_qualify-classes.ts`). Neither are exported functions reached that way.

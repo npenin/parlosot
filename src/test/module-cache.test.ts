@@ -66,6 +66,47 @@ describe('DiskModuleCache', () =>
 
 describe('cli: the runtime code from the module cache', () =>
 {
+    // what a killed build leaves: a module's dependencies are stored before it is, so any entry can be the missing one
+    it('compiles the same whatever part of the cache is there', () => withDirectory(dir =>
+    {
+        // runtime modules that load one another while they are lowered (`Uint8Array` brings the typed arrays in)
+        const source = path.join(dir, 'main.tsn');
+        fs.writeFileSync(source, `
+export function main(): i32
+{
+    const bytes = new Uint8Array(4);
+    console.log(\`length \${bytes.subarray(1).length}\`);
+    return 0 as i32;
+}
+`);
+        const cache = path.join(dir, 'cache');
+        const compile = (label: string): Record<string, string> =>
+        {
+            const output = path.join(dir, label);
+            fs.mkdirSync(output);
+            const run = spawnSync(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '-o', path.join(output, 'out.ll'), '-c', path.join(repoRoot, 'compiler.config.json')],
+                { cwd: dir, encoding: 'utf8', env: { ...process.env, TSN_MODULE_CACHE_DIR: cache }, maxBuffer: 64 * 1024 * 1024 });
+            assert.equal(run.status, 0, `${label} failed\n${run.stdout}\n${run.stderr}`);
+            return Object.fromEntries(fs.readdirSync(output).map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')]));
+        };
+
+        const cold = compile('cold');
+        const complete = path.join(dir, 'complete');
+        fs.cpSync(cache, complete, { recursive: true });
+        const entries = fs.readdirSync(complete).sort();
+        assert.ok(entries.length > 1, 'nothing was cached');
+        for (const [index, entry] of entries.entries())
+        {
+            fs.rmSync(cache, { recursive: true });
+            fs.cpSync(complete, cache, { recursive: true });
+            fs.rmSync(path.join(cache, entry));
+            const built = compile(`without-${index}`);
+            assert.deepEqual(Object.keys(built).sort(), Object.keys(cold).sort());
+            for (const [name, text] of Object.entries(cold))
+                assert.ok(built[name] === text, `${name} changed when only ${entry} was not cached`);
+        }
+    }));
+
     it('compiles the same as without it, without emitting the runtime again', () => withDirectory(dir =>
     {
         const source = path.join(dir, 'main.tsn');

@@ -38,7 +38,7 @@ Converts each node's semantic `Type` (read from `executedPhases.inferType`) into
   - `registerClassFields`;
   - `getType(expr)`.
 - **Script mode** (`options.isScript`, default `true`): if the program has no function named `entryPoint` (`main`), the generator wraps the top-level code in `define i32 @main()` and adds `ret i32 0`.
-- `resetSSA()` runs at the start of each program. The SSA counter is a module-level global (`src/llvm-adapter/ssa.ts`).
+- `resetSSA()` runs at the start of each program, and `emit` puts the outer value back when it ends. The SSA counter is a module-level global (`src/llvm-adapter/ssa.ts`): whatever brings another module in during a module's lowering must not move it, or the text depends on whether that module was compiled or came from the module cache (5.5 in `architecture.md`).
 
 ### 9.6 `llvm-serialize` (`src/llvm-adapter/serializer/`)
 `LLVMNodeRenderEngine` dispatches each node to a render plugin, one per node kind (`RetRenderPlugin`, `CallRenderPlugin`, …), which mostly extend `BaseInstructionRenderPlugin('<kind>')`. `renderType` maps `u8/u16/u32/u64` → `i8/i16/i32/i64` and `cstring` → `i8*`. It renders typed pointers (`i8*`), not opaque `ptr`. If you add a new instruction kind, add **both** the type in `llvm-ir-ast.ts` and a render plugin registered in `createInstructionRenderPlugins()` (`src/extensions/llvm.ts`).
