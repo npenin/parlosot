@@ -68,7 +68,8 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - A string-keyed `Map` / `Set` asked for a number (`string | number` key) reads it as a string and crashes, where JavaScript just does not find it.
 - Callbacks returning a non-boolean where a boolean is wanted are coerced only for arrows typed by their callee (`p => p.name`); a named function or an arrow with every parameter annotated is not.
 - A `new Map()` nested in a literal typed by an unimported interface may get no key type (compiler property maps now spell `<PropertyKey, any>`).
-- `export const n = 8` imported inside an import cycle: the importer reads it as a `number` (double) while the module stores an integer (silent garbage). Annotate `: number`.
+- FIXED 2026-12-13: `export const n = 8` imported inside an import cycle was read as a double while the module stores an integer. The declaration pass (`_declare.ts`) now gives a `const` its literal type, as the inference does.
+- Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
 - Destructuring defaults (`{x = 1}`) and a call spread into non-rest parameters (rest parameters are handled since 2026-11-30).
 - `X ?? []` on arrays of a generic reads `never` (cast workaround in `_type-match.ts`; other `?? []` sites may hit it).
 - Indexed access on a boxed `any` / `class.Value` ("Indexed access is not supported on class.Value"): needs `Value.indexAt`.
