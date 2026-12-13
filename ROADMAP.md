@@ -97,9 +97,11 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
   variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`, `RangeError`, `ReferenceError`);
-  object-literal `get` / `set` (parsed, then "not supported yet"; lower them onto the accessor properties); a `.js` catch
+  a `.js` catch
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
+  - [ ] `this` in an object-literal method (`{ f() { return this.n; } }`) cannot be typed.
   - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
   - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
     unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.

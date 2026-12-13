@@ -64,3 +64,11 @@ export function installProcessEntry(module: LLVMIRModule, entryPoint: string): v
     };
     module.functions.push(argcFunction, argvAtFunction);
 }
+
+/** the text of `tsn_target_triple()`, which the `node:os` shim calls (listed under `std:libc` like the ones above) */
+export function targetTripleDefinition(triple: string): string
+{
+    const type = `[${triple.length + 1} x i8]`;
+    return `\n@.tsn.triple = private constant ${type} c"${triple}\\00"\n`
+        + `define i8* @tsn_target_triple() {\n  ret i8* getelementptr inbounds (${type}, ${type}* @.tsn.triple, i64 0, i64 0)\n}\n`;
+}

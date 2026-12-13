@@ -224,6 +224,37 @@ export class ObjectRuntime
         return (self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(value))); };
     }
 
+    /** `get name() {}` of an object literal: `fn` takes the object read (`this`), and the property keeps the setter it has */
+    static defineGetter(object: JSObject, name: ptr, fn: Value): void
+    {
+        const closure = Value.toPointer(fn);
+        const call = closure as (self: JSValue) => JSValue;
+        const kind = (((closure as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32);
+        const getter = (self: JSValue): JSValue => Value.bitsAsSlot(Value.fromDynamic(kind as number, call(Value.toSlot(Value.fromBits(self))), 0, false));
+        const kept = ObjectRuntime.pairOf(object, name);
+        const setter = kept ? kept.setter : undefined as (self: JSValue, value: JSValue) => void;
+        JSObject.defineAccessor(object, name, getter, setter, (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
+    }
+
+    /** `set name(v) {}` of an object literal: `fn` takes the object written (`this`) and the value */
+    static defineSetter(object: JSObject, name: ptr, fn: Value): void
+    {
+        const call = Value.toPointer(fn) as (self: JSValue, value: JSValue) => void;
+        const setter = (self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(self)), Value.toSlot(Value.fromBits(value))); };
+        const kept = ObjectRuntime.pairOf(object, name);
+        const getter = kept ? kept.getter : undefined as (self: JSValue) => JSValue;
+        JSObject.defineAccessor(object, name, getter, setter, (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
+    }
+
+    /** the two halves of the own accessor property `name`, if it is one */
+    private static pairOf(object: JSObject, name: ptr): PropertyAccessor
+    {
+        const attributes = JSObject.attributesOf(object, name);
+        if (attributes < 0 || ((attributes as u32) & (ObjectRuntime.accessor as u32)) === (0 as u32))
+            return undefined as PropertyAccessor;
+        return JSObject.ownSlot(object, name) as ptr as PropertyAccessor;
+    }
+
     /** `Object.defineProperty(target, key, descriptor)`: ValidateAndApplyPropertyDescriptor over the property table */
     static defineProperty(target: Value, key: Value, descriptorValue: Value): Value
     {

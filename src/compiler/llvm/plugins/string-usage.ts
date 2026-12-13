@@ -125,9 +125,8 @@ export class LLVMStringUsageAnalyzer
                 const declaration = (statement.statementKind === 'export-declaration' && 'declaration' in statement ? statement.declaration : statement) as Partial<FunctionDeclaration<any>> & { type?: string };
                 if (declaration?.type !== 'function-declaration')
                     continue;
-                const isString = (type: Type<LLVMIRType> | undefined): boolean => this.isStringInternalType(type) || type?.kind === 'class' && type.name === 'String';
-                if (isString(declaration.returnType as Type<LLVMIRType> | undefined)
-                    || declaration.parameters?.some(parameter => isString(parameter.declaredType as Type<LLVMIRType> | undefined)))
+                if (this.isStringInternalType(declaration.returnType as Type<LLVMIRType> | undefined)
+                    || declaration.parameters?.some(parameter => this.isStringInternalType(parameter.declaredType as Type<LLVMIRType> | undefined)))
                     this.markStringType(context.stringUsage);
             }
             this.injectCollectionsIfNeeded(node as Located & Program<Located & Statement>, context as StringAnalysisContext);
@@ -439,6 +438,9 @@ export class LLVMStringUsageAnalyzer
         {
             if (type.kind === 'primitive' && type.name === 'string')
                 return true;
+            // what a specialized generic, or a module that imports the string class, calls `string`
+            if (type.kind === 'class' && type.name === 'String')
+                return true;
             if (type.kind === 'literal' && type.parent.kind === 'primitive' && type.parent.name === 'string')
                 return true;
         }
@@ -605,7 +607,9 @@ class StringUsageExpressionWalkerPlugin<TType>
         function (expression: Located & ExpressionLite, context: StringAnalysisContext, composer: LLVMStringUsageAnalyzer): AnalysisResult
         {
             const isLoweredCString = (expression as ExpressionLite & { llvmCString?: boolean }).llvmCString === true;
-            const exprType = isLoweredCString ? undefined : context.getType(expression);
+            // a call or a member read is typed by inferType only, this phase has no type of its own for it
+            const inferredTypes = context.executedPhases.inferType as TypeInferenceContext<LLVMIRType>;
+            const exprType = isLoweredCString ? undefined : context.getType(expression) ?? inferredTypes.getType(expression);
             if (!isLoweredCString && exprType && composer.isStringInternalType(exprType))
             {
                 composer.markStringType(context.stringUsage);
