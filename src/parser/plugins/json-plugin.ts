@@ -261,12 +261,18 @@ export class NewObjectPlugin<TNative = string> implements ParserPlugin<Located &
                     return context.reportUnrecoverableError(`Expected a method name`, source.getPosition());
                 const keyEnd = source.getPosition();
                 const accessor = prefix[1] as 'get' | 'set' | undefined;
-                // (accessor properties need property attributes in the object model: not there yet)
-                if (accessor)
-                    context.reportRecoverableError(`An accessor ('${accessor} ${key ?? '[...]'}() {}') in an object literal is not supported yet`, keyStart);
                 const method = this.parseObjectMethod(source, context, parser, start, !!prefix[2], !accessor);
                 if (!method.success || !method.output)
                     return asFailure(method);
+                // an accessor takes the object read or written as its first parameter, `this` (object-runtime.tsn calls it so)
+                if (accessor)
+                {
+                    const any = { kind: 'primitive', name: 'any' } as unknown as Type<TNative>;
+                    const declared = method.output.parameters as unknown as { name: unknown; declaredType?: unknown }[];
+                    for (const parameter of declared)
+                        parameter.declaredType ??= any;
+                    declared.unshift({ name: 'this', declaredType: any });
+                }
                 const memberKey = computedKey ?? { name: key!, type: ExpressionType.ParameterExpression, loc: { start: keyStart, end: keyEnd } } satisfies ParameterExpression<any>;
                 objectMembers.push(Object.assign(new MemberExpression(method.output as any, memberKey as any, false), computedKey ? { computed: true } : {}, accessor ? { accessor } : {}));
             }
