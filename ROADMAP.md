@@ -75,20 +75,27 @@ Encoding and memory:
 
 ## 4. ECMAScript runtime and test262
 
-→ `TEST262_PLAN.md` (branch `test262`, not merged into `shapes`), `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
+→ `TEST262_PLAN.md` (branch `test262`), `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
 Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-12, branch
-`test262`: 200 of 4,073 (4.9%; 8.7% of the tests run). The whole suite has not been measured again.
+`test262` with `shapes` merged in (`8f8f35a7`): 227 of 4,073 (5.6%). The whole suite has not been measured again.
+
+- [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
+- [ ] Merge `test262` back into `shapes`.
 
 - [ ] Phase A, plain JavaScript (branch `test262`). Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
-  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`); `this` in plain functions; non-ASCII
+  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`, `RangeError`, `ReferenceError`);
+  object-literal `get` / `set` (parsed, then "not supported yet"; lower them onto the accessor properties); a `.js` catch
+  parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
   - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
   - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
     unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
   - [x] Untyped values in `.js` are `any`; `isNaN` / `isFinite`; `Symbol`; `BigInt` (arithmetic other than `+` on two
     values that are both only `any` still works on doubles).
+  - [ ] `BigInt`: `asIntN` / `asUintN`, `toString(radix)`; division by zero and a negative exponent throw `TypeError`
+    (should be `RangeError`).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
