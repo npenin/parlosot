@@ -147,7 +147,8 @@ drop it here if it already passes.
 - [ ] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage.
 - [ ] A string-keyed `Map` / `Set` asked for a number crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
-- [ ] An `export const n = 8` imported inside a cycle is read as a double.
+- [x] An `export const n = 8` imported inside a cycle is read as a double.
+- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
 - [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
