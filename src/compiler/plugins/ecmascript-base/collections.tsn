@@ -86,6 +86,17 @@ export class KeyIndex
         return bytes[6 as u32] === (0 as u8) && bytes[7 as u32] === (0 as u8) && (low > (0 as u32) || (bytes[0 as u32] as u32) >= (16 as u32));
     }
 
+    /**
+     * A number or a boolean, asked of a collection whose keys are all text (a `string | number` key): it cannot be there, and
+     * comparing or hashing it would read it as a string. Read from the word alone, without allocating.
+     */
+    static isNotText(key: JSValue): boolean
+    {
+        const bits = bitcast<u64>(Value.fromBits(key));
+        // (2 ** 48: no address reaches it; below 16: `false`, `true`, a small integer, but not the empty slot, `undefined`)
+        return bits >= (281474976710656 as u64) || bits !== (0 as u64) && bits < (16 as u64);
+    }
+
     static equalKeys(left: JSValue, right: JSValue, kind: number): boolean
     {
         if (kind === 2 && !(KeyIndex.isText(left) && KeyIndex.isText(right)))
@@ -242,6 +253,14 @@ export native class Map<K, V>
         }
     }
 
+    /** `find` for `get` / `has` / `delete`: -1 for a key that a string-keyed collection cannot hold */
+    private lookup(key: K): number
+    {
+        if (this.kind === 1 && KeyIndex.isNotText(key as JSValue))
+            return 0 - 1;
+        return this.find(key);
+    }
+
     private find(key: K): number
     {
         // a few entries are quicker to scan
@@ -267,7 +286,7 @@ export native class Map<K, V>
 
     get(key: K): V | undefined
     {
-        const index = this.find(key);
+        const index = this.lookup(key);
         if (index < 0)
             return undefined;
         return this.valueSlots[index] as V;
@@ -291,12 +310,12 @@ export native class Map<K, V>
 
     has(key: K): boolean
     {
-        return this.find(key) >= 0;
+        return this.lookup(key) >= 0;
     }
 
     delete(key: K): boolean
     {
-        const index = this.find(key);
+        const index = this.lookup(key);
         if (index < 0)
             return false;
         for (let i = index; i < this.size - 1; i++)
@@ -397,6 +416,14 @@ export native class Set<T>
         }
     }
 
+    /** as in `Map` */
+    private lookup(value: T): number
+    {
+        if (this.kind === 1 && KeyIndex.isNotText(value as JSValue))
+            return 0 - 1;
+        return this.find(value);
+    }
+
     private find(value: T): number
     {
         // a few entries are quicker to scan
@@ -434,12 +461,12 @@ export native class Set<T>
 
     has(value: T): boolean
     {
-        return this.find(value) >= 0;
+        return this.lookup(value) >= 0;
     }
 
     delete(value: T): boolean
     {
-        const index = this.find(value);
+        const index = this.lookup(value);
         if (index < 0)
             return false;
         for (let i = index; i < this.size - 1; i++)

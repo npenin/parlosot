@@ -13,7 +13,7 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey } from '../statements/plain-class.js';
-import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, undefinedFor } from '../erasure.js';
+import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { emitVirtualCall, semanticClass } from '../statements/vtable.js';
 import { definingRegisteredClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
@@ -937,6 +937,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 const lowered = declared ? lowerSemanticType(declared, typeContext) : undefined;
                 if (lowered?.kind === 'native' && isValuePointer(lowered.native))
                     actualValue = boxValue(context, actualValue) ?? actualValue;
+            }
+
+            if (isSlotType(parameterType) && !isSlotType(actualValue.type) && typeContext)
+            {
+                const declared = callableSemanticType?.kind === 'function' ? callableSemanticType.parameters[i]?.type : undefined;
+                const lowered = declared ? lowerSemanticType(declared, typeContext) : undefined;
+                if (lowered?.kind === 'native')
+                    actualValue = numberForSlot(context, actualValue, lowered.native);
             }
 
             if ((isSlotType(parameterType) && !isSlotType(actualValue.type)) || (isValuePointer(parameterType) && !isValuePointer(actualValue.type)))
