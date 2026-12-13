@@ -128,13 +128,16 @@ function ensureModuleInfo(
     return ImportResolverAnalyzer.importModule(resolvedPath, (context.executedPhases.resolveImport as ImportResolverContext<LLVMIRType>).options);
 }
 
-/** whether `name` is exported by `program` as a variable (`export const name = ..`), not as a function or class */
+/** whether `name` is exported by `program` as a variable (`export const name = ..`, `export { name }`), not as a function or class */
 function exportsVariable(program: { statements: unknown[] } | undefined, name: string): boolean
 {
-    for (const statement of program?.statements ?? [])
+    type Declaration = { statementKind?: string; name?: unknown; exported?: boolean; declaration?: Declaration };
+    for (const statement of (program?.statements ?? []) as Declaration[])
     {
-        const exported = statement as { statementKind?: string; declaration?: { statementKind?: string; name?: unknown } };
-        if (exported.statementKind === 'export-declaration' && exported.declaration?.statementKind === 'variable-declaration' && exported.declaration.name === name)
+        // (a listed declaration is a statement of its own, marked `exported` by the type inference of its module)
+        const declaration = statement.statementKind === 'export-declaration' ? statement.declaration
+            : statement.exported ? statement : undefined;
+        if (declaration?.statementKind === 'variable-declaration' && declaration.name === name)
             return true;
     }
     return false;

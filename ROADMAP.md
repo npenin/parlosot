@@ -162,7 +162,9 @@ drop it here if it already passes.
 - [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
-- [ ] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module.
+- [x] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module. (2026-12-13: a listed function or variable is exported like `export function` / `export const`; `export const` arrows were already callable; `src/test/export-forms.test.ts`)
+- [ ] An exported arrow `const` imported through a re-export (`export { f } from`, `export * from`) crashes (SIGBUS): the importer calls the global as a function.
+- [ ] A renamed list export (`export { g as h }`) cannot be imported under its new name. `export default g` of a local function fails to compile when imported.
 - [ ] A class is not a value in the dialect.
 - [ ] `switch` on a double; switch-based narrowing.
 - [ ] A rest-declared function value implemented with fixed parameters gets its arguments packed into one array.
