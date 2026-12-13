@@ -18,6 +18,7 @@ import { declareFromAnyModule } from './_declare.js';
 import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
 import { anyType, enclosingClassVariable, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { resolveTypeQuery } from './member.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 export class TypeInferenceFunctionDeclarationWalkerPlugin
@@ -107,6 +108,13 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                                 paramType = target;
                                 (param as { declaredType?: Type<any> }).declaredType = target;
                             }
+                        }
+                        // `(prop: typeof node.items[number])`
+                        const queried = resolveTypeQuery(paramType, context);
+                        if (queried)
+                        {
+                            paramType = queried;
+                            (param as { declaredType?: Type<any> }).declaredType = queried;
                         }
                         // `(s: Color)` with `enum Color`: the enum itself (the scopes that resolve the name are gone when the backend lowers the parameter)
                         if (paramType?.kind === 'typeRef' && paramType.name && !paramType.base && !paramType.modulePath)

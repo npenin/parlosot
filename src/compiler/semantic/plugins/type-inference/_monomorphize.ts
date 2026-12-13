@@ -114,6 +114,14 @@ export function cloneWith(value: unknown, bindings: Map<string, unknown>, memo =
         return memo.get(value);
     if ((value.kind === 'typeRef' || value.kind === 'typeParam') && typeof value.name === 'string' && !value.base && bindings.has(value.name))
         return bindings.get(value.name);
+    // the types a template already holds keep their members in maps: an object made from the prototype alone is not one
+    if (value instanceof Map)
+    {
+        const map = new Map<unknown, unknown>();
+        memo.set(value, map);
+        (value as unknown as Map<unknown, unknown>).forEach((child, key) => map.set(key, cloneWith(child, bindings, memo)));
+        return map;
+    }
     // keep the prototype: expression nodes are class instances whose `type` is a getter
     const copy: Node = Object.create(Object.getPrototypeOf(value));
     memo.set(value, copy);

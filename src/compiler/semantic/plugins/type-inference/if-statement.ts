@@ -84,6 +84,7 @@ export class TypeInferenceIfStatementWalkerPlugin
                         context.registerVariable({
                             name: fact.key,
                             type: fact.whenFalse,
+                            declaredType: existing?.declaredType ?? existing?.type,
                             mutable: existing?.mutable ?? false,
                             exported: false,
                         });

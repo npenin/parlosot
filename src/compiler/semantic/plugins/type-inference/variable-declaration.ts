@@ -3,6 +3,7 @@ import { isJavaScriptModule } from './_javascript.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { adoptDeclaredTypeArguments } from './_contextual.js';
 import { contextualizeLambdas, contextualizeObjectLiteral } from './_implicit-casts.js';
+import { resolveTypeQuery } from './member.js';
 import type { TypeInferenceAnalyzer } from '../type-inference.js';
 import type { VariableDeclaration } from '../../../../parser/statements/index.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -50,6 +51,11 @@ export const BaseFactory = function <TNative>()
                 if (initializer.success && initializer.output)
                     statement.initializer = initializer.output as Located & ExpressionLite;
             }
+
+            // `const later: typeof node.items = []`: the type of that value, known here
+            const queried = resolveTypeQuery(statement.declaredType, context);
+            if (queried)
+                (statement as { declaredType?: Type<TNative> }).declaredType = queried as Type<TNative>;
 
             const declaredType = statement.declaredType;
             adoptDeclaredTypeArguments(context, statement.initializer as ExpressionLite | undefined, declaredType as Type<any> | undefined);
