@@ -44,6 +44,22 @@ export function readFileSync(path: string, encoding?: string): string
     return new ECMAScriptString(bytes.subarray(0 as u32, size), 0 as u32);
 }
 
+/** (a name of its own: `node:fs/promises` exports `mkdtemp` too) */
+native function mkdtemp(template: Uint8Array): u64;
+
+/** a new directory named `prefix` and six characters nothing else has */
+export function mkdtempSync(prefix: string): string
+{
+    const template = prefix + "XXXXXX";
+    const source = (template as ECMAScriptString).buffer;
+    const bytes = new Uint8Array((source.length + 1) as u32);
+    for (let i = 0 as u32; i < source.length; i++)
+        bytes[i] = source[i] ?? 0;
+    if (mkdtemp(bytes) === (0 as u64))
+        throw new Error("cannot create a temporary directory '" + template + "'");
+    return new ECMAScriptString(bytes.subarray(0, bytes.length - 1), 0 as u32);
+}
+
 export function writeFileSync(path: string, data: string): void
 {
     const file = fopen(path, "wb");
