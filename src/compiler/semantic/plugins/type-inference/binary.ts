@@ -1,4 +1,3 @@
-import { adoptDeclaredTypeArguments } from './_contextual.js';
 import { isHeldReference } from '../../../../parser/expressions/held-reference-expression.js';
 import { TypeInferenceMemberExpressionWalkerPlugin } from './member.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -26,8 +25,7 @@ function narrowKeyOfOperand(operand: ExpressionLite): string | undefined
 import { resolveDeclared, resolveNamed } from './interface.js';
 import { applyFacts, factsOf, wrapNarrow, widen, type NarrowingFact } from './_narrowing.js';
 import { unionOf } from './_type-match.js';
-import { contextualizeLambdas, contextualizeObjectLiteral, insertImplicitCast } from './_implicit-casts.js';
-import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
+import { contextualizeObjectLiteral, insertImplicitCast } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 
 export class TypeInferenceBinaryExpressionWalkerPlugin
@@ -78,8 +76,7 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                         applyFacts(context, scopeNode, leftFacts, shortCircuit);
                     try
                     {
-                        if (expression.operator === '=')
-                            contextualizeLambdas(expression.right, context.getType(expression.left), context);
+                        operators.find(op => op.beforeRight)?.beforeRight!(context, expression);
                         let right = walker.inferType(expression.right, context, walker);
                         augmentResults(context, right);
                         if (right.success && right.output)
@@ -92,30 +89,7 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                             const assigned = (expression.left as unknown as { name?: unknown }).name;
                             contextualizeObjectLiteral(expression.right, typeof assigned === 'string' ? context.lookupVariable(assigned)?.type : context.getType(expression.left), context);
                         }
-                        // `if (x === undefined) x = load();`: what was known about `x` no longer holds
-                        const assignedName = (expression.left as unknown as { name?: unknown }).name;
-                        if (expression.operator === '=' && typeof assignedName === 'string')
-                        {
-                            const variable = context.lookupVariable(assignedName);
-                            if (variable?.declaredType)
-                            {
-                                context.registerVariable({ name: assignedName, type: variable.declaredType, declaredType: variable.declaredType, mutable: variable.mutable, exported: false });
-                                context.setType(expression.left, variable.declaredType);
-                            }
-                        }
-                        if (expression.operator === '=')
-                        {
-                            adoptDeclaredTypeArguments(context, expression.right, context.getType(expression.left));
-                            // `x = { list: [1, "a"] }` with an `any` x: the literal is built holding boxes, like in a declaration.
-                            // (the declared type of a variable: `let x: any = null` is narrowed to what was assigned last)
-                            const name = (expression.left as unknown as { name?: unknown }).name;
-                            const target = typeof name === 'string' ? context.lookupVariable(name)?.type : context.getType(expression.left);
-                            if (target?.kind === 'primitive' && (target.name === 'any' || target.name === 'unknown'))
-                                contextualizeObjectLiteral(expression.right, target, context);
-                            // a literal stored into a native array type (`later = [1, 2]` into a `u32[]`) is built as that type
-                            else if ((expression.right as { newType?: string }).newType === '[')
-                                contextualizeObjectLiteral(expression.right, context.getType(expression.left) ?? target, context);
-                        }
+                        operators.find(op => op.afterRight)?.afterRight!(context, expression);
                     }
                     finally
                     {
@@ -134,27 +108,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 let inferredType = context.findOverloadOf!(expression, operators, [expression.left, expression.right]) as Operator<any, ExpressionLite>;
 
                 inferredType = context.resolveGenericOf!(inferredType, [expression.left, expression.right]);
-                // `'a' + n` with a number operand: stringify it first (`NumberRuntime.toString(n)`)
-                const leftParam = inferredType.parameters[0]?.type;
-                const rightPlain = widen(context.getType(expression.right));
-                if (expression.operator === '+' && rightPlain?.kind === 'primitive' && rightPlain.name === 'number'
-                    && ((leftParam?.kind === 'primitive' && leftParam.name === 'string') || (leftParam?.kind === 'class' && leftParam.name === 'String')))
-                {
-                    const rightLoc = (expression.right as unknown as Located).loc;
-                    const marker = { type: ExpressionType.ConstantExpression, value: NumberRuntimeMarker, loc: rightLoc } as unknown as Located & ExpressionLite;
-                    context.setType(marker, numberRuntimeType as Type<any>);
-                    const call = {
-                        type: ExpressionType.CallExpression, source: marker, optional: false, loc: rightLoc,
-                        method: { type: ExpressionType.ConstantExpression, value: 'toString', loc: rightLoc },
-                        arguments: [expression.right],
-                    } as unknown as Located & ExpressionLite;
-                    context.setType(call, ecmascriptStringType as Type<any>);
-                    expression.right = call as never;
-                }
-                // `a && b` / `a || b` that give the value of an operand: the operands stay what they are. Casting them to the
-                // operator's boolean parameters would make the value `true` / `false` (a condition tests the value itself)
-                const logical = (expression.operator === '&&' || expression.operator === '||') ? logicalValueType(expression.operator, context.getType(expression.left), context.getType(expression.right)) : undefined;
-                if (!logical)
+                inferredType.convertOperands?.(context, expression);
+                // (`a && b` of values is one of them: casting the operands to boolean parameters would make it `true` / `false`)
+                const ownResult = inferredType.resultType?.(context, expression);
+                if (!ownResult)
                 {
                     expression.left = insertImplicitCast(
                         expression.left,
@@ -236,13 +193,8 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 }
                 else
                 {
-                    // `x && f(x)` / `x || y` with an operand that is not a boolean: the value of one of the operands (what `x && f(x)` holds when `x` is falsy is its absence)
-                    // (an operator declared `resultIsLeft`, `pointer + count`: its result is of the type of its left operand)
-                    // `a &&= b` is stored in `a`: a falsy `a` is kept as it is, never turned into the absent value
-                    const valueType = (expression.operator === '&&' || expression.operator === '||')
-                        ? logical && expression.operator === '&&' && (expression as { assigns?: boolean }).assigns
-                            ? unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]) : logical
-                        : (inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined;
+                    // (`resultIsLeft`, `pointer + count`: the result is of the type of the left operand)
+                    const valueType = ownResult ?? ((inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined);
                     context.setType(expression, wrapNarrow(valueType ?? inferredType.returnType, allFacts) ?? valueType ?? inferredType.returnType);
                 }
 
@@ -310,39 +262,4 @@ function withSide(fact: NarrowingFact<any>, side: 'whenTrue' | 'whenFalse', type
 function sideOf(fact: NarrowingFact<any>, side: 'whenTrue' | 'whenFalse'): Type<any>
 {
     return (side === 'whenTrue' ? fact.whenTrue : fact.whenFalse) as Type<any>;
-}
-
-/** a type that only ever holds `true` / `false` (comparisons, `!x`, the boolean type itself), possibly carrying narrowing facts */
-function isBooleanish(type: Type<any> | undefined): boolean
-{
-    if (!type)
-        return true;
-    switch (type.kind)
-    {
-        case 'primitive': return type.name === 'boolean';
-        case 'literal': return isBooleanish(type.parent as Type<any>);
-        case 'narrow': return isBooleanish(type.of as Type<any>);
-        case 'predicate': return true;
-        case 'native': return (type.native as { kind?: string }).kind === 'i1';
-        default: return false;
-    }
-}
-
-/**
- * The type of `a && b` / `a || b` when the operands are not booleans: `a && b` is `b` or a falsy `a` (absent), `a || b` is a truthy `a` or `b`.
- * Undefined when both are booleans (the result is then the boolean the operator is declared with).
- */
-function logicalValueType(operator: string, left: Type<any> | undefined, right: Type<any> | undefined): Type<any> | undefined
-{
-    // (`n || 7` is a `number`: a literal operand does not make a union of its own, which no value could be held as)
-    const base = (type: Type<any> | undefined): Type<any> | undefined => type?.kind === 'literal' ? type.parent as Type<any>
-        : type?.kind === 'union' ? unionOf(type.members.map(member => base(member)!)) : type;
-    const leftPlain = base(widen(left)), rightPlain = base(widen(right));
-    if (!leftPlain || !rightPlain || isBooleanish(leftPlain) && isBooleanish(rightPlain))
-        return undefined;
-    const absent = { kind: 'primitive', name: 'undefined', tokenType: 'constant' } as Type<any>;
-    const present = (type: Type<any>): Type<any> => type.kind === 'union'
-        ? unionOf(type.members.filter(member => !(member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'))))
-        : type;
-    return operator === '&&' ? unionOf([rightPlain, absent]) : unionOf([present(leftPlain), rightPlain]);
 }

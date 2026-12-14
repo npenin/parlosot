@@ -179,8 +179,13 @@ drop it here if it already passes.
 - [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
 - [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
 - [x] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module (2026-12-13; only `&&` still needed a fix, see `SELF_HOST_PLAN.md`).
-- [x] `||=` / `&&=` follow JavaScript, and `a || b` / `a && b` on numbers give an operand instead of a boolean (2026-12-13; the compound is `a || (a = b)`, the target's object and key are evaluated once; `src/test/logical-assign.test.ts`). Not tested on `owned` targets.
-- [ ] `+=` and the other compound assignments, and `??=`, evaluate the target's object and index twice (`m[next()] += 2` calls `next` twice); `??=` also stores when the target is not nullish.
+- [x] `||=` / `&&=` follow JavaScript, and `a || b` / `a && b` on numbers give an operand instead of a boolean (2026-12-13; the compound is `a || (a = b)`; `src/test/logical-assign.test.ts`). Not tested on `owned` targets.
+- [x] `+=` and the other compound assignments, `++` / `--` and `??=` evaluate the target's object and key once, and `??=` only assigns a nullish target (2026-12-14; a `held` reference node, `parser/expressions/held-reference-expression.ts`). The binary emit plugin and the binary type inference no longer branch on operator names: the hooks are in the operator definitions (`compiler/plugins/operator-emit/`, `operator-types/`). Left: the `as` / `satisfies` check in `semantic/plugins/type-inference/binary.ts`.
+- [ ] `typed[i] += n` on a `Uint8Array` fails with "Could not infer type for binary expression '+'" (`typed[i] = typed[i] + n` works).
+- [ ] `++` on an element of an `inline id: i32[4]` field fails with "Failed to find overload".
+- [ ] In an array of `struct` values, `points[0].x = 4` writes to a copy: it then reads 0.
+- [ ] `holders[0].p.x = 4` (a `struct` field of a native class held in an array) emits invalid LLVM IR.
+- [ ] `-r` with an absolute `-o` path fails: the CLI runs `./` + the path.
 - [ ] `a && b` of unlike types (`n && "x"` with `n === 0`) is `undefined`, not `a`.
 - [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
 - [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.

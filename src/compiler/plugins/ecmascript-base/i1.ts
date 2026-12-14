@@ -1,3 +1,4 @@
+import { logicalAndType, logicalOrType } from '../operator-types/logical.js';
 import { emitAnd, emitOr } from '../operator-emit/logical.js';
 import { i1Type, type LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { ExpressionLite } from "../../../parser/expressions/index.js";
@@ -26,6 +27,7 @@ export const i1Operators: Operator<any, ExpressionLite>[] = [
     {
         ...binaryFunction, operator: '&&',
         emit: emitAnd,
+        resultType: logicalAndType,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -40,6 +42,7 @@ export const i1Operators: Operator<any, ExpressionLite>[] = [
     {
         ...binaryFunction, operator: '||',
         emit: emitOr,
+        resultType: logicalOrType,
         tokenType: 'operator',
         type: 'infix',
         associative: true,

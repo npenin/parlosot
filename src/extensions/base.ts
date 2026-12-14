@@ -8,6 +8,7 @@
  * - Parenthesis (grouping)
  */
 
+import { beforeAssignedValue, afterAssignedValue } from '../compiler/plugins/operator-types/assignment.js';
 import { emitAssignmentOperator } from '../compiler/llvm/plugins/statements/assignment-emit.js';
 import { Int32Plugin } from '../parser/plugins/number-plugin.js';
 import { DoubleQuotedStringPlugin } from '../parser/plugins/string-plugin.js';
@@ -57,6 +58,8 @@ export const BaseExtension: Extension<any> = {
         operatorPlugin({
             operator: '=',
             emit: emitAssignmentOperator,
+            beforeRight: beforeAssignedValue,
+            afterRight: afterAssignedValue,
             tokenType: 'operator',
             commutative: false,
             type: 'infix',

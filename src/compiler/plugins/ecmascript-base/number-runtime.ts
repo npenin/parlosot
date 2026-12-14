@@ -1,6 +1,6 @@
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import { numberType, stringType, type ClassType } from "../../semantic/plugins/type-inference/_types.js";
-import { ecmascriptStringType } from "./string.operators.js";
+import { ecmascriptStringType } from "./string-type.js";
 
 /**
  * Compile-time marker for the `NumberRuntime` class (see number-string.tsn).

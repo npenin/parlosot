@@ -92,6 +92,13 @@ export type BaseOperator<TNativeKind, TCombine extends MaybeLocated> = {
     replace?(context: TypeInferenceContext<Type<TNativeKind>>, ...args: ExpressionLite[]): ExpressionLite,
     /** the result is of the type of the left operand, as it was written (`pointer + count` is the pointer's own `RawPointer<T>`) */
     resultIsLeft?: boolean,
+    /** infix operators, at type inference: around the typing of the right operand (`=` gives it the type of the target) */
+    beforeRight?(context: TypeInferenceContext<any>, expression: any): void,
+    afterRight?(context: TypeInferenceContext<any>, expression: any): void,
+    /** converts the operands to what the chosen overload takes, before the implicit casts (`'a' + n`) */
+    convertOperands?(context: TypeInferenceContext<any>, expression: any): void,
+    /** the type of the result when it is not `returnType`; the operands then stay as they are, not cast to the parameters */
+    resultType?(context: TypeInferenceContext<any>, expression: any): Type<any> | undefined,
     // combine?<T extends TCombine>(...args: T[]): T,
     precedence: number,
     parsingModes: string[],

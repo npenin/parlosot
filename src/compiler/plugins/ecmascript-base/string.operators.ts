@@ -1,3 +1,6 @@
+import { stringifyNumberOperand } from '../operator-types/concatenation.js';
+import { ECMAScriptStringMarker, ecmascriptStringType } from './string-type.js';
+export { ECMAScriptStringMarker, ecmascriptStringType };
 import { emitAdd } from '../operator-emit/scalar.js';
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import { discriminantNarrow } from '../../semantic/plugins/type-inference/_narrowing.js';
@@ -10,19 +13,6 @@ import { ArrayClassType, StringClassType, type Type, type ClassType, type Functi
 import type { LLVMCodeGenContext } from "../../llvm/codeGenContext.js";
 import { constantStringOf } from "../../llvm/plugins/parser/member-emit.js";
 import { emitCStringLiteral, emitECMAScriptStringToCString } from "../../llvm/plugins/operators/ecmascript-string-cstring.js";
-/** Compile-time marker of the `ECMAScriptString` class as the receiver of a lowered string call (`ECMAScriptString.concat(a, b)`); the llvm-string-usage phase swaps it for the `#ECMAScriptString` import alias */
-export const ECMAScriptStringMarker: object = { name: 'ECMAScriptString' };
-
-/** Compile-time type of the `ECMAScriptString` runtime class (as referenced by lowered string calls). */
-export const ecmascriptStringType: ClassType<LLVMIRType> = {
-    kind: 'class',
-    name: 'ECMAScriptString',
-    superClass: undefined,
-    interfaces: [],
-    instanceType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [] },
-    staticType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [] },
-    constructors: [],
-};
 ecmascriptStringType.staticType.properties.set('concat', {
     optional: false,
     readonly: true,
@@ -236,6 +226,7 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
         associativity: 'left',
         parsingModes: ['expressions'],
         assignable: true,
+        convertOperands: (context, expression) => stringifyNumberOperand(context, expression, ecmascriptStringType as Type<any>),
         replace(context, left: ExpressionLite, right: ExpressionLite)
         {
             // `"x" + 1`: anything that is not a string is converted first (`String(right)`, which call inference turns into `right.toString()`)

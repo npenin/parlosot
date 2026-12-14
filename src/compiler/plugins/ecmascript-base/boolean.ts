@@ -1,3 +1,4 @@
+import { logicalAndType, logicalOrType } from '../operator-types/logical.js';
 import { emitAnd, emitOr } from '../operator-emit/logical.js';
 import { i1Type, type LLVMIRType, type LLVMIRValue } from "../../../llvm-adapter/llvm-ir-ast.js";
 import { emitTruthiness } from "../../llvm/truthiness.js";
@@ -30,6 +31,7 @@ export const booleanOperators: Operator<any, ExpressionLite>[] = [
         ...binaryFunction,
         operator: '&&',
         emit: emitAnd,
+        resultType: logicalAndType,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -44,6 +46,7 @@ export const booleanOperators: Operator<any, ExpressionLite>[] = [
     {
         ...binaryFunction, operator: '||',
         emit: emitOr,
+        resultType: logicalOrType,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
