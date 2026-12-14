@@ -8,6 +8,7 @@ import { isStandardLibrary } from '../stdlib-handler.js';
 import path from 'node:path';
 import { ImportResolverAnalyzer, resolveImportPath } from '../../../semantic/plugins/resolve-import/root.js';
 import type { ImportDeclaration } from '../../../plugins/statements/import-declaration.js';
+import { exportOrigin, type ExportOrigin } from '../../../semantic/plugins/resolve-import/export-origin.js';
 
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
@@ -39,12 +40,16 @@ export class ImportDeclarationEmitPlugin
         for (const spec of statement.imports)
         {
             const localName = spec.alias || spec.name;
-            // exported symbols are not mangled: an aliased import maps back to the exported name
-            const mangledName = spec.name;
+            // exported symbols are not mangled: a binding maps back to the name its declaring module gave it
+            const origin = isStandardLibrary(statement.from) ? undefined : exportOrigin(
+                modulePath => context.options.compiledModules?.get(modulePath)?.output?.program?.statements,
+                resolveImportPath(statement.from, path.dirname(context.options.source ?? process.cwd())),
+                spec.name);
+            const mangledName = origin?.symbol ?? spec.name;
             if (mangledName !== localName)
                 context.registerImportMapping(localName, mangledName);
-            this.importClassLayout(spec.name, context);
-            this.importGlobal(spec.name, localName, statement.from, context);
+            this.importClassLayout(mangledName, context);
+            this.importGlobal(mangledName, localName, statement.from, origin, context);
             const variable = context.lookupVariable(localName);
             if (variable?.type.kind === 'function' && !context.module.functions.some(existing => existing.name === mangledName))
             {
@@ -67,7 +72,7 @@ export class ImportDeclarationEmitPlugin
     }
 
     /** `import { k }` where `k` is an exported module-level `const` / `let`: reads load the other module's global */
-    private importGlobal(name: string, localName: string, from: string, context: LLVMCodeGenContext): void
+    private importGlobal(name: string, localName: string, from: string, origin: ExportOrigin | undefined, context: LLVMCodeGenContext): void
     {
         if (isStandardLibrary(from))
             return;
@@ -108,31 +113,9 @@ export class ImportDeclarationEmitPlugin
         // the exporting module has not been emitted yet (an import cycle): its `export const name` is a global of the type the import was lowered to
         if (variable && (variable.ssa === undefined || variable.ssa === name))
         {
-            let declared = false;
+            const declared = !!origin?.isVariable;
             // the runtime's own modules are native code: only the program's globals are held boxed (box-storage.ts)
-            let ofRuntime = false;
-            const knownModules = context.options.compiledModules;
-            if (knownModules)
-                for (const [modulePath, mdule] of knownModules)
-                {
-                    if (mdule.output?.exports?.[name]?.kind === 'function')
-                        continue;
-                    const moduleStatements = mdule.output?.program?.statements;
-                    if (!moduleStatements)
-                        continue;
-                    for (const statement of moduleStatements)
-                    {
-                        const written = statement as { statementKind?: string; exported?: boolean; declaration?: { statementKind?: string; name?: unknown } };
-                        // `export const name`, or a declaration listed by `export { name }` (marked `exported`)
-                        const candidate = (written.statementKind === 'export-declaration' ? written.declaration
-                            : written.exported ? written : undefined) as { statementKind?: string; name?: unknown } | undefined;
-                        if (candidate?.statementKind === 'variable-declaration' && candidate.name === name)
-                        {
-                            declared = true;
-                            ofRuntime = isRuntimeSource(modulePath);
-                        }
-                    }
-                }
+            const ofRuntime = declared && isRuntimeSource(origin!.modulePath);
             const native = (variable as { type?: { kind?: string; native?: unknown } }).type;
             if (declared && native?.kind === 'native' && native.native)
             {

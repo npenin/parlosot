@@ -74,6 +74,28 @@ function declarationOf(statement: Statement): Statement
     return statement.statementKind === 'export-declaration' && statement.declaration ? statement.declaration as Statement : statement;
 }
 
+/** the functions that `export { .. }` lists and that are declared by a plain `function f() {}` statement, by the name each is listed as */
+function listedFunctions(statements: Statement[]): { declaration: Statement; exportedAs: string }[]
+{
+    const functions = new Map<string, Statement>();
+    for (const statement of statements)
+    {
+        const expression = (statement as { expression?: Statement & { type?: string; sourceName?: string } }).expression;
+        if (statement.statementKind === 'expression' && expression?.type === 'function-declaration')
+            functions.set(expression.sourceName ?? expression.name!, expression);
+    }
+    const listed: { declaration: Statement; exportedAs: string }[] = [];
+    for (const statement of statements)
+        if (statement.statementKind === 'export-declaration' && !statement.declaration)
+            for (const specifier of (statement as { exports?: { name: string; alias?: string }[] }).exports ?? [])
+            {
+                const declaration = functions.get(specifier.name);
+                if (declaration)
+                    listed.push({ declaration, exportedAs: specifier.alias ?? specifier.name });
+            }
+    return listed;
+}
+
 /** names the classes a module declares (see above); runs when the module is parsed */
 export function qualifyOwnClasses(program: Program, modulePath: string, modules: object): void
 {
@@ -115,12 +137,15 @@ export function qualifyOwnFunctions(program: Program, modulePath: string, module
     const statements = program.statements as unknown as Statement[];
     const slug = path.basename(modulePath).replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_]/g, '_');
     const own = new Map<string, string>();
+    // a listed function is a symbol of the linked program like an exported one
+    const listed = new Set<Statement>(listedFunctions(statements).map(entry => entry.declaration));
     for (const statement of statements)
     {
-        const declaration = declarationOf(statement) as Statement & { type?: string; isNative?: boolean; isExternalDeclaration?: boolean };
+        const expression = (statement as { expression?: Statement }).expression;
+        const declaration = (expression && listed.has(expression) ? expression : declarationOf(statement)) as Statement & { type?: string; isNative?: boolean; isExternalDeclaration?: boolean };
         if (declaration.type !== 'function-declaration' || !declaration.name || declaration.isNative || declaration.isExternalDeclaration || declaration.name === 'main')
             continue;
-        if (keepExported && (statement.statementKind === 'export-declaration' || (declaration as { exported?: boolean }).exported))
+        if (keepExported && (statement.statementKind === 'export-declaration' || (declaration as { exported?: boolean }).exported || listed.has(declaration)))
         {
             table.set(declaration.name, new Map<string, string>([[modulePath, declaration.name]]));
             continue;
@@ -216,6 +241,10 @@ function exportedClassName(program: Program, name: string, dir: string, programO
         if (isDeclaration && declaration.name !== undefined && ((declaration as { sourceName?: string }).sourceName ?? declaration.name) === name)
             return { name: declaration.name, isFunction: declaration.statementKind !== 'class-declaration' };
     }
+    const listed = listedFunctions(statements).find(entry => entry.exportedAs === name
+        && ((entry.declaration as { sourceName?: string }).sourceName ?? entry.declaration.name) === name);
+    if (listed)
+        return { name: listed.declaration.name!, isFunction: true };
     for (const statement of statements)
     {
         const declaration = declarationOf(statement);

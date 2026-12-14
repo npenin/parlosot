@@ -136,7 +136,12 @@ export class ExportDeclarationPlugin<TType> implements StatementParserPlugin<Exp
             if (!declarationResult.success || !declarationResult.output)
                 return asFailure<ExportDeclaration>(declarationResult);
             if (isDefaultExport && 'type' in declarationResult.output)
+            {
                 statement.exports!.push({ name: (declarationResult.output as ParameterExpression<any>).name, alias: 'default' });
+                // `export default function f`: the function is declared here too, not only named
+                if (declarationResult.output.type === 'function-declaration')
+                    statement.declaration = declarationResult.output;
+            }
             else
                 statement.declaration = declarationResult.output;
             context.exitMode('exports')

@@ -49,6 +49,8 @@ import { ExpressionType, TernaryExpression, type ExpressionLite, type Identifier
 import type { ExtensionLoader } from '../../../shared/extension-loader.js';
 import { monomorphizeNativeGenerics } from './type-inference/_monomorphize.js';
 import type { TemplateHost } from './type-inference/_templates.js';
+import { declaredName } from './type-inference/_templates.js';
+import { sourceNameOf } from './resolve-import/export-origin.js';
 import { ModuleScheduler } from '../../module-scheduler.js';
 import { resolveImportPath } from './resolve-import/root.js';
 import fs from 'node:fs';
@@ -306,7 +308,14 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
                 this.reportUnrecoverableError(`self (${this.compilationOptions.source}) is not a defined module`);
             }
             else
-                selfModule!.output!.exports[variable.name] = variable.type;
+            {
+                const publicNames = selfModule!.output!.publicNames?.get(variable.name as string);
+                if (publicNames)
+                    for (const publicName of publicNames)
+                        selfModule!.output!.exports[publicName] = variable.type;
+                else
+                    selfModule!.output!.exports[variable.name] = variable.type;
+            }
         }
     }
     resolveGenericOf<TType1 extends Type<TNative>>(func: TType1, args: ExpressionLite[] | Type<TNative>[]): TType1
@@ -443,27 +452,47 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
 
 /**
  * `export { f }` makes the module's own `f` as visible as `export function f` would: its symbol keeps
- * external linkage and it is one of the module's exports. A renamed one (`f as g`) has no symbol `g`, and is left alone.
+ * external linkage and it is one of the module's exports. Returns the names each local declaration is
+ * exported under, for those that are renamed (`f as g`, `export default f`): their symbol stays `f`.
  */
-function markListedExports(statements: readonly unknown[]): void
+function markListedExports(statements: readonly unknown[]): Map<string, Set<string>>
 {
     type Declaration = { statementKind?: string; type?: string; name?: unknown; exported?: boolean };
-    type Statement = Declaration & { declaration?: unknown; expression?: Declaration; exports?: { name: string; alias?: string | undefined }[] };
-    const listed = new Set<string>();
+    type Statement = Declaration & { declaration?: Declaration; expression?: Declaration; exports?: { name: string; alias?: string | undefined }[] };
+    const listed = new Map<string, Set<string>>();
     for (const statement of statements as Statement[])
-        if (statement.statementKind === 'export-declaration' && !statement.declaration)
+        if (statement.statementKind === 'export-declaration' && statement.declaration?.statementKind !== 'import-declaration')
             for (const specifier of statement.exports ?? [])
-                if (specifier.alias === undefined || specifier.alias === specifier.name)
-                    listed.add(specifier.name);
+            {
+                let publicNames = listed.get(specifier.name);
+                if (!publicNames)
+                    listed.set(specifier.name, publicNames = new Set());
+                publicNames.add(specifier.alias ?? specifier.name);
+            }
+    // (by the name the declaration has now: a function renamed for the link is `<module>_f`)
+    const publicNames = new Map<string, Set<string>>();
     if (listed.size === 0)
-        return;
+        return publicNames;
     for (const statement of statements as Statement[])
     {
+        const names = listed.get(sourceNameOf(statement) ?? '');
+        if (!names)
+            continue;
+        const own = declaredName(statement)!;
+        // `export function f` listed under another name too keeps its own (`export default function f` has none)
+        const wrapsDeclaration = statement.statementKind === 'export-declaration' && !!statement.declaration;
+        // one listed or declared under its own name is also asked for by the name it has now
+        if (wrapsDeclaration && !statement.exports?.length || names.has(sourceNameOf(statement)!))
+            names.add(own);
+        publicNames.set(own, names);
+        if (wrapsDeclaration)
+            continue;
         // a plain `function f() {}` statement is parsed as an expression statement holding the declaration
         const declaration = statement.statementKind === 'expression' && statement.expression?.type === 'function-declaration' ? statement.expression : statement;
-        if ((declaration.type === 'function-declaration' || declaration.statementKind === 'variable-declaration') && typeof declaration.name === 'string' && listed.has(declaration.name))
+        if (declaration.type === 'function-declaration' || declaration.statementKind === 'variable-declaration')
             declaration.exported = true;
     }
+    return publicNames;
 }
 
 /** the binding of an imported name */
@@ -650,6 +679,19 @@ export class TypeInferenceAnalyzer<TNative>
             // `import * as ns from m` / `import ns from m` (m has no export `ns`): every export becomes an aliased
             // named import `ns.name`, and `ns.name` uses are rewritten to it (see `namespaceMember`)
             const moduleExports = context.modules.get(items.resolvedPath)?.output?.exports;
+            // `import f from m` binds the `default` export of `m`, whatever `f` is called
+            if (moduleExports && moduleExports['default'] !== undefined && items.imports.some(item => item.default))
+            {
+                const named = (imports: readonly ImportSpecifier[]): ImportSpecifier[] =>
+                    imports.map(item => item.default && item.name !== 'default' ? { ...item, name: 'default', alias: item.alias ?? item.name } : item);
+                for (const statement of program.statements ?? [])
+                {
+                    const declaration = statement as unknown as { statementKind?: string; from?: string; imports: readonly ImportSpecifier[] };
+                    if (declaration.statementKind === 'import-declaration' && declaration.from === items.importPath)
+                        declaration.imports = named(declaration.imports);
+                }
+                (items as { imports: ImportSpecifier[] }).imports = named(items.imports);
+            }
             if (moduleExports && items.imports.some(item => item.name === '*' || item.default && moduleExports[item.name] === undefined))
             {
                 const isNamespace = (item: ImportSpecifier): boolean => item.name === '*' || !!item.default && moduleExports[item.name] === undefined;
@@ -687,7 +729,10 @@ export class TypeInferenceAnalyzer<TNative>
         }
 
         // before anything is registered or emitted: `export { f }` exports the declaration of `f`
-        markListedExports(program.statements ?? []);
+        const publicNames = markListedExports(program.statements ?? []);
+        const ownModule = context.modules.get((context.executedPhases.resolveImport as ImportResolverContext<Type<TNative>>).options.source!);
+        if (ownModule?.output)
+            ownModule.output.publicNames = publicNames;
 
         // Hoist top-level function declarations so they can be called from anywhere in the module
         // (before their definition, and recursively).
