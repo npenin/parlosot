@@ -182,15 +182,15 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                 for (let hoistIndex = 0; hoistable && hoistIndex < hoistable.length; hoistIndex++)
                 {
                     const stmt = hoistable[hoistIndex]!;
-                    const declaration = stmt as unknown as { statementKind?: string; name?: unknown; mutable?: boolean; initializer?: { type?: string; parameters?: { declaredType?: Type<any> }[]; returnType?: Type<any> } };
+                    const declaration = stmt as unknown as { statementKind?: string; name?: unknown; mutable?: boolean; initializer?: { type?: string; parameters?: { declaredType?: Type<any>; initializer?: unknown }[]; returnType?: Type<any>; hoistedSignature?: Type<any> } };
                     const arrow = declaration.initializer;
-                    if (declaration.statementKind === 'variable-declaration' && typeof declaration.name === 'string' && arrow?.type === 'function-declaration' && arrow.returnType && arrow.parameters?.every(parameter => parameter.declaredType))
-                        context.registerVariable({
-                            name: declaration.name,
-                            type: { kind: 'function', parameters: arrow.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType! })) as never, returnType: arrow.returnType } as Type<any>,
-                            mutable: !!declaration.mutable,
-                            exported: false,
-                        });
+                    if (declaration.statementKind === 'variable-declaration' && typeof declaration.name === 'string' && arrow?.type === 'function-declaration' && arrow.returnType && arrow.parameters?.every(parameter => parameter.declaredType || parameter.initializer))
+                    {
+                        // (a parameter typed by its default is filled in when the declaration is inferred: `hoistedSignature`)
+                        const signature = { kind: 'function', parameters: arrow.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType ?? anyType })) as never, returnType: arrow.returnType } as Type<any>;
+                        arrow.hoistedSignature = signature;
+                        context.registerVariable({ name: declaration.name, type: signature, mutable: !!declaration.mutable, exported: false });
+                    }
                 }
                 const bodyStatements = statement.body ? statement.body.statements : undefined;
                 for (let bodyIndex = 0; bodyStatements && bodyIndex < bodyStatements.length; bodyIndex++)

@@ -76,4 +76,24 @@ export function main(): i32
 `);
         assert.equal(out.trim(), 'late');
     });
+
+    it('calls itself when its parameters are typed by their defaults', () =>
+    {
+        const out = runProgram(`export function main(): i32
+{
+    const lines: string[] = [];
+    function render(n: number, indent = '  ', seen = new Set<number>()): void
+    {
+        seen.add(n);
+        lines.push(indent + seen.size);
+        if (n > 0)
+            render(n - 1, indent + ' ', seen);
+    }
+    render(2);
+    console.log(lines.join('|'));
+    return 0 as i32;
+}
+`);
+        assert.equal(out, '  1|   2|    3\n');
+    });
 });
