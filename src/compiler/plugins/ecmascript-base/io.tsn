@@ -1,0 +1,437 @@
+///<reference path="../../../llvm.d.ts" />
+
+// Non-blocking I/O for the event loop, written in the language: what `node:fs/promises` and `spawn` of
+// `node:child_process` stand on. The loop waits with `poll` on one pipe. File operations run on worker threads, which write
+// the number of the finished job to the pipe; the signal of an ended child writes -1 to it.
+//
+// A worker thread must not allocate: the collector knows one thread only. Everything a job needs is allocated by the main
+// thread and stays in `jobs` until the job is done, and the worker functions only call C with it.
+
+import { setIoSource, IoSource, Promise } from './async.js';
+import { Error } from './error.js';
+import { Uint8Array, Int32Array, Uint32Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { errnoAddress, errorCode, DIRENT_TYPE, DIRENT_NAME, CLOCK_MONOTONIC, SIGCHLD } from './io-platform.js';
+
+native function pipe(descriptors: Int32Array): i32;
+native function poll(descriptors: Int32Array, count: u32, timeout: i32): i32;
+native function read(descriptor: i32, buffer: Int32Array, count: u64): i64;
+native function write(descriptor: i32, buffer: Int32Array, count: u64): i64;
+native function clock_gettime(clock: i32, time: Int32Array): i32;
+native function signal(number: i32, handler: ptr): u64;
+native function fflush(stream: u64): i32;
+native function pthread_create(thread: Uint32Array, attributes: u64, start: ptr, argument: u64): i32;
+
+native function open(path: Uint8Array, flags: i32): i32;
+native function creat(path: Uint8Array, mode: i32): i32;
+native function close(descriptor: i32): i32;
+native function lseek(descriptor: i32, offset: i64, whence: i32): i64;
+native function memmove(destination: Uint8Array, source: Uint8Array, count: u64): u64;
+native function pread(descriptor: i32, buffer: u64, count: u64, offset: i64): i64;
+native function pwrite(descriptor: i32, buffer: u64, count: u64, offset: i64): i64;
+native function mkdir(path: Uint8Array, mode: i32): i32;
+native function mkdtemp(template: Uint8Array): u64;
+native function access(path: Uint8Array, mode: i32): i32;
+native function unlink(path: Uint8Array): i32;
+native function rmdir(path: Uint8Array): i32;
+native function opendir(path: Uint8Array): u64;
+native function readdir(directory: u64): u64;
+native function closedir(directory: u64): i32;
+native function bcopy(source: u64, destination: Uint8Array, count: u64): void;
+native function memcpy(destination: Int32Array, source: u64, count: u64): u64;
+
+export const OPEN_SIZE: number = 1;
+export const READ: number = 2;
+export const WRITE: number = 3;
+export const MKDIR: number = 4;
+export const MKDTEMP: number = 5;
+export const ACCESS: number = 6;
+export const LIST: number = 7;
+export const UNLINK: number = 8;
+export const RMDIR: number = 9;
+
+/** the listing did not fit in the job's buffer */
+export const OVERFLOW: number = -2;
+
+const WORKERS: number = 4;
+/** jobs in flight at once; further ones wait in `queued` */
+const SLOTS: number = 64;
+
+export native class Job
+{
+    operation: i32;
+    /** NUL-terminated */
+    path: Uint8Array;
+    data: Uint8Array;
+    /** the address of the bytes of `data` */
+    bytes: u64;
+    length: i32 = 0 as i32;
+    descriptor: i32 = 0 as i32;
+    /** what the operation gives: a size or a count; negative on failure */
+    result: i32 = 0 as i32;
+    /** `errno` after a failure */
+    error: Int32Array = new Int32Array(1);
+    /** one directory entry name, while listing */
+    entry: Uint8Array;
+    done: (() => void) | undefined = undefined;
+
+    constructor(operation: i32, path: Uint8Array, data: Uint8Array)
+    {
+        this.operation = operation;
+        this.path = path;
+        this.data = data;
+        // (moving nothing: C answers with where the bytes are)
+        this.bytes = memmove(data, data, 0 as u64);
+        this.entry = new Uint8Array(operation === (7 as i32) ? 1024 : 1);
+    }
+}
+
+/** the bytes of `text`, NUL-terminated, as C takes a path */
+export function cBytes(text: string): Uint8Array
+{
+    const source = (text as ECMAScriptString).buffer;
+    let length = 0;
+    while (length < source.length && (source[length] ?? 0) !== 0)
+        length++;
+    const bytes = new Uint8Array(length + 1);
+    for (let i = 0; i < length; i++)
+        bytes[i] = source[i] ?? 0;
+    return bytes;
+}
+
+const completions = new Int32Array(2);
+const polled = new Int32Array(2);
+const received = new Int32Array(64);
+const time = new Int32Array(4);
+const childMark = new Int32Array(1);
+const slots: (Job | undefined)[] = [];
+const freeSlots: number[] = [];
+const queued: Job[] = [];
+/** the pipes the workers take slot numbers from: one each, so that none waits for another's read */
+const inboxes: Int32Array[] = [];
+/** where each worker reads a slot number into */
+const workerScratch: Int32Array[] = [];
+let workersStarted = false;
+let nextWorker = 0;
+let running = 0;
+let opened = false;
+/** children that have not been reaped yet, asked after each wake-up (`node-child-process.tsn`) */
+let reapers: (() => boolean)[] = [];
+
+/** reads `errno` into the job (on a worker: no allocation) */
+function failed(job: Job): void
+{
+    memcpy(job.error, errnoAddress(), 4 as u64);
+    job.result = -1 as i32;
+}
+
+/** the names in the directory `job.path`, into `job.data` as `type, name, NUL`, ended by a type of 0 */
+function list(job: Job): void
+{
+    const directory = opendir(job.path);
+    if (directory === (0 as u64))
+    {
+        failed(job);
+        return;
+    }
+    const size = job.data.length as number;
+    let used = 0;
+    job.result = 0 as i32;
+    while (true)
+    {
+        const found = readdir(directory);
+        if (found === (0 as u64))
+            break;
+        bcopy(found + (DIRENT_TYPE as u64), job.entry, 1 as u64);
+        const type = job.entry[0]!;
+        // the name is read a byte at a time: nothing past its end belongs to the entry
+        let name = found + (DIRENT_NAME as u64);
+        const start = used;
+        if (used + 2 >= size)
+        {
+            job.result = -2 as i32;
+            break;
+        }
+        // (a type of 0 ends the listing, so an unknown type, which is 0, is written as 255)
+        job.data[used] = type === (0 as u8) ? 255 as u8 : type;
+        used++;
+        while (true)
+        {
+            bcopy(name, job.entry, 1 as u64);
+            if (used >= size - 1)
+            {
+                job.result = -2 as i32;
+                break;
+            }
+            job.data[used] = job.entry[0]!;
+            used++;
+            if (job.entry[0]! === (0 as u8))
+                break;
+            name = name + (1 as u64);
+        }
+        if (job.result !== (0 as i32))
+            break;
+        // `.` and `..`
+        const first = job.data[start + 1]!;
+        if (first === (46 as u8) && (job.data[start + 2]! === (0 as u8) || (job.data[start + 2]! === (46 as u8) && job.data[start + 3]! === (0 as u8))))
+            used = start;
+    }
+    job.data[used] = 0 as u8;
+    closedir(directory);
+}
+
+/** does the job in slot `slot` (on a worker: no allocation) */
+function perform(job: Job): void
+{
+    const operation = job.operation;
+    job.result = 0 as i32;
+    if (operation === (1 as i32))
+    {
+        const descriptor = open(job.path, 0 as i32);
+        if (descriptor < (0 as i32))
+        {
+            failed(job);
+            return;
+        }
+        job.descriptor = descriptor;
+        const size = lseek(descriptor, 0 as i64, 2 as i32);
+        if (size < (0 as i64))
+        {
+            failed(job);
+            close(descriptor);
+            return;
+        }
+        job.result = size as i32;
+    }
+    else if (operation === (2 as i32))
+    {
+        let done = 0 as i32;
+        while (done < job.length)
+        {
+            const got = pread(job.descriptor, job.bytes + (done as u64), (job.length - done) as u64, done as i64) as i32;
+            if (got < (0 as i32))
+            {
+                failed(job);
+                break;
+            }
+            if (got === (0 as i32))
+                break;
+            done = done + got;
+        }
+        close(job.descriptor);
+        if (job.result === (0 as i32))
+            job.result = done;
+    }
+    else if (operation === (3 as i32))
+    {
+        const descriptor = creat(job.path, 420 as i32);
+        if (descriptor < (0 as i32))
+        {
+            failed(job);
+            return;
+        }
+        let done = 0 as i32;
+        while (done < job.length)
+        {
+            const put = pwrite(descriptor, job.bytes + (done as u64), (job.length - done) as u64, done as i64) as i32;
+            if (put <= (0 as i32))
+            {
+                failed(job);
+                break;
+            }
+            done = done + put;
+        }
+        close(descriptor);
+    }
+    else if (operation === (4 as i32))
+    {
+        if (mkdir(job.path, 511 as i32) !== (0 as i32))
+            failed(job);
+    }
+    else if (operation === (5 as i32))
+    {
+        // (the name is made in place)
+        if (mkdtemp(job.path) === (0 as u64))
+            failed(job);
+    }
+    else if (operation === (6 as i32))
+    {
+        if (access(job.path, 0 as i32) !== (0 as i32))
+            failed(job);
+    }
+    else if (operation === (7 as i32))
+        list(job);
+    else if (operation === (8 as i32))
+    {
+        if (unlink(job.path) !== (0 as i32))
+            failed(job);
+    }
+    else if (rmdir(job.path) !== (0 as i32))
+        failed(job);
+}
+
+native function worker(index: u64): u64
+{
+    const inbox = inboxes[index as number]![0]!;
+    const number = workerScratch[index as number]!;
+    while (true)
+    {
+        if ((read(inbox, number, 4 as u64) as i32) !== (4 as i32))
+            continue;
+        perform(slots[number[0]! as number]!);
+        write(completions[1]!, number, 4 as u64);
+    }
+    return 0 as u64;
+}
+
+/** the handler of `SIGCHLD`: writing is all a signal handler may do here */
+native function childEnded(number: i32): void
+{
+    write(completions[1]!, childMark, 4 as u64);
+}
+
+let handlingChildren = false;
+
+/** to call before a child is started: from then on the end of one wakes the loop up */
+export function handleChildren(): void
+{
+    openLoop();
+    if (handlingChildren)
+        return;
+    handlingChildren = true;
+    signal(SIGCHLD as i32, childEnded);
+}
+
+function monotonic(): number
+{
+    clock_gettime(CLOCK_MONOTONIC as i32, time);
+    // (`struct timespec`: two 64 bit words)
+    const seconds: number = time[0]! as number;
+    const nanoseconds: number = time[2]! as number;
+    return seconds * 1000 + nanoseconds / 1000000;
+}
+
+/** opens the completion pipe and tells the event loop about it */
+export function openLoop(): void
+{
+    if (opened)
+        return;
+    opened = true;
+    pipe(completions);
+    childMark[0] = -1 as i32;
+    polled[0] = completions[0]!;
+    polled[1] = 1 as i32;
+    setIoSource(new IoSource(() => running > 0 || queued.length > 0 || reapers.length > 0, wait));
+}
+
+function startWorkers(): void
+{
+    if (workersStarted)
+        return;
+    workersStarted = true;
+    for (let i = 0; i < SLOTS; i++)
+    {
+        slots.push(undefined);
+        freeSlots.push(i);
+    }
+    const thread = new Uint32Array(2);
+    for (let i = 0; i < WORKERS; i++)
+    {
+        const inbox = new Int32Array(2);
+        pipe(inbox);
+        inboxes.push(inbox);
+        workerScratch.push(new Int32Array(1));
+    }
+    for (let i = 0; i < WORKERS; i++)
+        pthread_create(thread, 0 as u64, worker, i as u64);
+}
+
+const message = new Int32Array(1);
+
+function start(job: Job): void
+{
+    const slot = freeSlots.pop()!;
+    slots[slot] = job;
+    running++;
+    message[0] = slot as i32;
+    write(inboxes[nextWorker]![1]!, message, 4 as u64);
+    nextWorker = (nextWorker + 1) % WORKERS;
+}
+
+/** waits for at most `timeout` milliseconds (-1: no limit) for something to end, and returns how long it waited */
+function wait(timeout: number): number
+{
+    const before = monotonic();
+    // (what was printed is out before the program sleeps: a child writes to the same place meanwhile)
+    fflush(0 as u64);
+    if ((poll(polled, 1 as u32, timeout as i32) as i32) > (0 as i32))
+    {
+        const got = (read(completions[0]!, received, 256 as u64) as i32) / (4 as i32);
+        for (let i = 0; i < (got as number); i++)
+        {
+            const slot = received[i]! as number;
+            if (slot < 0)
+                continue;
+            const job = slots[slot]!;
+            slots[slot] = undefined;
+            freeSlots.push(slot);
+            running--;
+            if (queued.length > 0)
+                start(queued.shift()!);
+            const done = job.done!;
+            done();
+        }
+    }
+    const left: (() => boolean)[] = [];
+    const current = reapers;
+    reapers = [];
+    for (let i = 0; i < current.length; i++)
+    {
+        const reap = current[i]!;
+        if (!reap())
+            left.push(reap);
+    }
+    for (let i = 0; i < reapers.length; i++)
+        left.push(reapers[i]!);
+    reapers = left;
+    return monotonic() - before;
+}
+
+/** `reap` is asked after each wake-up of the loop, until it returns true */
+export function watch(reap: () => boolean): void
+{
+    handleChildren();
+    reapers.push(reap);
+    // (the child may have ended already: the loop must not sleep on it)
+    write(completions[1]!, childMark, 4 as u64);
+}
+
+/** runs `job` on a worker thread; the promise is fulfilled once it is done, whatever its outcome (not with the job: a native
+ * object cannot be the value of a promise) */
+export function submit(job: Job): Promise
+{
+    openLoop();
+    startWorkers();
+    return new Promise((resolve: (value: any) => void, reject: (reason: any) => void) =>
+    {
+        job.done = () => resolve(undefined);
+        if (freeSlots.length > 0)
+            start(job);
+        else
+            queued.push(job);
+    });
+}
+
+export class SystemError extends Error
+{
+    code: string = "";
+}
+
+/** the error of a failed job, as Node words it */
+export function failure(job: Job, call: string, path: string): SystemError
+{
+    const code = errorCode(job.error[0]! as number);
+    const error = new SystemError(code + ": " + call + " '" + path + "'");
+    error.code = code;
+    return error;
+}

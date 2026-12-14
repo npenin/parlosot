@@ -1,0 +1,166 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `node:fs/promises` written in the language itself, on the worker threads of `io.tsn`: nothing here blocks the program.
+import { Promise, AsyncTask } from './async.js';
+import { Job, submit, cBytes, failure, OPEN_SIZE, READ, WRITE, MKDIR, MKDTEMP, ACCESS, LIST, UNLINK, RMDIR, OVERFLOW } from './io.js';
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { join } from './node-path.js';
+
+// (exported under Node's names at the end: a function's own name is its symbol, and `mkdir`, `access` and `readdir` are C's,
+// which `io.tsn` calls)
+const nothing = new Uint8Array(1);
+
+async function fsReadFile(path: string, encoding?: string): Promise<string>
+{
+    const opened = new Job(OPEN_SIZE as i32, cBytes(path), nothing);
+    await submit(opened);
+    if (opened.result < (0 as i32))
+        throw failure(opened, "open", path);
+    const size = opened.result as number;
+    const bytes = new Uint8Array(size);
+    const reading = new Job(READ as i32, opened.path, bytes);
+    reading.descriptor = opened.descriptor;
+    reading.length = size as i32;
+    await submit(reading);
+    if (reading.result < (0 as i32))
+        throw failure(reading, "read", path);
+    return new ECMAScriptString(bytes.subarray(0, reading.result as number), 0 as u32);
+}
+
+async function fsWriteFile(path: string, data: string): Promise<void>
+{
+    const bytes = cBytes(data);
+    const job = new Job(WRITE as i32, cBytes(path), bytes);
+    job.length = (bytes.length - 1) as i32;
+    await submit(job);
+    if (job.result < (0 as i32))
+        throw failure(job, "open", path);
+}
+
+async function fsAccess(path: string): Promise<void>
+{
+    const job = new Job(ACCESS as i32, cBytes(path), nothing);
+    await submit(job);
+    if (job.result < (0 as i32))
+        throw failure(job, "access", path);
+}
+
+async function fsMkdir(path: string, options?: { recursive?: boolean }): Promise<void>
+{
+    const recursive = options !== undefined && options.recursive === true;
+    let job = new Job(MKDIR as i32, cBytes(path), nothing);
+    await submit(job);
+    if (job.result >= (0 as i32))
+        return;
+    let error = failure(job, "mkdir", path);
+    if (recursive && error.code === "ENOENT")
+    {
+        const slash = path.lastIndexOf("/");
+        if (slash > 0)
+        {
+            await fsMkdir(path.slice(0, slash), { recursive: true });
+            job = new Job(MKDIR as i32, cBytes(path), nothing);
+            await submit(job);
+            if (job.result >= (0 as i32))
+                return;
+            error = failure(job, "mkdir", path);
+        }
+    }
+    // (a directory that is there already is what `recursive` asks for)
+    if (recursive && error.code === "EEXIST")
+        return;
+    throw error;
+}
+
+async function fsMkdtemp(prefix: string): Promise<string>
+{
+    const template = cBytes(prefix + "XXXXXX");
+    const job = new Job(MKDTEMP as i32, template, nothing);
+    await submit(job);
+    if (job.result < (0 as i32))
+        throw failure(job, "mkdtemp", prefix);
+    return new ECMAScriptString(template.subarray(0, template.length - 1), 0 as u32);
+}
+
+/** the entries of one directory: `directories` says which of `names` are directories */
+class Listing
+{
+    names: string[] = [];
+    directories: boolean[] = [];
+}
+
+async function listing(path: string): Promise<Listing>
+{
+    let capacity = 16384;
+    while (true)
+    {
+        const bytes = new Uint8Array(capacity);
+        const job = new Job(LIST as i32, cBytes(path), bytes);
+        await submit(job);
+        if (job.result === (OVERFLOW as i32))
+        {
+            capacity = capacity * 4;
+            continue;
+        }
+        if (job.result < (0 as i32))
+            throw failure(job, "scandir", path);
+        const found = new Listing();
+        let at = 0;
+        while ((bytes[at] ?? 0) !== 0)
+        {
+            const type = bytes[at] ?? 0;
+            const start = at + 1;
+            let end = start;
+            while ((bytes[end] ?? 0) !== 0)
+                end++;
+            found.names.push(new ECMAScriptString(bytes.subarray(start, end), 0 as u32));
+            // (`DT_DIR`)
+            found.directories.push(type === 4);
+            at = end + 1;
+        }
+        return found;
+    }
+}
+
+async function fsReaddir(path: string, options?: { recursive?: boolean }): Promise<string[]>
+{
+    const found = (await listing(path)) as Listing;
+    const names: string[] = [];
+    for (let i = 0; i < found.names.length; i++)
+    {
+        const name = found.names[i]!;
+        names.push(name);
+        if (options !== undefined && options.recursive === true && found.directories[i]!)
+        {
+            const nested = (await fsReaddir(join(path, name), options)) as string[];
+            for (let j = 0; j < nested.length; j++)
+                names.push(join(name, nested[j]!));
+        }
+    }
+    return names;
+}
+
+async function fsRm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>
+{
+    // (unlinking first: a link to a directory is removed, not followed)
+    const unlinked = new Job(UNLINK as i32, cBytes(path), nothing);
+    await submit(unlinked);
+    if (unlinked.result >= (0 as i32))
+        return;
+    const error = failure(unlinked, "rm", path);
+    if (options !== undefined && options.force === true && error.code === "ENOENT")
+        return;
+    // (a directory: "EISDIR" on Linux, "EPERM" on macOS)
+    if (options === undefined || options.recursive !== true || (error.code !== "EISDIR" && error.code !== "EPERM"))
+        throw error;
+    const found = (await listing(path)) as Listing;
+    for (let i = 0; i < found.names.length; i++)
+        await fsRm(join(path, found.names[i]!), options);
+    const removed = new Job(RMDIR as i32, cBytes(path), nothing);
+    await submit(removed);
+    if (removed.result < (0 as i32))
+        throw failure(removed, "rmdir", path);
+}
+
+export { fsReadFile as readFile, fsWriteFile as writeFile, fsAccess as access, fsMkdir as mkdir, fsMkdtemp as mkdtemp, fsReaddir as readdir, fsRm as rm };

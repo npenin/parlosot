@@ -1,0 +1,38 @@
+///<reference path="../../../llvm.d.ts" />
+
+// what differs between systems, for `io.tsn`: Linux. Its pair is `io-platform-darwin.tsn`.
+
+import { Uint32Array } from './uint8array.js';
+
+native function __errno_location(): u64;
+native function dlsym(handle: u64, name: cstring): u64;
+native function bcopy(source: u64, destination: Uint32Array, count: u64): void;
+
+export const SIGCHLD: number = 17;
+export const CLOCK_MONOTONIC: number = 1;
+export const DIRENT_TYPE: number = 18;
+export const DIRENT_NAME: number = 19;
+
+export function errnoAddress(): u64
+{
+    return __errno_location();
+}
+
+/** writes the address of the environment (`char **environ`) into `words`, low word first */
+export function readEnvironment(words: Uint32Array): void
+{
+    // (`RTLD_DEFAULT` is 0; `environ` is a C variable, which the language cannot name)
+    bcopy(dlsym(0 as u64, "environ"), words, 8 as u64);
+}
+
+export function errorCode(errno: number): string
+{
+    if (errno === 1) return "EPERM";
+    if (errno === 2) return "ENOENT";
+    if (errno === 13) return "EACCES";
+    if (errno === 17) return "EEXIST";
+    if (errno === 20) return "ENOTDIR";
+    if (errno === 21) return "EISDIR";
+    if (errno === 39) return "ENOTEMPTY";
+    return "errno " + errno;
+}

@@ -1,10 +1,25 @@
 ///<reference path="../../../llvm.d.ts" />
 
-// `node:child_process` (synchronous subset) written in the language itself: `spawnSync` and `execFileSync` run the program
-// through `system()` (`/bin/sh`), arguments quoted, the standard streams redirected to temporary files.
+// `node:child_process` written in the language itself. `spawnSync` and `execFileSync` run the program through `system()`
+// (`/bin/sh`), arguments quoted, the standard streams redirected to temporary files. `spawn` starts it with `posix_spawn`
+// and the event loop reports its end (`io.tsn`); it has no output streams yet, so `stdio` is 'inherit', 'ignore' or file
+// descriptors.
 import { system, getpid, remove } from 'std:libc';
 import { existsSync, readFileSync, writeFileSync } from './node-fs.js';
 import { tmpdir } from './node-os.js';
+import { handleChildren, watch } from './io.js';
+import { readEnvironment } from './io-platform.js';
+import { Promise } from './async.js';
+import { Uint8Array, Int32Array, Uint32Array } from './uint8array.js';
+
+native function posix_spawnp(pid: Int32Array, file: cstring, actions: Uint8Array, attributes: u64, argv: Uint32Array, envp: u64): i32;
+native function posix_spawn_file_actions_init(actions: Uint8Array): i32;
+native function posix_spawn_file_actions_adddup2(actions: Uint8Array, from: i32, to: i32): i32;
+native function posix_spawn_file_actions_addopen(actions: Uint8Array, descriptor: i32, path: cstring, flags: i32, mode: i32): i32;
+native function posix_spawn_file_actions_destroy(actions: Uint8Array): i32;
+native function waitpid(pid: i32, status: Int32Array, options: i32): i32;
+native function strdup(text: cstring): u64;
+native function fflush(stream: u64): i32;
 
 export interface SpawnOptions
 {
@@ -111,4 +126,131 @@ export function execFileSync(command: string, args: string[] = [], options: Spaw
     if (result.status !== 0)
         throw new Error("Command failed: " + command + " " + args.join(" ") + "\n" + result.stderr);
     return result.stdout;
+}
+
+class Listener
+{
+    event: string;
+    run: (value: any) => void;
+    constructor(event: string, run: (value: any) => void)
+    {
+        this.event = event;
+        this.run = run;
+    }
+}
+
+export class ChildProcess
+{
+    pid: number = 0;
+    exitCode: number | null = null;
+    __listeners: Listener[] = [];
+
+    on(event: string, run: (value: any) => void): ChildProcess
+    {
+        this.__listeners.push(new Listener(event, run));
+        return this;
+    }
+
+    __emit(event: string, value: any): void
+    {
+        for (let i = 0; i < this.__listeners.length; i++)
+        {
+            const listener = this.__listeners[i]!;
+            if (listener.event === event)
+            {
+                const run = listener.run;
+                run(value);
+            }
+        }
+    }
+}
+
+/** `text` copied to C memory, its address written as two words at `words[2 * at]` */
+function putAddress(words: Uint32Array, at: number, text: string): void
+{
+    // (the words lie next to each other as the address C reads, where the collector finds it too)
+    const address = strdup(text);
+    words[at * 2] = (address % (4294967296 as u64)) as u32;
+    words[at * 2 + 1] = (address / (4294967296 as u64)) as u32;
+}
+
+/** where standard stream `stream` of the child goes */
+function redirect(actions: Uint8Array, stream: number, target: any): void
+{
+    if (target === "ignore")
+        posix_spawn_file_actions_addopen(actions, stream as i32, "/dev/null", (stream === 0 ? 0 : 1) as i32, 0 as i32);
+    else if (typeof target === "number")
+    {
+        const descriptor: number = target as number;
+        posix_spawn_file_actions_adddup2(actions, descriptor as i32, stream as i32);
+    }
+    else if (target !== "inherit")
+        throw new Error("spawn: stdio must be 'inherit', 'ignore' or a file descriptor");
+}
+
+export function spawn(command: string, args: string[] | SpawnOptions = [], options: SpawnOptions = {}): ChildProcess
+{
+    // (`spawn(command, options)`)
+    const given: string[] = Array.isArray(args) ? args as string[] : [];
+    const chosen: SpawnOptions = Array.isArray(args) ? options : args as SpawnOptions;
+    const words: string[] = [];
+    if (chosen.shell)
+    {
+        let line = command;
+        for (let i = 0; i < given.length; i++)
+            line = line + " " + given[i]!;
+        words.push("/bin/sh");
+        words.push("-c");
+        words.push(line);
+    }
+    else
+    {
+        words.push(command);
+        for (let i = 0; i < given.length; i++)
+            words.push(given[i]!);
+    }
+    const argv = new Uint32Array(words.length * 2 + 2);
+    for (let i = 0; i < words.length; i++)
+        putAddress(argv, i, words[i]!);
+
+    // (`posix_spawn_file_actions_t`: a pointer on macOS, 80 bytes with glibc)
+    const actions = new Uint8Array(256);
+    posix_spawn_file_actions_init(actions);
+    const stdio: any = chosen.stdio === undefined ? "pipe" : chosen.stdio;
+    for (let stream = 0; stream < 3; stream++)
+        redirect(actions, stream, Array.isArray(stdio) ? stdio[stream] : stdio);
+
+    const environment = new Uint32Array(2);
+    readEnvironment(environment);
+    const envp: u64 = (environment[1]! as u64) * (4294967296 as u64) + (environment[0]! as u64);
+
+    handleChildren();
+    // (what this program printed comes before what the child prints)
+    fflush(0 as u64);
+    const child = new ChildProcess();
+    const pid = new Int32Array(1);
+    const failed = posix_spawnp(pid, words[0]!, actions, 0 as u64, argv, envp) as i32;
+    posix_spawn_file_actions_destroy(actions);
+    if (failed !== (0 as i32))
+    {
+        // (reported once the caller has had the time to listen)
+        Promise.resolve().then(() => child.__emit("error", new Error("spawn " + command + " failed")));
+        return child;
+    }
+    child.pid = pid[0]! as number;
+
+    const status = new Int32Array(1);
+    watch(() =>
+    {
+        // (`WNOHANG`)
+        if ((waitpid(pid[0]!, status, 1 as i32) as i32) === (0 as i32))
+            return false;
+        const raw: number = status[0]! as number;
+        if ((raw & 127) === 0)
+            child.exitCode = raw >> 8;
+        child.__emit("exit", child.exitCode);
+        child.__emit("close", child.exitCode);
+        return true;
+    });
+    return child;
 }

@@ -12,6 +12,7 @@ import { registerClassModule } from '../type-inference/_inheritance.js';
 import { qualifyImportedClasses, qualifyOwnClasses } from './_qualify-classes.js';
 import { runtimeDirectory, runtimeFile, runtimeUrl, fileUrlToPath } from '../../../../shared/source-root.js';
 import path from 'node:path';
+import { platform } from 'node:os';
 import fs from 'node:fs';
 import type { ClassDeclaration, FunctionDeclaration, Program } from '../../../../parser/statements/index.js';
 import type { ImportDeclaration, ImportSpecifier } from '../../../plugins/statements/import-declaration.js';
@@ -197,6 +198,7 @@ export class ImportResolverWalkPlugin implements PhaseSupport<'resolveImport', I
 const shimModules: Record<string, string> = {
     'node:path': 'node-path.tsn',
     'node:fs': 'node-fs.tsn',
+    'node:fs/promises': 'node-fs-promises.tsn',
     'node:process': 'node-process.tsn',
     'node:os': 'node-os.tsn',
     'node:buffer': 'node-buffer.tsn',
@@ -261,6 +263,15 @@ export function resolveImportPath(importPath: string, baseDir: string): string
                 resolvedImports.set(resolvedPath, pathWithExt);
                 return pathWithExt;
             }
+        }
+
+        // `./io.js` with no `io.tsn`: a module per platform, `io-darwin.tsn` and `io-linux.tsn` (what differs between them: C
+        // constants, struct layouts, symbol names). Programs are built for the system the compiler runs on
+        const perPlatform = `${resolvedPath}-${platform()}.tsn`;
+        if (fs.existsSync(perPlatform))
+        {
+            resolvedImports.set(resolvedPath, perPlatform);
+            return perPlatform;
         }
 
         return resolvedPath + '.ts';

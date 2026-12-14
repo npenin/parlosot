@@ -27,14 +27,29 @@ class Timer
     }
 }
 
+/** what the loop waits on besides timers: installed by the module that has I/O in flight (`io.tsn`) */
+export class IoSource
+{
+    /** something is in flight */
+    pending: () => boolean;
+    /** waits at most `timeout` milliseconds (-1: no limit), runs what ended, and returns how long it waited */
+    wait: (timeout: number) => number;
+    constructor(pending: () => boolean, wait: (timeout: number) => number)
+    {
+        this.pending = pending;
+        this.wait = wait;
+    }
+}
+
 export class EventLoop
 {
+    static io: IoSource | undefined = undefined;
     /** microtasks, in order; `next` is the first one still to run */
     static tasks: Task[] = [];
     static next: number = 0;
     static timers: Timer[] = [];
     static lastTimer: number = 0;
-    /** milliseconds the loop has slept so far: the time timers are measured from */
+    /** milliseconds the loop has slept or waited so far: the time timers are measured from */
     static now: number = 0;
 
     /** promises rejected while nothing was waiting on them: still so once the microtasks are done, the program fails */
@@ -91,16 +106,41 @@ export class EventLoop
         EventLoop.checkRejections();
     }
 
+    /** the earliest timer, the first one registered among equals; -1 when there is none */
+    private static earliest(): number
+    {
+        let first = EventLoop.timers.length > 0 ? 0 : -1;
+        for (let i = 1; i < EventLoop.timers.length; i++)
+            if (EventLoop.timers[i]!.due < EventLoop.timers[first]!.due)
+                first = i;
+        return first;
+    }
+
     static run(): void
     {
         EventLoop.runTasks();
-        while (EventLoop.timers.length > 0)
+        while (true)
         {
-            // the earliest timer, the first one registered among equals
-            let first = 0;
-            for (let i = 1; i < EventLoop.timers.length; i++)
-                if (EventLoop.timers[i]!.due < EventLoop.timers[first]!.due)
-                    first = i;
+            let first = EventLoop.earliest();
+            const io = EventLoop.io;
+            if (io !== undefined && io.pending())
+            {
+                let timeout: number = -1;
+                if (first >= 0)
+                {
+                    const left = EventLoop.timers[first]!.due - EventLoop.now;
+                    timeout = left > 0 ? left : 0;
+                }
+                const wait = io.wait;
+                EventLoop.now += wait(timeout);
+                EventLoop.runTasks();
+                first = EventLoop.earliest();
+                // (what ended may have added or removed timers)
+                if (first < 0 || EventLoop.timers[first]!.due > EventLoop.now)
+                    continue;
+            }
+            if (first < 0)
+                return;
             const timer = EventLoop.timers[first]!;
             EventLoop.timers.splice(first, 1);
             if (timer.due > EventLoop.now)
@@ -326,6 +366,11 @@ export class AsyncTask
             this.resume();
         });
     }
+}
+
+export function setIoSource(source: IoSource): void
+{
+    EventLoop.io = source;
 }
 
 export function __runEventLoop(): void

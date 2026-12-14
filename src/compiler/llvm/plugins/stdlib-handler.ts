@@ -18,8 +18,6 @@ export const StandardLibraries = {
         fileURLToPath: { returnType: { kind: 'cstring' }, parameters: [{ name: 'url', type: { kind: 'cstring' } }], name: 'fileURLToPath' },
         pathTofileURL: { returnType: { kind: 'cstring' }, parameters: [{ name: 'path', type: { kind: 'cstring' } }], name: 'pathTofileURL' },
     },
-    'node:fs/promises': {
-    },
     'std:libc': {
         // Console I/O
         printf: { returnType: { kind: 'i32' }, parameters: [{ name: 'format', type: { kind: 'cstring' } }, { name: '...', type: { kind: 'vararg' } }], name: 'printf' },
