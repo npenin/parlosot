@@ -3,18 +3,15 @@
  * `cli-native.ts` (the native `tsn`, its extensions linked in). The entry gives the loader (`CliExtensionLoader`).
  */
 
-// Extension system
-import
-{
-    BaseExtension,
-    MathExtension,
-    LogicExtension,
-    CoreStatementsExtension,
-    TypeScriptExtension,
-    createLLVMExtension,
-    JavaScriptExtension,
-    type ExtensionPreset
-} from '../extensions/index.js';
+// Extension system (each from its own module: `extensions/index.js` also links in the JavaScript backend, which the
+// native `tsn` does not have)
+import { BaseExtension } from '../extensions/base.js';
+import { MathExtension } from '../extensions/math.js';
+import { LogicExtension } from '../extensions/logic.js';
+import { CoreStatementsExtension } from '../extensions/core-statements.js';
+import { TypeScriptExtension } from '../extensions/typescript.js';
+import { createLLVMExtension } from '../extensions/llvm.js';
+import type { ExtensionPreset } from '../extensions/presets.js';
 
 // Compiler system
 import
@@ -43,7 +40,10 @@ import { spawn } from 'node:child_process';
 import { collectorFiles, useCollectorAllocator } from '../shared/gc.js';
 import { compileCached } from '../shared/object-cache.js';
 import { findJSValueMixes } from '../compiler/llvm/jsvalue-check.js';
-import { buildImportGraph, formatAnalysisError, llvmSerialize, Parser, renderImportTree } from '../index.js';
+import { buildImportGraph, renderImportTree } from '../shared/import-cycle-tool.js';
+import { llvmSerialize } from '../shared/llvm-serialize.js';
+import { formatAnalysisError } from '../pipeline/index.js';
+import { Parser } from '../parser/parser.js';
 import type { LLVMIRModule, LLVMIRType } from '../llvm-adapter/llvm-ir-ast.js';
 import type { PipelineRunResult } from '../pipeline/types.js';
 import { libraryLinkFlags } from '../ffi/library-modules.js';

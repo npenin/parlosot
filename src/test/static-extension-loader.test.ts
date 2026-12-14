@@ -22,7 +22,7 @@ describe('built-in extensions linked in (native tsn)', () =>
     it('knows every extension of the default config', () =>
     {
         const config = JSON.parse(fs.readFileSync(path.join(root, 'compiler.config.json'), 'utf8')) as { extensions: string[] };
-        for (const name of [...config.extensions, 'compiler/llvm', 'compiler/javascript'])
+        for (const name of [...config.extensions, 'compiler/llvm'])
             assert.ok(builtinExtension(name), name);
     });
 
@@ -30,6 +30,28 @@ describe('built-in extensions linked in (native tsn)', () =>
     {
         const loader = new StaticExtensionLoader();
         await assert.rejects(loader.loadExtension('./my-extension.js'), /only has its built-in extensions/);
+    });
+
+    it('says the JavaScript target is not there, and does not link it in', () =>
+    {
+        const result = cli(['examples/hello-world.tsn', '-t', 'compiler/javascript']);
+        assert.notEqual(result.status, 0);
+        assert.match(result.stdout + result.stderr, /does not have the JavaScript target yet/);
+
+        // (values only: a type import links nothing)
+        const imported = new Set<string>();
+        const visit = (file: string) =>
+        {
+            if (imported.has(file))
+                return;
+            imported.add(file);
+            const code = fs.readFileSync(file, 'utf8');
+            for (const [, specifier] of code.matchAll(/^(?:import|export)\b[^;'"]*?from '(\.[^']+)'|^import '(\.[^']+)'/gm))
+                if (specifier)
+                    visit(path.resolve(path.dirname(file), specifier));
+        };
+        visit(path.join(root, 'dist/cli-native.js'));
+        assert.deepEqual([...imported].filter(file => file.includes(`${path.sep}javascript`)), []);
     });
 
     it('writes the IR the Node CLI writes, and fails for -e and for a config naming another extension', () =>

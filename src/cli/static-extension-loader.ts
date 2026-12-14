@@ -5,7 +5,6 @@
 import { BaseExtension } from '../extensions/base.js';
 import { CoreStatementsExtension } from '../extensions/core-statements.js';
 import { DecoratorsExtension } from '../extensions/decorators.js';
-import { JavaScriptExtension } from '../extensions/javascript.js';
 import { createLLVMExtension } from '../extensions/llvm.js';
 import { LogicExtension } from '../extensions/logic.js';
 import { MathExtension } from '../extensions/math.js';
@@ -27,7 +26,6 @@ export function builtinExtension(name: string): Extension<any> | undefined
         case 'compiler/decorators': return DecoratorsExtension;
         case 'compiler/wasm-interop': return WasmInteropExtension;
         case 'compiler/llvm': return createLLVMExtension('full') as Extension<any>;
-        case 'compiler/javascript': return JavaScriptExtension as Extension<any>;
     }
     return undefined;
 }
@@ -64,6 +62,8 @@ export class StaticExtensionLoader extends ExtensionLoader<any>
     /** throws for anything that is not built in: compiling without it would only fail further on */
     async loadExtension(name: string): Promise<ExtensionLoadResult<any>>
     {
+        if (name === 'compiler/javascript')
+            throw new Error(`The native compiler does not have the JavaScript target yet. Use the Node compiler (node dist/cli.js) for '-t compiler/javascript'.`);
         const extension = builtinExtension(name);
         if (!extension)
             throw new Error(`Cannot load the extension '${name}': the native compiler only has its built-in extensions. Use the Node compiler (node dist/cli.js) for others.`);

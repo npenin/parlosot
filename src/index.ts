@@ -1,12 +1,10 @@
-import type { LLVMIRModule, LLVMIRType } from './llvm-adapter/llvm-ir-ast.js';
-import { LLVMNodeRenderEngine } from './llvm-adapter/serializer/index.js';
-import { DefaultPipelineContext, type PipelineDiagnostic, type PipelineRunResult } from './pipeline/index.js';
-import type { ExtensionLoader } from './shared/extension-loader.js';
+import type { PipelineDiagnostic } from './pipeline/index.js';
 
 export { InfixPlugin } from './parser/plugins/infix-plugin.js';
 export * from './parser/expressions/index.js';
 export * from './shared/extensions.js';
 export * from './shared/compile-to-llvm.js';
+export { llvmSerialize } from './shared/llvm-serialize.js';
 export * from './shared/import-cycle-tool.js';
 export * from './pipeline/index.js';
 /**
@@ -65,14 +63,3 @@ export type { SourcePosition, SourceSpan } from './parser/types.js';
 //     const label = error.code ? `[${error.phase}] ${error.code}: ${error.message}` : error.message;
 //     return `${label}${formatLocation(error.span?.start.line, error.span?.start.column)}:${formatLocation(error.span?.end.line, error.span?.end.column)}\n${error.stack ?? ''}`;
 // }
-
-
-export function llvmSerialize(module: LLVMIRModule, loader: ExtensionLoader<LLVMIRType>): PipelineRunResult<string>
-{
-
-    const engine = new LLVMNodeRenderEngine();
-    engine.initialize(loader);
-    // createInstructionRenderPlugins().map(p=>engine.registerPlugin(engine));
-
-    return engine['llvm-serialize'](module, new DefaultPipelineContext('llvm-serialize'));
-}
