@@ -108,6 +108,85 @@ function yields(node: unknown, seen: Set<object> = new Set()): boolean
     return Object.keys(record).some(key => key !== 'loc' && key !== 'declaredType' && key !== 'elementType' && key !== 'awaitedType' && key !== 'castType' && yields(record[key], seen));
 }
 
+/** the keys of a node that hold types or positions: nothing to rename there */
+const notCode = new Set(['loc', 'declaredType', 'elementType', 'awaitedType', 'castType', 'synthesizedType', 'returnType'])
+
+/** does this node declare `name` for what is inside it (a parameter, a `const` of its block, a loop or `catch` variable)? */
+function redeclares(record: Node, name: string): boolean
+{
+    return record['parameters']?.some?.((parameter: Node) => parameter?.['name'] === name)
+        || record['variable'] === name || record['catchVariable'] === name
+        || record['statements']?.some?.((child: Node) => child?.['statementKind'] === 'variable-declaration' && child['name'] === name);
+}
+
+/** the references to `from` under `node` become references to `to`, up to what declares `from` again */
+function rename(node: unknown, from: string, to: string, seen: Set<object> = new Set()): void
+{
+    if (!node || typeof node !== 'object' || seen.has(node))
+        return;
+    seen.add(node);
+    if (Array.isArray(node))
+    {
+        for (const item of node)
+            rename(item, from, to, seen);
+        return;
+    }
+    const record = node as Node;
+    if (record['type'] === 'param' && record['name'] === from)
+        record['name'] = to;
+    if (redeclares(record, from))
+        return;
+    for (const key of Object.keys(record))
+        if (!notCode.has(key))
+            rename(record[key], from, to, seen);
+}
+
+/**
+ * The state machine holds every local of the function side by side: a `const` declared again in another block (of a
+ * different type, maybe) gets a name of its own, with what refers to it.
+ */
+function separateLocals(node: unknown, declared: Set<string> = new Set(), seen: Set<object> = new Set()): void
+{
+    if (!node || typeof node !== 'object' || seen.has(node))
+        return;
+    seen.add(node);
+    if (Array.isArray(node))
+    {
+        for (let index = 0; index < node.length; index++)
+        {
+            const child = node[index] as Node | undefined;
+            const name = child?.['statementKind'] === 'variable-declaration' ? child['name'] : undefined;
+            if (typeof name === 'string')
+            {
+                if (declared.has(name))
+                {
+                    let other = 2;
+                    while (declared.has(`${name}__${other}`))
+                        other++;
+                    const renamed = `${name}__${other}`;
+                    child!['name'] = renamed;
+                    // (from its own initializer on: a closure there may call itself)
+                    const references = new Set<object>();
+                    for (let after = index; after < node.length; after++)
+                        rename(after === index ? child!['initializer'] : node[after], name, renamed, references);
+                    declared.add(renamed);
+                }
+                else
+                    declared.add(name);
+            }
+            separateLocals(child, declared, seen);
+        }
+        return;
+    }
+    const record = node as Node;
+    // (a nested function has locals of its own)
+    if (record['type'] === 'function-declaration')
+        return;
+    for (const key of Object.keys(record))
+        if (!notCode.has(key))
+            separateLocals(record[key], declared, seen);
+}
+
 /** a `finally` that is cut into states: whatever leaves its `try` notes why, runs it, and then goes on */
 interface Finally
 {
@@ -641,6 +720,7 @@ export function lowerGenerator(fn: Node, options: CompilationOptions<any>, types
     const isAsync = !fn['isGenerator'];
     const className = isAsync ? 'AsyncTask' : generatorClassName(fn['name']);
 
+    separateLocals(fn['body'].statements, new Set((fn['parameters'] as Node[] | undefined)?.map(parameter => parameter['name'])));
     const machine = new StateMachine(options, types, isAsync);
     for (const child of fn['body'].statements as Node[])
         machine.write(child);
