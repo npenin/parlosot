@@ -16,9 +16,14 @@ export class Error
     /** natively there are no stack traces: absent unless the program sets one */
     stack?: string;
 
-    constructor(message: string = "")
+    cause?: any;
+
+    constructor(message: string = "", options: any = undefined)
     {
         this.message = message;
+        // (as in JavaScript: a `cause` that is given, `undefined` included)
+        if (options !== undefined && 'cause' in options)
+            this.cause = options.cause;
     }
 
     // V8's stack capture: there are no stack traces here, so the target is left as it is
@@ -35,9 +40,9 @@ export class Error
 // `TypeError`: what a write the object refuses throws (a read-only property, a getter alone, an object that is not extensible), and more
 export class TypeError extends Error
 {
-    constructor(message: string = "")
+    constructor(message: string = "", options: any = undefined)
     {
-        super(message);
+        super(message, options);
     }
 }
 

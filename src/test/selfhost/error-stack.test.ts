@@ -27,3 +27,21 @@ export function main(): i32
         assert.equal(out.trim(), 'boom\ntrue false\nhere');
     });
 });
+
+describe('Error.cause natively', () =>
+{
+    it('is what the options give, and absent otherwise', () =>
+    {
+        const out = runProgram(`class Oops extends Error { }
+export function main(): i32
+{
+    const inner = new Error('inner');
+    const outer = new Oops('outer', { cause: inner });
+    console.log((outer.cause as Error).message, new Error('t', { cause: 1 }).cause);
+    console.log(inner.cause === undefined, 'cause' in inner);
+    return 0 as i32;
+}
+`);
+        assert.equal(out.trim(), 'inner 1\ntrue false');
+    });
+});
