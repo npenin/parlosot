@@ -848,8 +848,16 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         // an imported function: its declared signature (rest parameters)
         if (semanticMethodType?.kind !== 'function' && typeContext && !expression.source)
             semanticMethodType = getActiveSemanticVariableType(typeContext, methodName) ?? semanticMethodType;
+        // `any.imports.push(x)`: nothing types the method, but the call goes to a method of a runtime class, which says whether it
+        // takes `...rest`: without that, one value would be passed where the array of them is expected
+        const declaringClass = semanticMethodType?.kind !== 'function' && hasReceiver && emittedMethodName.includes('.')
+            ? lookupRegisteredClass(emittedMethodName.slice(0, emittedMethodName.indexOf('.')))
+            : undefined;
+        const declaredMethod = declaringClass?.instanceType.kind === 'object' ? declaringClass.instanceType.properties.get(methodName)?.type : undefined;
         const callableSemanticType = semanticMethodType?.kind === 'function'
             ? semanticMethodType
+            : declaredMethod?.kind === 'function' && declaredMethod.parameters.some(parameter => parameter.rest)
+            ? declaredMethod
             : staticClassName && sourceSemanticType?.kind === 'class'
                 && sourceSemanticType.staticType.kind === 'object'
                 ? sourceSemanticType.staticType.properties.get(methodName)?.type
