@@ -14,6 +14,11 @@ Done tasks were left out, as were tasks that are obsolete. See "Sources" at the 
 
 The fixed point was reached on 2026-12-09. The Node-built and native-built compilers write the same IR for all 396 files (2026-12-10).
 
+- [ ] Native `tsn` from `src/cli.ts` (entry `src/cli-native.ts`, driver `src/cli/driver.ts`, built-in extensions linked in). Blocked: the self-compile fails at `76d3819e` (`_type-match.ts:2137` `+`, `Buffer.byteLength` in `ecmascript-string-cstring.ts`, `Set.values().next()` in `binary-emit.ts`).
+- [ ] Later goal (user): a more dynamic compiler that accepts extensions at run time, native `tsn` included (today `StaticExtensionLoader` refuses them; replace its `loadExtension`).
+- [ ] Native output: a dynamic (`any`) value passed to a `cstring` parameter (`puts(x)`) prints empty.
+- [ ] Native output: `const n: number = system('exit 3')` (a C `i32` result into a `number`) reads 0; through `as i32` first it is right.
+- [ ] A class imported from another module: `'x:' + value.field` fails "could not determine type of toString on native" (an interface works).
 - [ ] A real command to build stage 2. Today the IR files are linked by hand, in dependency order, with the collector.
 - [ ] Stage 2 build cost: about 30 min and 13.7 GB without optimization. Profile it.
 - [ ] Native parse speed: the collector and `RegExp.run` dominate. Whitespace and comments are skipped again on every backtrack.
