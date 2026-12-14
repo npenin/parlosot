@@ -316,4 +316,5 @@ Stages 0 to 6 are done.
 | `COMPLETION_CHECKLIST.md`, `docs/architecture-multi-file.md`, `docs/implementation-guide.md`, `docs/plugin-migration-progress.md` | **deleted** 2026-12-11 (obsolete design; their open boxes were done or replaced). Still in git history |
 | `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `claude-memory.md`, other `docs/*.md` | no task lists (old designs, AGENTS.md rule 11) |
 - [ ] `Map` / `Set` iterators (`values()`, `keys()`, `entries()`, added 2026-12-14): they walk a copy (a later change of the collection is not seen), `map` / `filter` run at once, `[Symbol.iterator]().next()` on one does not work, and a receiver typed `any` still gets an array.
+- [ ] A type written `import('./x.js').V` as a type argument (`new Map<object, import('./x.js').V>()`): reading the value's fields gives garbage or an `llc` error.
 - [ ] An array handed out by a `Set<string>` / `Map<string, …>` keeps its strings tagged: mixed with a plain `string[]` (`c ? set.values().toArray() : items`), the plain one is misread.

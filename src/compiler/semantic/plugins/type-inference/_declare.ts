@@ -39,6 +39,11 @@ function declaredVariableType(declaration: AnyDeclaration): Type<any> | undefine
     const initializer = variable.initializer;
     if (initializer?.type === 'function-declaration' && initializer.returnType && initializer.parameters?.every(parameter => parameter.declaredType))
         return { kind: 'function', parameters: initializer.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType! })) as never, returnType: initializer.returnType } as Type<any>;
+    // `cache = new Map<Node, string>()`: the class and the arguments are written out (a module of an import cycle reads the field from here)
+    const call = (initializer as { callExpression?: { method?: { name?: unknown; value?: unknown }; typeArgs?: Type<any>[] } } | undefined)?.callExpression;
+    const className = call?.method?.name ?? call?.method?.value;
+    if (initializer?.type === 'instantiate' && typeof className === 'string' && call?.typeArgs?.length)
+        return { kind: 'typeRef', name: className, typeArgs: call.typeArgs } as Type<any>;
     if (initializer?.type === 'const')
     {
         const value = initializer.value;
