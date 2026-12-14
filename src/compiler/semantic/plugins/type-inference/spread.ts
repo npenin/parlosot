@@ -26,7 +26,7 @@ export class TypeInferenceSpreadPlugin
             augmentResults(context, inner);
             // an operand its inference rewrites (`...(a ?? [])` becomes a conditional) is replaced in the spread
             if (inner.output)
-                expression.source = inner.output as typeof expression.source;
+                expression.source = inner.output as Located & ExpressionLite;
 
             context.setType(expression, context.getType(expression.source)!);
 

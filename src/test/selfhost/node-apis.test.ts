@@ -19,7 +19,7 @@ export function main(): i32
     fs.renameSync(path.join(root, 'two'), path.join(root, 'three'));
     console.log(fs.readdirSync(root, { recursive: true }).sort().join(','));
     const stats = fs.statSync(path.join(root, 'three'));
-    console.log(stats.size, stats.mtimeMs > 1700000000000);
+    console.log(stats.size, stats.mtimeMs > 1700000000000, stats.isFile(), fs.statSync(root).isFile());
     const log = fs.openSync(path.join(root, 'log'), 'w');
     fs.writeSync(log, 'written');
     fs.closeSync(log);
@@ -29,7 +29,7 @@ export function main(): i32
     return 0 as i32;
 }
 `);
-        assert.equal(out.trim(), 'a,a/b,a/b/one,three\n5 true\nwritten true\nfalse : y x');
+        assert.equal(out.trim(), 'a,a/b,a/b/one,three\n5 true true false\nwritten true\nfalse : y x');
     });
 
     it('reads the environment and hashes as Node does', () =>

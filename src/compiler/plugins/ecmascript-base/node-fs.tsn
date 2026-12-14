@@ -208,6 +208,18 @@ export class Stats
 {
     size: number = 0;
     mtimeMs: number = 0;
+    directory: boolean = false;
+
+    isDirectory(): boolean
+    {
+        return this.directory;
+    }
+
+    /** (a device or a socket counts as a file too: only directories are told apart) */
+    isFile(): boolean
+    {
+        return !this.directory;
+    }
 }
 
 export function statSync(path: string): Stats
@@ -218,6 +230,7 @@ export function statSync(path: string): Stats
     // (both are 64 bits, low word first)
     const long = (at: number): number => words[at / 4]! + words[at / 4 + 1]! * 4294967296;
     const stats = new Stats();
+    stats.directory = isDirectory(path);
     stats.size = long(STAT_SIZE);
     stats.mtimeMs = long(STAT_MTIME) * 1000 + long(STAT_MTIME + 8) / 1000000;
     return stats;
