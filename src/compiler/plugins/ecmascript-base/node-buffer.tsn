@@ -1,0 +1,15 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `node:buffer` (subset) written in the language itself: only what needs no `Buffer` object.
+import { ECMAScriptString } from './string.js';
+
+export class Buffer
+{
+    /** the bytes of a string as UTF-8, which is how a string is held here; another encoding is not supported */
+    static byteLength(text: string, encoding?: string): number
+    {
+        if (encoding !== undefined && encoding !== 'utf8' && encoding !== 'utf-8')
+            throw new Error("Buffer.byteLength: only 'utf8' is supported, not '" + encoding + "'");
+        return (text as ECMAScriptString).byteLength;
+    }
+}

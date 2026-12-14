@@ -269,6 +269,7 @@ registerImplicitImport({ name: 'WeakSet', exportName: 'Set', from: runtimeSource
 registerImplicitImport({ name: 'process', from: 'node:process', when: 'used' });
 registerImplicitImport({ name: 'console', from: 'node:console', when: 'used' });
 registerImplicitImport({ name: 'crypto', from: 'node:crypto', when: 'used' });
+registerImplicitImport({ name: 'Buffer', from: 'node:buffer', when: 'used' });
 registerImplicitImport({ name: 'ECMAScriptArray', from: runtimeSource('ecmascript-array.tsn'), when: 'always' });
 
 const PRESET_MINIMAL: ExtensionPreset[] = ['minimal', 'basic', 'full'];
