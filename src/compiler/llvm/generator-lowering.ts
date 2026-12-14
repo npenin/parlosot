@@ -164,12 +164,16 @@ class StateMachine
         const node = holder[key];
         if (!node || typeof node !== 'object' || node.type === 'function-declaration' || !yields(node))
             return;
-        // what these evaluate depends on a value only known once the `await` before them is over
-        if (node.type === 'ternary' || node.type === 'binary' && ['&&', '||', '??'].includes(node.operator))
+        // what these evaluate depends on a value only known once the `await` before them is over: only their first operand, which is
+        // always evaluated, may hold one (`a ?? b` and `a || b` are written as `a ? a : b`, with one node in both places)
+        const shared = node.type === 'ternary' && node.second === node.first;
+        if (node.type === 'ternary' && (!shared && yields(node.second) || yields(node.third)) || node.type === 'binary' && ['&&', '||', '??'].includes(node.operator) && yields(node.right))
             throw new GeneratorLoweringError(`'await' inside '&&', '||', '??' or '?:' is not supported yet`, node);
         for (const child of Object.keys(node))
-            if (child !== 'loc' && child !== 'awaitedType' && child !== 'castType')
+            if (child !== 'loc' && child !== 'awaitedType' && child !== 'castType' && !(shared && child === 'second'))
                 this.extract(node, child);
+        if (shared)
+            node.second = node.first;
         if (!isAwait(node))
             return;
         const local = `__awaited${this.temporaries++}`;
