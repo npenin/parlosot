@@ -45,18 +45,21 @@ export class VariableDeclarationEmitPlugin
         const block = context.currentBlock!;
         const isGlobal = context.isModuleLevel;
 
-        context.registerVariable({
-            name: decl.name,
-            type: { kind: 'native', native: type } as NativeType<LLVMIRType>,
-            mutable: !!decl.mutable,
-            exported: false,
-            ...(isGlobal ? { isGlobal: true, ssa: decl.name } : {}),
-            // the pre-registered slot is reused by the FIRST declaration only: a second `let i` in the same scope
-            // (two sequential `for (let i ...)` loops) needs a fresh number, or numbering goes backwards
-            ...(!isGlobal && existingVariable && !(existingVariable as { declared?: boolean }).declared && 'ssa' in existingVariable && typeof existingVariable.ssa === 'string'
-                ? { ssa: existingVariable.ssa }
-                : {}),
-        });
+        // already declared by its block, for a closure that captures it (block-emit.ts)
+        const forward = existingVariable as { forward?: boolean; declared?: boolean } | undefined;
+        if (!forward?.forward || forward.declared)
+            context.registerVariable({
+                name: decl.name,
+                type: { kind: 'native', native: type } as NativeType<LLVMIRType>,
+                mutable: !!decl.mutable,
+                exported: false,
+                ...(isGlobal ? { isGlobal: true, ssa: decl.name } : {}),
+                // the pre-registered slot is reused by the FIRST declaration only: a second `let i` in the same scope
+                // (two sequential `for (let i ...)` loops) needs a fresh number, or numbering goes backwards
+                ...(!isGlobal && existingVariable && !(existingVariable as { declared?: boolean }).declared && 'ssa' in existingVariable && typeof existingVariable.ssa === 'string'
+                    ? { ssa: existingVariable.ssa }
+                    : {}),
+            });
         if (!isGlobal)
         {
             const registered = context.lookupVariable(decl.name) as { declared?: boolean } | undefined;

@@ -1,9 +1,11 @@
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
-import type { BlockStatement, Statement } from '../../../../parser/statements/index.js';
-import type { LLVMIRBasicBlock } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import type { BlockStatement, Statement, VariableDeclaration } from '../../../../parser/statements/index.js';
+import type { LLVMIRBasicBlock, LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
+import type { NativeType } from '../../../semantic/plugins/type-inference/_types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
+import { variableLLVMType } from './variable-declaration-emit.js';
 import { dropEntry, emitDrops, type DropEntry } from '../ownership/drops.js';
 
 export class BraceBlockStatementEmitPlugin
@@ -23,6 +25,10 @@ export class BraceBlockStatementEmitPlugin
         context.dropScopes.push(drops);
         try
         {
+            // (hoisted functions that call each other: see function-hoisting.ts)
+            for (const stmt of statement.statements)
+                if ((stmt as { forwardReferenced?: boolean }).forwardReferenced)
+                    declareForward(stmt as unknown as VariableDeclaration<LLVMIRType>, context);
             for (const stmt of statement.statements)
             {
                 augmentResults(context, walker?.emit(stmt, context, walker));
@@ -52,4 +58,13 @@ export class BraceBlockStatementEmitPlugin
         }
         return context.pass(block);
     }
+}
+
+/** the storage of a binding a closure made before its declaration captures; the declaration fills it */
+function declareForward(declaration: VariableDeclaration<LLVMIRType>, context: LLVMCodeGenContext): void
+{
+    const name = declaration.name as string;
+    const type = { kind: 'native', native: variableLLVMType(declaration, context) } as NativeType<LLVMIRType>;
+    context.registerVariable({ name, type, mutable: false, exported: false });
+    (context.lookupVariable(name) as { forward?: boolean }).forward = true;
 }

@@ -1,9 +1,9 @@
 /**
  * Function declarations inside a function or a block: `function f() {}` there is a closure value bound to `f` for the
  * whole of its statement list, as in JavaScript (where the declaration is hoisted to the start of its scope). After
- * parsing, each such declaration becomes `const f = <the function as a value>` at the start of its statement list,
- * after the `let` declarations of the hoisted `var`s (so it can capture them). The top-level functions of a module
- * are left alone: the inference already hoists their signatures.
+ * parsing, each such declaration becomes `const f = <the function as a value>` in its statement list: after the
+ * declarations of the list that it refers to (so it can capture them), but not after a statement that uses it. The
+ * top-level functions of a module are left alone: the inference already hoists their signatures.
  *
  * A function that calls a sibling declared further down is put after it (it captures the sibling's binding);
  * siblings that call each other keep the order they were written in.
@@ -101,10 +101,63 @@ function hoistIn(statements: unknown[]): void
         } as unknown as Statement;
     });
     // after the `let`s that hoisted `var`s became (a value-less declaration at the start)
-    let at = 0;
-    while (at < statements.length && isNode(statements[at]) && (statements[at] as Node).statementKind === 'variable-declaration' && !(statements[at] as Node).initializer)
-        at++;
-    statements.splice(at, 0, ...bindings);
+    let start = 0;
+    while (start < statements.length && isNode(statements[start]) && (statements[start] as Node).statementKind === 'variable-declaration' && !(statements[start] as Node).initializer)
+        start++;
+    const positions = bindingPositions(statements, bindings, start);
+    // siblings that call each other: the one bound later needs its storage before the earlier closure captures it
+    for (let i = 0; i < bindings.length; i++)
+    {
+        const used = referencedNames((bindings[i] as unknown as Node).initializer, new Set());
+        for (const later of bindings.slice(i + 1) as unknown as Node[])
+            if (used.has(later.name as string))
+                later.forwardReferenced = true;
+    }
+    // (from the end, so that a position still means what it did)
+    for (let i = bindings.length - 1; i >= 0; i--)
+        statements.splice(positions[i]!, 0, bindings[i]!);
+}
+
+/**
+ * Where each binding goes: a closure reads what it captures when it is made, so after the last declaration of the list it
+ * refers to (through its siblings too), but never after a statement that already uses it
+ */
+function bindingPositions(statements: unknown[], bindings: Statement[], start: number): number[]
+{
+    const byName = new Map(bindings.map(binding => [(binding as unknown as Node).name as string, referencedNames((binding as unknown as Node).initializer, new Set())]));
+    const positions: number[] = [];
+    let previous = start;
+    for (const binding of bindings)
+    {
+        const name = (binding as unknown as Node).name as string;
+        const needed = new Set<string>();
+        const follow = (from: string): void =>
+        {
+            for (const used of byName.get(from) ?? [])
+                if (!needed.has(used))
+                {
+                    needed.add(used);
+                    follow(used);
+                }
+        };
+        follow(name);
+        let position = start;
+        let used = statements.length;
+        for (let i = start; i < statements.length; i++)
+        {
+            const statement = statements[i] as Node;
+            if (used === statements.length && referencedNames(statement, new Set()).has(name))
+                used = i;
+            if (statement.statementKind === 'variable-declaration' && typeof statement.name === 'string' && needed.has(statement.name))
+                position = i + 1;
+        }
+        // (and not before a sibling it refers to, which comes before it in `bindings`)
+        positions.push(previous = Math.max(Math.min(position, used), needed.size ? Math.min(previous, used) : start));
+    }
+    // splicing from the end keeps the order of `bindings` only if the positions do not go down
+    for (let i = positions.length - 2; i >= 0; i--)
+        positions[i] = Math.min(positions[i]!, positions[i + 1]!);
+    return positions;
 }
 
 function visit(node: unknown, topLevel: unknown[] | undefined, seen: Set<object>): void
