@@ -204,6 +204,7 @@ const shimModules: Record<string, string> = {
     'node:buffer': 'node-buffer.tsn',
     'node:console': 'node-console.tsn',
     'node:crypto': 'node-crypto.tsn',
+    'node:url': 'node-url.tsn',
     'node:child_process': 'node-child-process.tsn',
     'fs': 'node-fs.tsn',
     'os': 'node-os.tsn',

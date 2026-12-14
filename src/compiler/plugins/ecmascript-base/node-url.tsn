@@ -1,0 +1,186 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `URL` and `node:url` (subset) written in the language itself: parsing and resolving of hierarchical URLs
+// (`scheme://authority/path?query#fragment`), no host or port rules.
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { resolve } from './node-path.js';
+
+/** the length of the `scheme:` a text starts with, 0 when it has none */
+function schemeLength(text: string): number
+{
+    for (let i = 0; i < text.length; i++)
+    {
+        const c = text[i]!;
+        if (c === ":")
+            return i > 0 ? i + 1 : 0;
+        const letter = c >= "a" && c <= "z" || c >= "A" && c <= "Z";
+        if (!letter && (i === 0 || !(c >= "0" && c <= "9" || c === "+" || c === "-" || c === ".")))
+            return 0;
+    }
+    return 0;
+}
+
+function firstOf(text: string, characters: string, from: number): number
+{
+    for (let i = from; i < text.length; i++)
+        if (characters.indexOf(text[i]!) >= 0)
+            return i;
+    return text.length;
+}
+
+/** `.` and `..` segments taken out of an absolute path */
+function removeDots(path: string): string
+{
+    const parts = path.split("/");
+    const out: string[] = [];
+    for (let i = 1; i < parts.length; i++)
+    {
+        const part = parts[i]!;
+        const last = i === parts.length - 1;
+        if (part === ".." && out.length > 0)
+            out.pop();
+        if (part !== "." && part !== "..")
+            out.push(part);
+        else if (last)
+            out.push("");
+    }
+    return "/" + out.join("/");
+}
+
+/** spaces and the other characters a URL cannot hold as they are */
+function escape(text: string): string
+{
+    let out = "";
+    for (let i = 0; i < text.length; i++)
+    {
+        const c = text[i]!;
+        out += c === " " ? "%20" : c === "\"" ? "%22" : c === "<" ? "%3C" : c === ">" ? "%3E" : c;
+    }
+    return out;
+}
+
+export class URL
+{
+    protocol: string = "";
+    host: string = "";
+    pathname: string = "";
+    search: string = "";
+    hash: string = "";
+
+    constructor(input: string, base?: string | URL)
+    {
+        const scheme = schemeLength(input);
+        if (scheme > 0)
+        {
+            this.parse(escape(input), scheme);
+            return;
+        }
+        if (base === undefined)
+            throw new Error("Invalid URL: " + input);
+        const against: URL = typeof base === "string" ? new URL(base) : base;
+        const reference = escape(input);
+        this.protocol = against.protocol;
+        if (reference.startsWith("//"))
+        {
+            this.parse(against.protocol + reference, against.protocol.length);
+            return;
+        }
+        this.host = against.host;
+        const queryAt = firstOf(reference, "?#", 0);
+        const path = reference.slice(0, queryAt);
+        const rest = reference.slice(queryAt);
+        if (path.length === 0)
+        {
+            this.pathname = against.pathname;
+            this.search = against.search;
+            if (rest.length > 0)
+                this.suffix(rest, rest.startsWith("#") ? against.search : "");
+            return;
+        }
+        this.pathname = removeDots(path.startsWith("/") ? path : against.pathname.slice(0, against.pathname.lastIndexOf("/") + 1) + path);
+        this.suffix(rest, "");
+    }
+
+    /** an absolute URL, its scheme `length` characters long */
+    parse(text: string, length: number): void
+    {
+        this.protocol = text.slice(0, length).toLowerCase();
+        let at = length;
+        const hierarchical = text.slice(at, at + 2) === "//";
+        if (hierarchical)
+        {
+            const end = firstOf(text, "/?#", at + 2);
+            this.host = text.slice(at + 2, end);
+            at = end;
+        }
+        else
+            this.host = "";
+        const queryAt = firstOf(text, "?#", at);
+        const path = text.slice(at, queryAt);
+        this.pathname = !hierarchical ? path : path.length === 0 ? "/" : removeDots(path);
+        this.suffix(text.slice(queryAt), "");
+    }
+
+    /** sets the query and the fragment from `?..#..`; `search` is kept when the text has only a fragment */
+    suffix(text: string, search: string): void
+    {
+        const fragment = text.indexOf("#");
+        const query = fragment < 0 ? text : text.slice(0, fragment);
+        this.search = query.length > 1 ? query : search;
+        this.hash = fragment < 0 || fragment === text.length - 1 ? "" : text.slice(fragment);
+    }
+
+    get href(): string
+    {
+        const authority = this.host.length > 0 || this.protocol === "file:" ? "//" + this.host : "";
+        return this.protocol + authority + this.pathname + this.search + this.hash;
+    }
+
+    toString(): string
+    {
+        return this.href;
+    }
+}
+
+function hexadecimal(c: string): number
+{
+    const digits = "0123456789abcdef";
+    return digits.indexOf(c.toLowerCase());
+}
+
+/** the path of a `file:` URL */
+export function fileURLToPath(url: string | URL): string
+{
+    const parsed: URL = typeof url === "string" ? new URL(url) : url;
+    if (parsed.protocol !== "file:")
+        throw new Error("The URL must be of scheme file");
+    const source = (parsed.pathname as ECMAScriptString).buffer;
+    const bytes = new Uint8Array(source.length);
+    let size = 0 as u32;
+    for (let i = 0 as u32; i < source.length; i++)
+    {
+        let byte = source[i] ?? 0;
+        // (`%xx`: one byte of the UTF-8 the string holds)
+        if (byte === 37 && i + 2 < source.length)
+        {
+            const high = hexadecimal(new ECMAScriptString(source.subarray(i + 1, i + 2), 0 as u32));
+            const low = hexadecimal(new ECMAScriptString(source.subarray(i + 2, i + 3), 0 as u32));
+            if (high >= 0 && low >= 0)
+            {
+                byte = (high * 16 + low) as u8;
+                i = (i + 2) as u32;
+            }
+        }
+        bytes[size] = byte;
+        size = (size + 1) as u32;
+    }
+    return new ECMAScriptString(bytes.subarray(0 as u32, size), 0 as u32);
+}
+
+export function pathToFileURL(path: string): URL
+{
+    const escaped = resolve(path).split("%").join("%25").split("?").join("%3F").split("#").join("%23");
+    return new URL("file://" + escaped);
+}

@@ -19,7 +19,10 @@ export function injectHostGlobalImports(program: Located & Program, sourcePath: 
             continue;
         const declared = program.statements.some(statement => statement.statementKind === 'import-declaration'
             && (statement as { imports?: { name: string; alias?: string }[] }).imports?.some(item => (item.alias ?? item.name) === name));
-        if (declared || sourcePath === from || sourcePath?.endsWith(`/${from.replace('node:', 'node-')}.tsn`))
+        // the module's own class of that name hides the global
+        const own = when === 'used' && program.statements.some(statement => (statement as { statementKind?: string; name?: unknown }).statementKind === 'class-declaration'
+            && (statement as { name?: unknown }).name === name);
+        if (declared || own || sourcePath === from || sourcePath?.endsWith(`/${from.replace('node:', 'node-')}.tsn`))
             continue;
         // an `always` import needs a module graph: a snippet compiled from memory has no file to resolve it from
         if (when === 'always')

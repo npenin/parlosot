@@ -1,6 +1,7 @@
 import { runtimeFile } from '../shared/source-root.js';
 import { CompilationTarget } from '../compiler/types.js';
 import { ModuleScheduler } from '../compiler/module-scheduler.js';
+import { resolveImportMeta } from '../compiler/llvm/plugins/import-meta.js';
 import { qualifyOwnFunctions } from '../compiler/semantic/plugins/resolve-import/_qualify-classes.js';
 import { LLVMCodeGenerator } from '../compiler/llvm/codeGenerator.js';
 import { LLVMLoweringAnalyzer, LLVMGenericLoweringWalker, LLVMStdlibCStringLoweringPlugin } from '../compiler/llvm/lowering.js';
@@ -275,6 +276,13 @@ registerImplicitImport({ name: 'process', from: 'node:process', when: 'used' });
 registerImplicitImport({ name: 'console', from: 'node:console', when: 'used' });
 registerImplicitImport({ name: 'crypto', from: 'node:crypto', when: 'used' });
 registerImplicitImport({ name: 'Buffer', from: 'node:buffer', when: 'used' });
+registerImplicitImport({ name: 'URL', from: 'node:url', when: 'used' });
+// (JavaScript output keeps `import.meta`: its own loader answers it)
+ModuleScheduler.registerParsedHook((modulePath, program, modules, target) =>
+{
+    if (target !== CompilationTarget.JavaScript)
+        resolveImportMeta(modulePath, program);
+});
 registerImplicitImport({ name: 'ECMAScriptArray', from: runtimeSource('ecmascript-array.tsn'), when: 'always' });
 
 const PRESET_MINIMAL: ExtensionPreset[] = ['minimal', 'basic', 'full'];
