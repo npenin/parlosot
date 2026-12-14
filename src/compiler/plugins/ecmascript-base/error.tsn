@@ -13,6 +13,9 @@ export class Error
 {
     message: string;
 
+    /** natively there are no stack traces: absent unless the program sets one */
+    stack?: string;
+
     constructor(message: string = "")
     {
         this.message = message;

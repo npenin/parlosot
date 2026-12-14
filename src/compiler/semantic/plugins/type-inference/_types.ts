@@ -743,6 +743,8 @@ export const ErrorClassType: ClassType<PrimitiveKind> = {
 ErrorClassType.constructors.push({ kind: 'function', parameters: [{ name: 'message', optional: true, rest: false, type: stringType }], returnType: ErrorClassType });
 (ErrorClassType.staticType as ObjectType<PrimitiveKind>).properties.set('captureStackTrace', { type: { kind: 'function', parameters: [{ name: 'target', optional: false, rest: false, type: anyType }], returnType: voidType }, optional: false, readonly: false });
 (ErrorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('message', { type: stringType, optional: false, readonly: false });
+// (natively there are no stack traces: an error has none unless the program sets one)
+(ErrorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('stack', { type: { kind: 'union', members: [stringType, undefinedType] }, optional: true, readonly: false });
 (ErrorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('toString', { type: { kind: 'function', parameters: [], returnType: stringType }, optional: false, readonly: false });
 
 export const SetClassType: ClassType<PrimitiveKind> = {
