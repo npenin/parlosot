@@ -10,6 +10,8 @@ import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extens
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ClassType, FunctionType, Type, TypeReference } from './_types.js';
 import { unionOf } from './_type-match.js';
+import type { CompilationOptions } from '../../../types.js';
+import { parseTemplate } from '../../../llvm/generator-lowering.js';
 import { memberTypeOf, namespaceMember } from './member.js';
 import { UnaryExpression, ParameterExpression, ConstantExpression, BinaryExpression, TernaryExpression, MemberExpression, CallExpression } from '../../../../parser/expressions/index.js';
 import { TernaryOperator } from '../../../../parser/expressions/ternary-operator.js';
@@ -48,6 +50,32 @@ function expandTupleSpreads(expression: Located & CallExpression<any, any>, cont
             Object.assign(new ParameterExpression(name!), { loc }) as never,
             Object.assign(new ConstantExpression(position), { loc }) as never, false), { loc }) as never));
     }
+}
+
+/**
+ * Replaces an enum given as the argument of `call` with the object TypeScript makes of it: a property per member, and for a
+ * numeric member the name under its value too.
+ */
+function objectForEnum(call: Located & CallExpression<any, any>, context: TypeInferenceContext<any>): void
+{
+    const argument = call.arguments[0] as unknown as { type?: string; name?: string; loc?: Located['loc'] };
+    let type = argument.type === ExpressionType.ParameterExpression && argument.name ? context.lookupVariable(argument.name)?.type : undefined;
+    // (an imported enum is bound to a reference to it)
+    if (type?.kind === 'typeRef')
+        type = resolveDeclared(context, type);
+    if (type?.kind !== 'enum')
+        return;
+    const names: string[] = [];
+    const values: string[] = [];
+    for (const [name, value] of type.members)
+    {
+        if (typeof value === 'number')
+            names.push(`${JSON.stringify(String(value))}: ${JSON.stringify(name)}`);
+        values.push(`${JSON.stringify(name)}: ${JSON.stringify(value)}`);
+    }
+    const options = (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options;
+    const [statement] = parseTemplate(options, `({ ${[...names, ...values].join(', ')} });`);
+    call.arguments[0] = statement!['expression'] as never;
 }
 
 /** the comparator of `sort()` without argument */
@@ -255,8 +283,12 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     : booleanType);
                 return context;
             }
-            // `Array.from(x)` / `Array.from(x, fn)`: a copy of the array, the values of a Set, the entries of a Map (optionally mapped)
             const arraySource = expression.source as { type?: string; name?: unknown } | undefined;
+            // `Object.values(E)` of an enum: an enum is its members, there is no object of it at run time, so one is made here
+            if (arraySource?.type === ExpressionType.ParameterExpression && arraySource.name === 'Object' && expression.arguments.length === 1
+                && ['keys', 'values', 'entries'].includes(String((expression.method as { value?: unknown }).value)))
+                objectForEnum(expression, context);
+            // `Array.from(x)` / `Array.from(x, fn)`: a copy of the array, the values of a Set, the entries of a Map (optionally mapped)
             if (arraySource?.type === ExpressionType.ParameterExpression && arraySource.name === 'Array'
                 && (expression.method as { value?: unknown }).value === 'from' && expression.arguments.length >= 1 && expression.arguments.length <= 2)
             {
