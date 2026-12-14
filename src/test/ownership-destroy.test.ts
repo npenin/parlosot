@@ -81,7 +81,7 @@ describe('destructible values keep one owner', () =>
         it(`accepts ${what}`, () => accepts(owned(body)));
 
     for (const [what, body, message] of [
-        ['an array holding it', 'let a = make(n); let l = [a]; return n;', one],
+        ['an array that took it', 'let a = make(n); let l = [a]; return a.id;', /moved value 'a'/],
         ['an object holding it', 'let a = make(n); let o = { f: a }; return n;', one],
         ['a closure capturing it', 'let a = make(n); let g = (): i32 => a.id; return g();', one],
         ['a field of another class', 'let a = make(n); let p = new Plain(); p.file = a; return n;', one],
@@ -93,7 +93,6 @@ describe('destructible values keep one owner', () =>
         ['a new value nobody holds', 'new File(n); return n;', /bind (it|this one) to a local first/],
         ['a result nobody holds', 'make(n); return n;', /bind this one to a local first/],
         ['a field read on a temporary', 'return make(n).id;', /bind this one to a local first/],
-        ['a value in an array literal directly', 'let l = [new File(n)]; return n;', one],
         ['calling drop() by hand', 'let a = make(n); a.drop(); return n;', /'drop\(\)' runs by itself/],
         ['a declaration without a value', 'let a: File; return n;', /needs a value where it is declared/],
         ['using a value after moving it into a field', 'let a = make(n); let b = new Box(a); return a.id;', /moved value 'a'/],

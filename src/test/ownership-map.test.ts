@@ -49,7 +49,7 @@ describe('OwnedMap, refused', () =>
         ['moving a value out of a borrow', 'let v = m.get("a"); return eat(v);', /Cannot move out of a borrow/],
         ['changing a value read with get()', 'let v = m.get("a"); v.n = 2 as i32; return 0 as i32;', /readonly borrow/],
         ['dropping what take() gives on the floor', 'm.take("a"); return 0 as i32;', /exactly one owner/],
-        ['a second owner of the map', 'let list = [m]; return 0 as i32;', /exactly one owner/],
+        ['a use after an array took the map', 'let list = [m]; return m.size();', /moved value 'm'/],
         ['cloning the map', 'let n = clone m; return 0 as i32;', /give it a 'clone\(\)'/],
         ['calling drop()', 'm.drop(); return 0 as i32;', /runs by itself/],
         ['reaching its arrays', 'let v = m.values; return 0 as i32;', /'values' is private to OwnedMap/],

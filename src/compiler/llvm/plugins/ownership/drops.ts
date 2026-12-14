@@ -8,7 +8,7 @@ import type { LocatedASTNode } from '../../../../shared/extensions.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { LLVMEmitPlugin } from '../../emit-plugin.js';
 import { call, jsObjectStruct, readProperty } from '../statements/plain-class.js';
-import { castArrayValue, emitCall, ensureRuntimeFunction } from '../parser/array-emit.js';
+import { castArrayValue, emitCall, ensureArrayType, ensureRuntimeFunction } from '../parser/array-emit.js';
 
 const bytePointer: LLVMIRType = { kind: 'ptr', to: i8Type };
 
@@ -27,12 +27,18 @@ function emitDestroyCall(context: LLVMCodeGenContext, name: string, value: LLVMI
     });
 }
 
+/** `T.__drop`; for the owning array `T[]`, `T$array.__drop` */
+function destructorName(glue: string): string
+{
+    return glue.endsWith('[]') ? `${glue.slice(0, glue.length - 2)}$array.__drop` : `${glue}.__drop`;
+}
+
 /** `free(value)`; a moved-out local holds null, which `free` ignores. A destructible class has its own destructor. */
 export function emitFree(context: LLVMCodeGenContext, value: LLVMIRValue, glue?: string): void
 {
     if (glue)
     {
-        emitDestroyCall(context, `${glue}.__drop`, value);
+        emitDestroyCall(context, destructorName(glue), value);
         return;
     }
     const raw = castArrayValue(context, value, bytePointer);
@@ -143,7 +149,7 @@ export function emitDestructor(context: LLVMCodeGenContext, declaration: unknown
 {
     const { name: className, ownershipDestroy, properties } = declaration as {
         name: string,
-        ownershipDestroy?: { drop: boolean, fields: { name: string, className: string }[], clone?: 'method' | 'fields' },
+        ownershipDestroy?: { drop: boolean, fields: { name: string, className: string }[], clone?: 'method' | 'fields', array?: boolean },
         properties: { name: string, static?: boolean, type: { native: LLVMIRType } }[],
     };
     if (!ownershipDestroy)
@@ -201,8 +207,75 @@ export function emitDestructor(context: LLVMCodeGenContext, declaration: unknown
     block.instructions.push({ kind: 'br', label: done }, { kind: 'label', text: done }, { kind: 'ret' });
     context.currentBlock = outerBlock;
 
+    if (ownershipDestroy.array)
+        emitArrayDestructor(context, className, thisType);
     if (ownershipDestroy.clone)
         emitCloner(context, className, ownershipDestroy.clone, ownershipDestroy.fields, fields, thisStruct);
+}
+
+/**
+ * Writes `C$array.__drop(array)`, the destructor of an owning `C[]`: nothing for null, else each element's destructor in
+ * index order, then `free` of the elements and of the array.
+ */
+function emitArrayDestructor(context: LLVMCodeGenContext, className: string, elementType: LLVMIRType): void
+{
+    ensureArrayType(context);
+    const name = destructorName(`${className}[]`);
+    const arrayStruct = { kind: 'struct', name: 'class.ECMAScriptArray' } as LLVMIRType;
+    const arrayType: LLVMIRType = { kind: 'ptr', to: arrayStruct };
+    const slots: LLVMIRType = { kind: 'ptr', to: bytePointer };
+    const self: LLVMIRValue = { kind: 'ssa', name: 'this', type: arrayType };
+    const block: LLVMIRBasicBlock = { kind: 'block', label: context.nextLabel('drop.entry'), instructions: [] };
+    const declared = context.module.functions.findIndex(existing => existing.name === name && existing.blocks.length === 0);
+    if (declared >= 0)
+        context.module.functions.splice(declared, 1);
+    context.module.functions.push({ kind: 'function', name, returnType: llvmVoidType, parameters: [{ name: 'this', type: arrayType }], blocks: [block] });
+
+    const outerBlock = context.currentBlock;
+    context.currentBlock = block;
+    const out = block.instructions;
+    const live = context.nextLabel('drop.live'), loop = context.nextLabel('drop.loop'), body = context.nextLabel('drop.body');
+    const end = context.nextLabel('drop.end'), done = context.nextLabel('drop.done');
+    const ssa = (register: string, type: LLVMIRType): LLVMIRValue => ({ kind: 'ssa', name: register, type });
+    const int = (value: number): LLVMIRValue => ({ kind: 'const-int', value, type: i32Type });
+    const field = (index: number, type: LLVMIRType): LLVMIRValue =>
+    {
+        const pointer = context.nextSSA();
+        out.push({ kind: 'gep', result: pointer, type: arrayStruct, ptr: self, indices: [int(0), int(index)] });
+        const value = context.nextSSA();
+        out.push({ kind: 'load', result: value, type, ptr: ssa(pointer, { kind: 'ptr', to: type }) as never });
+        return ssa(value, type);
+    };
+
+    const isNull = context.nextSSA();
+    out.push({ kind: 'icmp', result: isNull, type: arrayType, cond: 'eq', left: self, right: { kind: 'const-null', type: arrayType } });
+    out.push({ kind: 'condbr', condition: ssa(isNull, i1Type), thenLabel: done, elseLabel: live }, { kind: 'label', text: live });
+    const data = field(1, bytePointer);
+    const length = field(2, i32Type);
+    const elements = castArrayValue(context, data, slots);
+    const counter = context.nextSSA();
+    const counterPointer = ssa(counter, { kind: 'ptr', to: i32Type }) as never;
+    out.push({ kind: 'alloca', result: counter, type: i32Type });
+    out.push({ kind: 'store', value: int(0), ptr: counterPointer });
+    out.push({ kind: 'br', label: loop }, { kind: 'label', text: loop });
+    const index = context.nextSSA();
+    out.push({ kind: 'load', result: index, type: i32Type, ptr: counterPointer });
+    const more = context.nextSSA();
+    out.push({ kind: 'icmp', result: more, type: i32Type, cond: 'slt', left: ssa(index, i32Type), right: length });
+    out.push({ kind: 'condbr', condition: ssa(more, i1Type), thenLabel: body, elseLabel: end }, { kind: 'label', text: body });
+    const slot = context.nextSSA();
+    out.push({ kind: 'gep', result: slot, type: bytePointer, ptr: elements, indices: [ssa(index, i32Type)] });
+    const raw = context.nextSSA();
+    out.push({ kind: 'load', result: raw, type: bytePointer, ptr: ssa(slot, slots) as never });
+    emitDestroyCall(context, destructorName(className), castArrayValue(context, ssa(raw, bytePointer), elementType));
+    const next = context.nextSSA();
+    out.push({ kind: 'binop', result: next, op: 'add', left: ssa(index, i32Type), right: int(1), type: i32Type });
+    out.push({ kind: 'store', value: ssa(next, i32Type), ptr: counterPointer });
+    out.push({ kind: 'br', label: loop }, { kind: 'label', text: end });
+    emitFree(context, data);
+    emitFree(context, self);
+    out.push({ kind: 'br', label: done }, { kind: 'label', text: done }, { kind: 'ret' });
+    context.currentBlock = outerBlock;
 }
 
 /** Adds to the one return of the trusted method `name` the instructions `emit` writes. */

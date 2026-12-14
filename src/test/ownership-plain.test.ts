@@ -85,7 +85,7 @@ describe('owned plain classes', () =>
 
     for (const [what, body, message] of [
         ['using a moved instance', 'let a = new Item(); let b = move a; return a.n;', /moved value 'a'/],
-        ['a second owner of a class with drop()', 'let a = new Holder(); let l = [a]; return 0 as i32;', /exactly one owner/],
+        ['a use after an array took it', 'let a = new Holder(); let l = [a]; let b = a; return 0 as i32;', /moved value 'a'/],
         ['cloning without a clone()', 'let a = new Item(); let b = clone a; return b.n;', /a plain class needs a 'clone\(\)'/],
         // the type checker's refusals, which keep objects out of places no destructor knows of
         ['a dynamic write', 'let a = new Item(); a[0 as i32] = new Item(); return a.n;', /./],

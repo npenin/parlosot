@@ -40,13 +40,14 @@ import type { SourcePosition } from '../../../../parser/types.js';
 
 import { childrenOf, isIdentifier, memberName, typeName, type Node, type Report } from './ast.js';
 import { findOwnedMaps, isOwnedMap, mapMethods, mapValue } from './owned-map.js';
+import { addOwningArrays, elementClass, isArrayLiteral } from './owned-array.js';
 import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './lend.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** `exclusive`: the body changes `this` */
 type Method = { node: Node, className: string, exclusive: boolean };
 
-type ClassInfo = {
+export type ClassInfo = {
     copy: boolean;
     /** not `native`: the instance is a `JSObject` */
     plain: boolean;
@@ -70,6 +71,8 @@ type ClassInfo = {
     owning: Map<string, string>;
     /** the constructor parameters that end up in a borrow field */
     storedParameters: Set<string>;
+    /** an owning array (`T[]` of a destructible `T`): the class of what it holds */
+    element?: string | undefined;
 };
 
 /** the ownership operators that hand the object on without giving it up */
@@ -277,6 +280,7 @@ function readDeclarations(program: Node, path: string, modules: Modules | undefi
         return declarations;
 
     findDestructible(classNodes, classes, report);
+    addOwningArrays(classNodes, classes, report);
     for (const [fn, method] of collectMethods(classNodes, classes, checked))
         methods.set(fn, method);
 
@@ -785,7 +789,10 @@ class FunctionAnalysis
         if (node?.['type'] !== 'member')
             return undefined;
         const source = this.placeClass(node['source']);
-        return source === undefined ? undefined : this.classes.get(source)!.owning.get(memberName(node['member']));
+        if (source === undefined)
+            return undefined;
+        const info = this.classes.get(source)!;
+        return elementClass(info, node['member']) ?? info.owning.get(memberName(node['member']));
     }
 
     /** looks at a place without taking anything from it */
@@ -1055,7 +1062,7 @@ class FunctionAnalysis
             const source = this.placeClass(node['source']);
             const info = source === undefined ? undefined : this.classes.get(source);
             const field = memberName(node['member']);
-            const name = info?.borrowFields.get(field)?.className ?? info?.fieldClasses.get(field);
+            const name = elementClass(info, node['member']) ?? info?.borrowFields.get(field)?.className ?? info?.fieldClasses.get(field);
             return name !== undefined && this.classes.has(name) ? name : undefined;
         }
         return this.returnsBorrow(node) ? this.classNameOf(this.calleeOf(node)!.fn['returnType']) : undefined;
@@ -1515,6 +1522,12 @@ class FunctionAnalysis
             this.error(node, 'A borrow cannot be stored or returned yet');
             return undefined;
         }
+        if (isArrayLiteral(node))
+        {
+            const array = this.literal(node, sink);
+            if (array)
+                return { from: 'new', className: array };
+        }
         if (node['type'] === 'instantiate')
         {
             const { className, dependencies } = this.construct(node);
@@ -1566,6 +1579,33 @@ class FunctionAnalysis
         if (sink?.expected && node['value'] !== null && !(isIdentifier(node) && (node['name'] === 'null' || node['name'] === 'undefined')))
             this.shared(node, sink.expected, 'this value may be shared (it does not come from `new`, a local or an owned function of this module)');
         return undefined;
+    }
+
+    /**
+     * `[a, new C()]` that is an owning array: its entries are moved in. It is one when it goes where one is declared, or
+     * when what it is given is destructible
+     */
+    private literal(node: Node, sink: Sink | undefined): string | undefined
+    {
+        const expected = sink?.expected === undefined ? undefined : this.classes.get(sink.expected)?.element;
+        const entries = node['init'] as Node[];
+        let element = expected;
+        for (const entry of entries)
+        {
+            const value = entry['source'] as Node;
+            const source = value['type'] === 'unary' && value['operator'] === 'move' ? value['operand'] : value;
+            const method = source['callExpression']?.method;
+            const className = this.localOf(source)?.className ?? (source['type'] === 'instantiate' ? method?.name ?? method?.value : undefined);
+            if (element === undefined && this.isSole(className) && this.classes.has(`${className}[]`))
+                element = className;
+        }
+        if (element === undefined)
+            return undefined;
+        for (const entry of entries)
+            this.value(entry['source'], false, { expected: element });
+        if (!sink)
+            this.shared(node, element, 'this array would have no owner here: bind it to a local first');
+        return `${element}[]`;
     }
 
     /** the origin of a choice between two values: only destructible ones need to be remembered */
@@ -1785,6 +1825,15 @@ class FunctionAnalysis
             return this.storeBorrow(node, field!, stored.exclusive);
         if (target?.type === 'member' && this.borrowField(target))
             this.error(target, 'A borrow field is only set by the constructor');
+        const array = target?.type === 'member' ? this.classes.get(this.placeClass(target['source']) ?? '') : undefined;
+        if (array?.element !== undefined)
+        {
+            if (elementClass(array, target['member']) === undefined)
+                this.error(node, `'${memberName(target['member'])}' of an array that owns its elements cannot be set`);
+            // the index is evaluated again to destroy the element it replaces
+            else if (target['member']['type'] !== 'const' && target['member']['type'] !== 'param')
+                this.error(node, 'Index an array that owns its elements with a number or a variable to assign to it');
+        }
         // the value first: it may read what is written
         const field_ = this.owningField(target);
         this.value(node['right'], false, field_ ? { expected: field_ } : undefined);
@@ -1998,6 +2047,8 @@ class FunctionAnalysis
                     this.statement(initializer);
                 else
                     this.read(initializer);
+                if (this.classes.get(this.placeClass(statement['iterable']) ?? '')?.element !== undefined)
+                    this.error(statement['iterable'], 'An array that owns its elements cannot be iterated over yet: index it');
                 this.read(statement['object'] ?? statement['iterable']);
                 return this.loop(jumps =>
                 {
