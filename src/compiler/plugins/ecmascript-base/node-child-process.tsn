@@ -1,0 +1,114 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `node:child_process` (synchronous subset) written in the language itself: `spawnSync` and `execFileSync` run the program
+// through `system()` (`/bin/sh`), arguments quoted, the standard streams redirected to temporary files.
+import { system, getpid, remove } from 'std:libc';
+import { existsSync, readFileSync, writeFileSync } from './node-fs.js';
+import { tmpdir } from './node-os.js';
+
+export interface SpawnOptions
+{
+    /** run `command` as a shell command line (the arguments are appended as they are) */
+    shell?: boolean;
+    /** text for the standard input of the program */
+    input?: string;
+    /** 'inherit', or one entry per stream: 'ignore', 'pipe' or a file descriptor (default: 'pipe') */
+    stdio?: any;
+    encoding?: string;
+    maxBuffer?: number;
+}
+
+export interface SpawnResult
+{
+    status: number;
+    stdout: string;
+    stderr: string;
+    error: Error | undefined;
+}
+
+let spawned = 0;
+
+/** `text` as one word of a shell command line */
+function quote(text: string): string
+{
+    return "'" + text.split("'").join("'\\''") + "'";
+}
+
+function temporary(stream: string): string
+{
+    spawned = spawned + 1;
+    return tmpdir() + "/tsn-spawn-" + getpid() + "-" + spawned + "-" + stream;
+}
+
+/** the output written to `file`, which is removed */
+function collect(file: string): string
+{
+    if (file === "" || !existsSync(file))
+        return "";
+    const text = readFileSync(file);
+    remove(file);
+    return text;
+}
+
+export function spawnSync(command: string, args: string[] = [], options: SpawnOptions = {}): SpawnResult
+{
+    // (a shell command line is run in a subshell, so that the redirections apply to all of it)
+    let line = options.shell ? "( " + command : quote(command);
+    for (let i = 0; i < args.length; i++)
+        line = line + " " + (options.shell ? args[i]! : quote(args[i]!));
+    if (options.shell)
+        line = line + "\n)";
+
+    let inputFile = "";
+    if (options.input !== undefined)
+    {
+        inputFile = temporary("in");
+        writeFileSync(inputFile, options.input);
+        line = line + " <" + quote(inputFile);
+    }
+
+    const stdio: any = options.stdio === undefined ? "pipe" : options.stdio;
+    const files: string[] = ["", ""];
+    if (stdio !== "inherit")
+    {
+        if (inputFile === "" && stdio !== "pipe" && stdio[0] === "ignore")
+            line = line + " </dev/null";
+        for (let stream = 1; stream <= 2; stream++)
+        {
+            const target: any = stdio === "pipe" ? "pipe" : stdio[stream];
+            if (target === "pipe")
+            {
+                files[stream - 1] = temporary(stream === 1 ? "out" : "err");
+                line = line + " " + stream + ">" + quote(files[stream - 1]!);
+            }
+            else if (target === "ignore")
+                line = line + " " + stream + ">/dev/null";
+            else if (target !== "inherit" && target !== undefined)
+                line = line + " " + stream + ">&" + target;
+        }
+    }
+
+    // (through an `i32` local: a C result assigned straight to a `number` reads as 0)
+    const code = system(line) as i32;
+    const raw: number = code;
+    if (inputFile !== "")
+        remove(inputFile);
+
+    // the wait status: the exit code in the high byte, the signal that ended the program in the low bits
+    const status: number = raw < 0 ? -1 : (raw & 127) !== 0 ? 128 + (raw & 127) : raw >> 8;
+    const out = collect(files[0]!);
+    const errors = collect(files[1]!);
+    // (127: the shell found no such program)
+    let error: Error | undefined = undefined;
+    if (status === 127 || status < 0)
+        error = new Error("spawnSync " + command + " ENOENT");
+    return { status: status, stdout: out, stderr: errors, error: error };
+}
+
+export function execFileSync(command: string, args: string[] = [], options: SpawnOptions = {}): string
+{
+    const result = spawnSync(command, args, options);
+    if (result.status !== 0)
+        throw new Error("Command failed: " + command + " " + args.join(" ") + "\n" + result.stderr);
+    return result.stdout;
+}
