@@ -12,7 +12,7 @@ const root = path.resolve(here, '../..');
 /** must give the same IR */
 const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/test-hello.tsn'];
 /** known not to (ROADMAP.md, self-hosting): reported, and worth moving above once they do */
-const knownDifferent = ['examples/hello-libc.tsn', 'examples/ownership.tsn'];
+const knownDifferent = ['examples/hello-libc.tsn'];
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-selfhost-'));
 const native = path.join(work, 'driver');
