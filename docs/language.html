@@ -73,6 +73,10 @@ owned function demo(): i32
     return length;
 }
 </code></pre>
+<p>A C function declared <code>owned native function</code> says what it does with an object. It only uses a <code>borrow</code> parameter during the call. It takes over a plain parameter, which the compiler no longer destroys. An object it returns is the caller's to destroy, and must come from the C allocator.</p>
+<pre><code>
+owned native function memset(target: borrow Buffer, value: i32, size: i32): void;
+</code></pre>
 <p class="note">Full example with owned fields, <code>copy</code> classes and borrowed results: <code>examples/ownership.tsn</code>. Ownership is implemented for the LLVM backend only.</p>
 
 <h2 id="ops">Custom operators</h2>

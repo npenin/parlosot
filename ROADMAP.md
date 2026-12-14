@@ -242,7 +242,8 @@ Stages 0 to 6 are done.
 - [ ] 7d. Owned `List<T>`, `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`.
 - [ ] 7e. `take` / swap out of an owned field.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
-- [ ] 7g. Hand an owned value to C and back; C calling owned callbacks.
+- [x] 7g. Hand an owned value to C and back (2026-12-14: `owned native function`, tests and docs).
+- [ ] 7g, rest: C calling owned callbacks.
 - [ ] An owned local or `borrow` parameter cannot live across `await` (error, probed 2026-12-14).
 - [ ] 7h. Borrow limits: a field borrowed alone, values holding borrows returned or stored, methods with inheritance or overloading.
 - [ ] 7i. Strict (freestanding) mode: what ownership cannot follow is an error.

@@ -284,7 +284,7 @@ Each task is done when the correct program runs without a leak and each misuse i
 - [ ] 7d. Owned `List<T>` (and `Text`, `Buffer`, `Arena` dialect classes); iteration on `OwnedMap`. Probe: `items.push(new Item())` is an error. Limit (5d, 5e).
 - [ ] 7e. Take a value out of an owned field (`take` / swap). Limit (5c).
 - [ ] 7f. Shared ownership (D11): a trusted `Shared<T>` dialect class. `clone` adds a holder, the last release destroys `T`; holders get `borrow readonly` only. Also a handle that keeps the whole value alive while pointing at one part of it (DialDeck's `dj_sub`): how it is written is not designed, and 7h limits apply to it.
-- [ ] 7g. Hand an owned value to C and take it back (`user_data`), and C calling into owned callbacks. Not designed; `Lend` covers neither.
+- [x] 7g. Hand an owned value to C and back (done 2026-12-14, `src/test/ownership-native.test.ts`): `owned native function`, as it already behaved. A `borrow` parameter: C does not keep the pointer. A plain parameter: ownership goes to C. A returned object: handed back, destroyed by the compiler. No new syntax. Left: C calling owned callbacks, not designed (`Lend` does not cover it).
 - [ ] 7h. Borrow limits: a field borrowed on its own; a value holding borrows returned or stored; methods with inheritance or overloading. Limit (4a to 4d).
 - [ ] 7i. Strict mode (freestanding): whatever ownership cannot follow is a compile error, not a leak.
 
