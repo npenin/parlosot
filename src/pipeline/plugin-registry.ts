@@ -30,7 +30,7 @@ export class PluginRegistry<TPhase extends PhaseName,
         const walkKey = 'can_walk';
         const phaseName: string = this.phase;
         const isParsePhase = phaseName === 'parse';
-        const registered = this.pluginList();
+        const registered = this.walkers();
         for (let pluginIndex = 0; pluginIndex < registered.length; pluginIndex++)
         {
             const plugin = registered[pluginIndex] as Record<string, any>;
@@ -130,6 +130,27 @@ No plugin handled the input (${source.char}) at phase ${this.phase}`, position);
         this.listedSize = this.plugins.size;
         return list;
     }
+
+    /** the plugins that can be asked at all in this phase: looking a missing method up by name is what costs most natively */
+    private walkers(): object[]
+    {
+        const list = this.pluginList();
+        if (this.askedOf === list)
+            return this.asked!;
+        const asked: object[] = [];
+        for (let index = 0; index < list.length; index++)
+        {
+            const plugin = list[index] as Record<string, any>;
+            if (plugin[this.canKey] || plugin['can_walk'])
+                asked.push(plugin);
+        }
+        this.asked = asked;
+        this.askedOf = list;
+        return asked;
+    }
+
+    private asked: object[] | undefined;
+    private askedOf: object[] | undefined;
 
     // (what `can_walk` answers when nothing matches: shared, its callers only read it)
     private readonly noMatches: any[] = [];

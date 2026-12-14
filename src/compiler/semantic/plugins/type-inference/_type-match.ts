@@ -311,10 +311,12 @@ function restElement<Kind>(t: Type<Kind>): Type<Kind>
 //  are compared by name (not by shape).
 // ════════════════════════════════════════════════════════════════════
 
-export function typesEqual<Kind>(a: Type<Kind> | undefined, b: Type<Kind> | undefined, seen: Seen = mkSeen()): boolean
+export function typesEqual<Kind>(a: Type<Kind> | undefined, b: Type<Kind> | undefined, pairs?: Seen): boolean
 {
     if (a === b) return true;
     if (a?.kind !== b?.kind) return false;
+    // (made only now: most questions are answered above, and this is asked very often)
+    const seen: Seen = pairs ?? mkSeen();
 
     const key = pair(a!, b!);
     if (seen.has(key)) return true; // cycle → assume equal
@@ -471,11 +473,14 @@ function referenceName<Kind>(reference: TypeReference<Kind>): string | undefined
 export function isAssignableTo<Kind>(
     source: Type<Kind>,
     target: Type<Kind>,
-    env: Map<string, Type<Kind>> = new Map(), // resolved type-params
-    seen: Seen = mkSeen(),
+    bindings?: Map<string, Type<Kind>>, // resolved type-params
+    pairs?: Seen,
 ): boolean
 {
     if (source === target) return true;
+    // (made only now: most questions are answered above, and this is asked very often)
+    const env: Map<string, Type<Kind>> = bindings ?? new Map();
+    const seen: Seen = pairs ?? mkSeen();
 
     // a bare name (`Point`) on either side stands for what it declares
     const namedSource = resolveNamedReference(source);
@@ -842,6 +847,24 @@ export function setLookupCastOperators(f: typeof lookupCastOperators)
     lookupCastOperators = f;
 }
 
+// Whether the `this` of a cast operator takes a simple source type, by a key of that type: the question is asked for every argument
+// that does not fit, the answer is almost always no, and working it out allocates.
+const castTakes = new WeakMap<object, Map<string, boolean>>();
+
+/** a key that says all there is to say about a simple type, else undefined (a class or an object may still be filled in) */
+function simpleTypeKey<Kind>(type: Type<Kind>): string | undefined
+{
+    if (type.kind === 'primitive')
+        return type.name as string;
+    if (type.kind === 'native')
+    {
+        const native = type.native as { kind?: string };
+        const kind = native.kind;
+        return kind === undefined || kind === 'ptr' || kind === 'struct' || kind === 'array' || kind === 'function' ? undefined : 'native ' + kind;
+    }
+    return undefined;
+}
+
 /**
  * Finds a cast operator on `source` whose declared `this` param accepts
  * `source` and whose returnType is (or flows into) `target`. Returns the
@@ -861,10 +884,27 @@ export function findCastOperator<Kind>(
         ? [source, { kind: 'primitive', name: 'string' } as Type<Kind>]
         : [source];
 
+    const key = simpleTypeKey(source);
+    const takes = (op: Operator<Kind, ExpressionLite>): boolean =>
+    {
+        const known = key === undefined ? undefined : castTakes.get(op)?.get(key);
+        if (known !== undefined)
+            return known;
+        const answer = aliases.some(alias => typesEqual(alias, op.parameters[0]!.type) || isAssignableTo(alias, op.parameters[0]!.type));
+        if (key !== undefined)
+        {
+            let answers = castTakes.get(op);
+            if (!answers)
+                castTakes.set(op, answers = new Map<string, boolean>());
+            answers.set(key, answer);
+        }
+        return answer;
+    };
+
     return candidates.find(op =>
         op.operator === '<>'
         && op.parameters.length === 1
-        && aliases.some(alias => typesEqual(alias, op.parameters[0]!.type) || isAssignableTo(alias, op.parameters[0]!.type))
+        && takes(op)
         && (typesEqual(op.returnType, target) || isAssignableTo(op.returnType, target))
     );
 }
