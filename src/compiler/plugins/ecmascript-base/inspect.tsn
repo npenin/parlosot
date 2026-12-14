@@ -306,14 +306,23 @@ export class JsonWriter
 {
     private open: ECMAScriptArray<ptr> = [];
     private step: string;
+    private replacer: any;
 
-    constructor(step: string)
+    constructor(step: string, replacer: any)
     {
         this.step = step;
+        this.replacer = replacer;
     }
 
-    /** `JSON.stringify(value, undefined, space)`: undefined for what JSON has no text for */
-    static write(value: any, space: any): string
+    /** what is written for the member `key`: what the replacer gives for it */
+    private replaced(key: string, value: any): any
+    {
+        const replacer: any = this.replacer;
+        return typeof replacer === 'function' ? replacer(key, value) : value;
+    }
+
+    /** `JSON.stringify(value, replacer, space)`: undefined for what JSON has no text for */
+    static write(value: any, replacer: any, space: any): string
     {
         let step: string = "";
         const kind = Value.tagOf(space as Value);
@@ -324,7 +333,8 @@ export class JsonWriter
         }
         else if (kind === 3)
             step = Value.toPointer(space as Value) as string;
-        return new JsonWriter(step).format(value as Value, "");
+        const writer = new JsonWriter(step, replacer);
+        return writer.format(writer.replaced("", value) as Value, "");
     }
 
     private format(value: Value, indent: string): string
@@ -359,7 +369,7 @@ export class JsonWriter
             const items = pointer as ECMAScriptArray<JSValue>;
             for (let i = 0; i < items.length; i++)
             {
-                const text = this.format(Value.element(items, i), inner);
+                const text = this.format(this.replaced(String(i), Value.element(items, i)) as Value, inner);
                 const shown: string = text === undefined ? "null" : text;
                 entries.push(shown);
             }
@@ -370,10 +380,10 @@ export class JsonWriter
             const names = object.ownKeyList();
             for (let i = 0; i < names.length; i++)
             {
-                const text = this.format(object.get(names[i]) as Value, inner);
+                const name = ObjectRuntime.fromKey(names[i]) as unknown as string;
+                const text = this.format(this.replaced(name, object.get(names[i])) as Value, inner);
                 if (text !== undefined)
                 {
-                    const name = ObjectRuntime.fromKey(names[i]) as unknown as string;
                     entries.push(quoted(name, 34 as u32) + (this.step.length > 0 ? ": " : ":") + text);
                 }
             }

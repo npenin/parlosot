@@ -306,16 +306,42 @@ class JsonReader
     }
 }
 
+/** `value` with its members revived (depth first), then itself; a member the reviver gives `undefined` for is removed */
+function revive(key: string, value: any, reviver: any): any
+{
+    if (Array.isArray(value))
+    {
+        const items = value as any[];
+        for (let i = 0; i < items.length; i++)
+            items[i] = revive(String(i), items[i], reviver);
+    }
+    else if (value !== null && typeof value === 'object')
+    {
+        const record = value as Record<string, any>;
+        for (const name of Object.keys(record))
+        {
+            const revived: any = revive(name, record[name], reviver);
+            if (revived === undefined)
+                delete record[name];
+            else
+                record[name] = revived;
+        }
+    }
+    return reviver(key, value);
+}
+
 export class JSON
 {
-    static parse(text: string): any
+    /** (the reviver is not given the holder as `this`) */
+    static parse(text: string, reviver: any = undefined): any
     {
-        return new JsonReader(text).document();
+        const value = new JsonReader(text).document();
+        return typeof reviver === 'function' ? revive("", value, reviver) : value;
     }
 
-    /** (a `replacer` is not supported) */
+    /** (a `replacer` is a function, not given the holder as `this`; a list of keys is not supported) */
     static stringify(value: any, replacer: any = undefined, space: any = undefined): string
     {
-        return JsonWriter.write(value, space);
+        return JsonWriter.write(value, replacer, space);
     }
 }

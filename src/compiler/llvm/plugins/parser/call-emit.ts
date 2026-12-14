@@ -296,7 +296,12 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (boxingEnabled(context) && isValuePointer(value.type))
             return context.pass(callValueFunction(context, 'isArray', [value], { kind: 'i1' }));
         const isArray = value.type.kind === 'ptr' && value.type.to.kind === 'struct' && value.type.to.name.startsWith('class.ECMAScriptArray');
-        return context.pass({ kind: 'const-int', value: isArray ? 1 : 0, type: { kind: 'i1' } } as LLVMIRValue);
+        if (!isArray)
+            return context.pass({ kind: 'const-int', value: 0, type: { kind: 'i1' } } as LLVMIRValue);
+        // (an absent one, `T[] | undefined`, is a null pointer)
+        const present = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'icmp', result: present, type: value.type, cond: 'ne', left: value, right: { kind: 'const-null', type: value.type } });
+        return context.pass({ kind: 'ssa', name: present, type: { kind: 'i1' } } as LLVMIRValue);
     }
 
     /** `Object.assign(target, ...sources)`: `JSObject.assign(target, source)` for each source; the value is `target` */

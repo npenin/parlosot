@@ -135,6 +135,8 @@ export function collectionAsArray<Kind>(
     sourceType: Type<Kind> | undefined,
     context: TypeInferenceContext<Kind>,
     infer?: (node: ExpressionLite) => ExpressionLite | undefined,
+    /** also a collection whose element types nothing says (`x instanceof Map` of an `unknown`): the caller takes anything */
+    untyped = false,
 ): ExpressionLite | undefined
 {
     const withoutAbsent = (type: Type<Kind> | undefined): Type<Kind> | undefined =>
@@ -155,7 +157,7 @@ export function collectionAsArray<Kind>(
     const element: Type<Kind> | undefined = collection !== 'Map' ? typeArgs?.[0] : typeArgs?.[0] && typeArgs[1]
         ? { kind: 'tuple', elements: [{ type: typeArgs[0] }, { type: typeArgs[1] }] } as unknown as Type<Kind> : undefined;
     // (an iterator of a collection that nothing types, `x instanceof Map ? x.values() : []`, hands out anything)
-    if (!element && collection !== 'CollectionIterator')
+    if (!element && collection !== 'CollectionIterator' && !untyped)
         return undefined;
     const loc = (expression as { loc?: unknown }).loc;
     const absent = withoutAbsent(sourceType) !== sourceType;

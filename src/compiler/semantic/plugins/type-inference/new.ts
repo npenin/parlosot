@@ -53,7 +53,7 @@ export class TypeInferenceNewExpressionWalkerPlugin
                 const spread = initExpr.source as unknown as { type?: string; source?: ExpressionLite };
                 if (expression.newType === '[' && spread.type === 'spread' && spread.source)
                 {
-                    const asArray = collectionAsArray(spread.source, context.getType(spread.source), context, node => { const result = walker.inferType(node as unknown as LocatedASTNode, context, walker); return (result.output ?? node) as ExpressionLite; });
+                    const asArray = collectionAsArray(spread.source, context.getType(spread.source), context, node => { const result = walker.inferType(node as unknown as LocatedASTNode, context, walker); return (result.output ?? node) as ExpressionLite; }, true);
                     if (asArray)
                     {
                         spread.source = asArray;
