@@ -71,10 +71,12 @@ Before each commit: `pnpm build` (zero `error TS`), `pnpm test`; end commit mess
 - A `new Map()` nested in a literal typed by an unimported interface may get no key type (compiler property maps now spell `<PropertyKey, any>`).
 - FIXED 2026-12-13: `export const n = 8` imported inside an import cycle was read as a double while the module stores an integer. The declaration pass (`_declare.ts`) now gives a `const` its literal type, as the inference does.
 - Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
+- FIXED 2026-12-14: `-r` with an absolute `-o` path ran `.//abs/path` and failed with exit 127 (`src/test/cli-run.test.ts`).
+  Still open: a native build whose `-o` path has a space fails at link (unquoted paths in the toolchain commands of `cli.ts`).
 - Destructuring defaults (`{x = 1}`) and a call spread into non-rest parameters (rest parameters are handled since 2026-11-30).
 - `X ?? []` on arrays of a generic reads `never` (cast workaround in `_type-match.ts`; other `?? []` sites may hit it).
 - Indexed access on a boxed `any` / `class.Value` ("Indexed access is not supported on class.Value"): needs `Value.indexAt`.
-- Exported module-level names share ONE symbol namespace (link errors on duplicates; per-module mangling to do). Fixed 2026-12-13: `export { f }` exports `f`, and `export const f = (..) => ..` is callable from another module (`src/test/export-forms.test.ts`). Still open: an exported arrow `const` seen through a re-export crashes, and `export { g as h }` / `export default g` cannot be imported.
+- Exported module-level names share ONE symbol namespace (link errors on duplicates; per-module mangling to do). Fixed 2026-12-13: `export { f }` exports `f`, and `export const f = (..) => ..` is callable from another module (`src/test/export-forms.test.ts`). Still open: an exported arrow `const` seen through a re-export crashes, and `export { g as h }` / `export default g` cannot be imported. 2026-12-14: re-exported arrows, `export { g as h }` and `export default f` / `export default function f` are importable; still open: renamed or default classes, `export default <expression>`, and exported variables sharing one symbol namespace.
 - A class is not a value in the dialect (`instanceof` search used instead).
 - `class` METHOD: `if (p !== undefined && p > 5) return ..;` with an optional `p` fails in emit ("void vs i32"); worked around in `member-plugin.ts`.
 - `depth = 0` then `depth > 4` in a function without annotation: 'Unable to determine result type for >' (annotate `depth: number = 0`).

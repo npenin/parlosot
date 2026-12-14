@@ -153,7 +153,8 @@ drop it here if it already passes.
   Outside a method it gives "Could not infer type for 'this'". A `this:` annotation neither types `this` nor binds it to the object of the call.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
 - [x] `(x as any).y` is still typed as the class of `x` ("cannot access y on P"). (`any` matched the marker parameter of the `x!` overload of `as`, so the cast was read as `x!`; 2026-12-13, `src/test/as-cast.test.ts`)
-- [ ] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127).
+- [x] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127). (2026-12-14, `src/test/cli-run.test.ts`)
+- [ ] A native build whose `-o` path has a space fails at link: the toolchain commands in `cli.ts` are shell strings with unquoted paths.
 - [x] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage. (2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.)
 - [x] A string-keyed `Map` / `Set` asked for a number crashes. (2026-12-13: `get` / `has` / `delete` find nothing, integer types included; `src/test/selfhost/collection-number-key.test.ts`)
 - [ ] `add` / `set` with a number on a non-empty string-keyed `Map` / `Set` crashes.
@@ -164,8 +165,12 @@ drop it here if it already passes.
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
 - [x] A list export `export { f }` of an unexported function becomes internal. `export const f = () => ..` is not callable from another module. (2026-12-13: a listed function or variable is exported like `export function` / `export const`; `export const` arrows were already callable; `src/test/export-forms.test.ts`)
-- [ ] An exported arrow `const` imported through a re-export (`export { f } from`, `export * from`) crashes (SIGBUS): the importer calls the global as a function.
-- [ ] A renamed list export (`export { g as h }`) cannot be imported under its new name. `export default g` of a local function fails to compile when imported.
+- [x] An exported arrow `const` imported through a re-export (`export { f } from`, `export * from`) crashes (SIGBUS): the importer calls the global as a function. (2026-12-14: an imported name is followed to the module that declares it, `resolve-import/export-origin.ts`; `src/test/export-forms.test.ts`)
+- [x] A renamed list export (`export { g as h }`) cannot be imported under its new name. `export default g` of a local function fails to compile when imported. (2026-12-14: also `export default function f`, whose body was dropped by both backends. A listed plain `function f` is now the symbol `<module>_f` on LLVM, as `export function f` is.)
+- [ ] Exported classes under another name: `export { C as D }` and `export default class C` imported as `E` do not compile (probed 2026-12-14). Renamed exports of types and generics are untested.
+- [ ] `export default <expression>` (`export default 42;`) does not parse.
+- [ ] A variable called `inline` does not parse where it starts an expression (`if (inline && ..)`): the word is taken for the `inline function` keyword.
+- [ ] Exported `const` / `let` symbols are not named after their module: two modules that declare an exported `v` do not link (`duplicate symbol`), even when one is exported as `w`.
 - [ ] A class is not a value in the dialect.
 - [ ] `switch` on a double; switch-based narrowing.
 - [ ] A rest-declared function value implemented with fixed parameters gets its arguments packed into one array.

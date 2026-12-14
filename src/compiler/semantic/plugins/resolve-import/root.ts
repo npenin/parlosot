@@ -276,6 +276,8 @@ export interface CompiledModuleInfo<TNative>
     program: Program;
     exports: Record<PropertyKey, Type<TNative>>;
     imports: Record<string, ImportInfo>;
+    /** the names a local declaration is exported under, for the listed ones (`export { f as g }`) */
+    publicNames?: Map<string, Set<string>>;
     /** Output of the selected target backend. `ir` remains as the LLVM compatibility field. */
     generated?: unknown;
     ir?: unknown;
@@ -404,7 +406,8 @@ export class ImportResolverAnalyzer
                     switch (declaration.type)
                     {
                         case 'function-declaration':
-                            (context.options.compiledModules!.get(context.options.source!)!.output!.exports as Record<string, any>)[(declaration as FunctionDeclaration<LLVMIRType> | ClassDeclaration<LLVMIRType>).name] = {
+                            // (`export default function f` is known as `default`)
+                            (context.options.compiledModules!.get(context.options.source!)!.output!.exports as Record<string, any>)[node.exports?.[0]?.alias ?? (declaration as FunctionDeclaration<LLVMIRType> | ClassDeclaration<LLVMIRType>).name] = {
                                 kind: 'function',
                                 parameters: (declaration as FunctionDeclaration<LLVMIRType>).parameters.map(p => ({
                                     ...p,

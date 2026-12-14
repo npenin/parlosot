@@ -30,7 +30,9 @@ export class ExportDeclarationStatementPlugin extends JavaScriptStatementPlugin<
             if (declaration.statementKind === 'import-declaration')
                 return context.pass(writeExport(node, declaration as unknown as ImportDeclaration, false, context.sourceText));
             const emitted = root.statement(declaration, context);
-            return context.pass(emitted ? `export ${emitted}` : '');
+            // `export default function f`
+            const keyword = node.exports?.[0]?.alias === 'default' ? 'export default' : 'export';
+            return context.pass(emitted ? `${keyword} ${emitted}` : '');
         }
         return context.pass(node.exports?.length ? writeExport(node, undefined, false, context.sourceText) : '');
     }

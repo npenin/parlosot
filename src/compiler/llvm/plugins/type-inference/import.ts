@@ -12,6 +12,7 @@ import type { CompiledModuleInfo, ImportResolverContext } from '../../../semanti
 import { ImportResolverAnalyzer, resolveImportPath } from '../../../semantic/plugins/resolve-import/root.js';
 import { asFailure } from '../../../../parser/parser.js';
 import { lowerSemanticType } from './inferred-type.js';
+import { exportOrigin } from '../../../semantic/plugins/resolve-import/export-origin.js';
 
 export class LLVMTypeInferenceImportStatementPlugin
     extends extendWalker<'llvmInferType', LLVMTypeInferenceContext, LocatedASTNode, Located & ImportDeclaration, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMTypeInferenceAnalyzer>('llvmInferType', function (expression: LocatedASTNode): expression is Located & ImportDeclaration
@@ -93,13 +94,14 @@ export class LLVMTypeInferenceImportStatementPlugin
                         continue;
                     }
                     // `export const x = ..`: a global of the exporting module (a function declaration is a symbol with a body)
-                    const isVariable = exportsVariable(moduleInfo.output!.program, x.name);
+                    const modulePath = resolveImportPath(expression.from, resolveImportContext?.baseDir ?? process.cwd());
+                    const origin = exportOrigin(path => context.modules.get(path)?.output?.program?.statements, modulePath, x.name);
                     context.registerVariable({
                         name: x.alias ?? x.name,
                         exported: false,
                         mutable: false,
                         isExternal: true,
-                        ...(isVariable ? { isGlobal: true, ssa: x.name } : {}),
+                        ...(origin?.isVariable ? { isGlobal: true, ssa: origin.symbol } : {}),
                         type: llvmType,
                     } as never);
                 }
@@ -126,19 +128,4 @@ function ensureModuleInfo(
         return cached;
 
     return ImportResolverAnalyzer.importModule(resolvedPath, (context.executedPhases.resolveImport as ImportResolverContext<LLVMIRType>).options);
-}
-
-/** whether `name` is exported by `program` as a variable (`export const name = ..`, `export { name }`), not as a function or class */
-function exportsVariable(program: { statements: unknown[] } | undefined, name: string): boolean
-{
-    type Declaration = { statementKind?: string; name?: unknown; exported?: boolean; declaration?: Declaration };
-    for (const statement of (program?.statements ?? []) as Declaration[])
-    {
-        // (a listed declaration is a statement of its own, marked `exported` by the type inference of its module)
-        const declaration = statement.statementKind === 'export-declaration' ? statement.declaration
-            : statement.exported ? statement : undefined;
-        if (declaration?.statementKind === 'variable-declaration' && declaration.name === name)
-            return true;
-    }
-    return false;
 }
