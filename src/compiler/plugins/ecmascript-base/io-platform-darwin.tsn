@@ -13,6 +13,9 @@ export const SIGCHLD: number = 20;
 export const CLOCK_MONOTONIC: number = 6;
 /** `O_RDONLY` and the like are the same everywhere; where `struct dirent` keeps its type and its name is not */
 export const DIRENT_TYPE: number = 20;
+/** where `struct stat` keeps the size and the time of the last change (seconds, then nanoseconds), in bytes */
+export const STAT_SIZE: number = 96;
+export const STAT_MTIME: number = 48;
 export const DIRENT_NAME: number = 21;
 
 /** the address of `errno` of the calling thread */

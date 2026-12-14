@@ -11,6 +11,9 @@ native function bcopy(source: u64, destination: Uint32Array, count: u64): void;
 export const SIGCHLD: number = 17;
 export const CLOCK_MONOTONIC: number = 1;
 export const DIRENT_TYPE: number = 18;
+/** where `struct stat` keeps the size and the time of the last change (seconds, then nanoseconds), in bytes */
+export const STAT_SIZE: number = 48;
+export const STAT_MTIME: number = 88;
 export const DIRENT_NAME: number = 19;
 
 export function errnoAddress(): u64

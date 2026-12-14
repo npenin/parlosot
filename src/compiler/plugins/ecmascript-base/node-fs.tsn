@@ -1,8 +1,10 @@
 ///<reference path="../../../llvm.d.ts" />
 
 // `node:fs` (sync subset) written in the language itself; `node:fs` imports resolve to this file.
-import { fopen, fclose, fread, fputc, calloc } from 'std:libc';
-import { Uint8Array } from './uint8array.js';
+import { fopen, fclose, fread, fwrite, fputc, calloc } from 'std:libc';
+import { DIRENT_NAME, STAT_SIZE, STAT_MTIME } from './io-platform.js';
+import { join, dirname } from './node-path.js';
+import { Uint8Array, Uint32Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 
 export function existsSync(path: string): boolean
@@ -74,4 +76,193 @@ export function writeFileSync(path: string, data: string): void
         fputc(byte as i32, file);
     }
     fclose(file);
+}
+
+native function mkdir(path: cstring, mode: i32): i32;
+native function rename(from: cstring, to: cstring): i32;
+native function unlink(path: cstring): i32;
+native function rmdir(path: cstring): i32;
+native function opendir(path: cstring): u64;
+native function readdir(directory: u64): u64;
+native function closedir(directory: u64): i32;
+native function realpath(path: cstring, resolved: Uint8Array): u64;
+native function strncpy(destination: Uint8Array, source: u64, count: u64): u64;
+native function stat(path: cstring, result: Uint32Array): i32;
+native function creat(path: cstring, mode: i32): i32;
+native function write(descriptor: i32, buffer: Uint8Array, count: u64): i64;
+native function close(descriptor: i32): i32;
+
+/** the text of a buffer up to its first NUL, a copy: the buffer is written again */
+function terminated(bytes: Uint8Array): string
+{
+    let length = 0 as u32;
+    while (length < bytes.length && (bytes[length] ?? 0) !== 0)
+        length++;
+    const text = new Uint8Array(length);
+    for (let i = 0 as u32; i < length; i++)
+        text[i] = bytes[i] ?? 0;
+    return new ECMAScriptString(text, 0 as u32);
+}
+
+function isDirectory(path: string): boolean
+{
+    const handle = opendir(path);
+    if (handle === (0 as u64))
+        return false;
+    closedir(handle);
+    return true;
+}
+
+export function mkdirSync(path: string, options?: { recursive?: boolean }): void
+{
+    if (mkdir(path, 511 as i32) === (0 as i32))
+        return;
+    const recursive = options !== undefined && options.recursive === true;
+    if (recursive)
+    {
+        if (isDirectory(path))
+            return;
+        const parent = dirname(path);
+        if (parent !== path && !existsSync(parent))
+            mkdirSync(parent, options);
+        if (mkdir(path, 511 as i32) === (0 as i32) || isDirectory(path))
+            return;
+    }
+    throw new Error("cannot create the directory '" + path + "'");
+}
+
+export function renameSync(from: string, to: string): void
+{
+    if (rename(from, to) !== (0 as i32))
+        throw new Error("cannot rename '" + from + "' to '" + to + "'");
+}
+
+/** the names in a directory, without `.` and `..` */
+function entries(path: string): string[]
+{
+    const handle = opendir(path);
+    if (handle === (0 as u64))
+        throw new Error("ENOENT: no such directory, scandir '" + path + "'");
+    const names: string[] = [];
+    const bytes = new Uint8Array(1024);
+    while (true)
+    {
+        const entry = readdir(handle);
+        if (entry === (0 as u64))
+            break;
+        strncpy(bytes, entry + (DIRENT_NAME as u64), 1023 as u64);
+        const name = terminated(bytes);
+        if (name !== "." && name !== "..")
+            names.push(name);
+    }
+    closedir(handle);
+    return names;
+}
+
+export function readdirSync(path: string, options?: { recursive?: boolean }): string[]
+{
+    const found = entries(path);
+    if (options === undefined || options.recursive !== true)
+        return found;
+    const names: string[] = [];
+    for (let i = 0; i < found.length; i++)
+    {
+        const name = found[i]!;
+        names.push(name);
+        if (isDirectory(join(path, name)))
+        {
+            const nested = readdirSync(join(path, name), options);
+            for (let j = 0; j < nested.length; j++)
+                names.push(join(name, nested[j]!));
+        }
+    }
+    return names;
+}
+
+export function rmSync(path: string, options?: { recursive?: boolean; force?: boolean }): void
+{
+    // (unlinking first: a link to a directory is removed, not followed)
+    if (unlink(path) === (0 as i32))
+        return;
+    if (options !== undefined && options.recursive === true && isDirectory(path))
+    {
+        const found = entries(path);
+        for (let i = 0; i < found.length; i++)
+            rmSync(join(path, found[i]!), options);
+        if (rmdir(path) === (0 as i32))
+            return;
+    }
+    if (options === undefined || options.force !== true)
+        throw new Error("cannot remove '" + path + "'");
+}
+
+export function realpathSync(path: string): string
+{
+    const resolved = new Uint8Array(4096);
+    if (realpath(path, resolved) === (0 as u64))
+        throw new Error("ENOENT: no such file or directory, realpath '" + path + "'");
+    return terminated(resolved);
+}
+
+export class Stats
+{
+    size: number = 0;
+    mtimeMs: number = 0;
+}
+
+export function statSync(path: string): Stats
+{
+    const words = new Uint32Array(64);
+    if (stat(path, words) !== (0 as i32))
+        throw new Error("ENOENT: no such file or directory, stat '" + path + "'");
+    // (both are 64 bits, low word first)
+    const long = (at: number): number => words[at / 4]! + words[at / 4 + 1]! * 4294967296;
+    const stats = new Stats();
+    stats.size = long(STAT_SIZE);
+    stats.mtimeMs = long(STAT_MTIME) * 1000 + long(STAT_MTIME + 8) / 1000000;
+    return stats;
+}
+
+/** the bytes of a file as they are, NULs included */
+export function copyFileSync(from: string, to: string): void
+{
+    const source = fopen(from, "rb");
+    if (source === null)
+        throw new Error("ENOENT: no such file or directory, copyfile '" + from + "'");
+    const target = fopen(to, "wb");
+    if (target === null)
+    {
+        fclose(source);
+        throw new Error("EACCES: cannot open '" + to + "' for writing");
+    }
+    const chunk = calloc(65536 as u32, 1 as u32);
+    while (true)
+    {
+        const got = fread(chunk, 1 as u32, 65536 as u32, source) as u32;
+        if (got === 0)
+            break;
+        fwrite(chunk, 1 as u32, got, target);
+    }
+    fclose(source);
+    fclose(target);
+}
+
+/** a file to write to, `"w"` only */
+export function openSync(path: string, flags: string): number
+{
+    const descriptor = creat(path, 438 as i32) as number;
+    if (descriptor < 0)
+        throw new Error("EACCES: cannot open '" + path + "' for writing");
+    return descriptor;
+}
+
+export function writeSync(descriptor: number, data: string): void
+{
+    const bytes = (data as ECMAScriptString).buffer;
+    write(descriptor as i32, bytes, bytes.length as u64);
+}
+
+export function closeSync(descriptor: number): void
+{
+    close(descriptor as i32);
 }

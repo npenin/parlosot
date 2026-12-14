@@ -2,7 +2,8 @@
 
 // `node:process` (subset) written in the language itself. `argv` needs the `main(argc, argv)` prologue
 // (`llvm/process-entry.ts`), so it is read lazily through a getter, never at module initialisation.
-import { Uint8Array } from './uint8array.js';
+import { Uint8Array, Uint32Array } from './uint8array.js';
+import { readEnvironment } from './io-platform.js';
 import { ECMAScriptString } from './string.js';
 import { tsn_process_argc, tsn_process_argv_at, exit as libcExit, malloc, getcwd, strlen } from 'std:libc';
 
@@ -16,8 +17,52 @@ function fromCString(raw: ptr): string
     return new ECMAScriptString(bytes, 0 as u32);
 }
 
+native function bcopy(source: u64, destination: Uint32Array, count: u64): void;
+native function strnlen(text: u64, limit: u64): u64;
+native function strncpy(destination: Uint8Array, source: u64, count: u64): u64;
+native function getpid(): i32;
+
+/** the variables this process was started with */
+function environment(): Record<string, string | undefined>
+{
+    const found: Record<string, string | undefined> = {};
+    const words = new Uint32Array(2);
+    const address = (): u64 => (words[1]! as u64) * (4294967296 as u64) + (words[0]! as u64);
+    readEnvironment(words);
+    let at = address();
+    while (true)
+    {
+        bcopy(at, words, 8 as u64);
+        const entry = address();
+        if (entry === (0 as u64))
+            return found;
+        const length = strnlen(entry, 1048576 as u64);
+        const bytes = new Uint8Array(length as u32);
+        strncpy(bytes, entry, length);
+        const text: string = new ECMAScriptString(bytes, 0 as u32);
+        const equals = text.indexOf("=");
+        if (equals > 0)
+            found[text.slice(0, equals)] = text.slice(equals + 1);
+        at = at + (8 as u64);
+    }
+}
+
 class Process
 {
+    variables: Record<string, string | undefined> | undefined = undefined;
+
+    get env(): Record<string, string | undefined>
+    {
+        if (this.variables === undefined)
+            this.variables = environment();
+        return this.variables!;
+    }
+
+    get pid(): number
+    {
+        return getpid() as number;
+    }
+
     get argv(): string[]
     {
         const result: string[] = [];

@@ -3,6 +3,7 @@
 import { process } from './node-process.js';
 
 export const sep: string = "/";
+export const delimiter: string = ":";
 
 export function isAbsolute(p: string): boolean
 {
@@ -126,4 +127,25 @@ export function relative(from: string, to: string): string
     for (let i = common; i < b.length; i++)
         out.push(b[i]);
     return out.join("/");
+}
+
+export class ParsedPath
+{
+    root: string = "";
+    dir: string = "";
+    base: string = "";
+    ext: string = "";
+    name: string = "";
+}
+
+export function parse(p: string): ParsedPath
+{
+    const parsed = new ParsedPath();
+    parsed.root = isAbsolute(p) ? "/" : "";
+    parsed.base = basename(p);
+    const dir = dirname(p);
+    parsed.dir = dir === "." && !p.startsWith("./") ? "" : dir;
+    parsed.ext = extname(p);
+    parsed.name = parsed.base.slice(0, parsed.base.length - parsed.ext.length);
+    return parsed;
 }
