@@ -209,6 +209,16 @@ function isStringSource(type: Type<any>): boolean
         || type.kind === 'literal' && type.parent.kind === 'primitive' && type.parent.name === 'string';
 }
 
+/** `toString(): string`, the result written as the primitive or as the `String` class */
+function isPlainToString(type: Type<any> | undefined): boolean
+{
+    if (type?.kind !== 'function' || type.parameters.length)
+        return false;
+    const result = type.returnType as { kind?: string; name?: string } | undefined;
+    return result?.kind === 'primitive' && result.name === 'string'
+        || (result?.kind === 'class' || result?.kind === 'typeRef') && result.name === 'String';
+}
+
 export class TypeInferenceMemberExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<Type<any>>, LocatedASTNode, Located & MemberExpression<any, any, any>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
         function (expression: ExpressionLite | Statement): expression is Located & MemberExpression<any, any, any>
@@ -577,7 +587,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
         // every value has `toString(): string` (a generic `T` or an `any` is dispatched on its tag at runtime)
         if (member === 'toString' && (sourceType.kind === 'typeParam'
             || sourceType.kind === 'typeRef' && !sourceType.base && !sourceType.typeArgs?.length && isTypeParamName(sourceType.name)
-            || sourceType.kind === 'primitive' && (sourceType.name === 'any' || sourceType.name === 'unknown' || sourceType.name === 'number' || sourceType.name === 'boolean')))
+            || sourceType.kind === 'primitive' && (sourceType.name === 'any' || sourceType.name === 'unknown' || sourceType.name === 'number' || sourceType.name === 'boolean')
+            // `symbol`, and a `Symbol` the program only names as a type, have no class imported behind them: held like an `any`
+            || sourceType.kind === 'typeRef' && !sourceType.base && (sourceType.name === 'symbol' || sourceType.name === 'Symbol')))
             return { kind: 'function', parameters: [], returnType: stringType };
         let result: Type<any> | undefined;
         switch (sourceType.kind)
@@ -731,6 +743,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     membersMember.push(TypeInferenceMemberExpressionWalkerPlugin.getMember(candidateType, member, context, loc));
                 if (!context.success)
                     return undefined;
+                // `(string | Symbol).toString()`: the members spell their result `string` or `String`, and the call gives a `string` either way
+                if (member === 'toString' && membersMember.every(isPlainToString))
+                    return { kind: 'function', parameters: [], returnType: stringType };
                 // members of the same type are that type (`v.value` on `{ kind: 'a'; value: number } | { kind: 'b'; value: number }` is a `number`)
                 if (membersMember.every(found => found !== undefined))
                     return unionOf(membersMember as Type<any>[]);
