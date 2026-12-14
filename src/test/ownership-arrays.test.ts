@@ -170,6 +170,72 @@ owned native class Pair { a: Leaf; constructor() { this.a = new Leaf(5 as i32); 
         rejects(`${xs}    let view = borrow readonly xs;\n    view.reverse();`, /readonly/);
     });
 
+    const box = `owned native class Box
+{
+    items: Item[];
+    constructor() { this.items = []; }
+    public add(n: i32): void { this.items.push(new Item(n)); }
+    public total(): i32 { let sum = 0 as i32; for (const x of this.items) sum = sum + x.n; return sum; }
+}`;
+
+    it('is an owned field, destroyed with its holder', () =>
+    {
+        assert.deepEqual(run(`    let b = new Box();
+    b.add(1 as i32);
+    b.add(2 as i32);
+    b.items[0] = ${item(5)};
+    console.log(b.total(), b.items.length);
+    b.items = [${item(7)}];
+    puts("end");`, box), ['drop 1', '7 2', 'drop 5', 'drop 2', 'end', 'drop 7']);
+        rejects(`    let b = new Box();\n    let xs = b.items;`, /cannot be taken out/, box);
+        rejects(`    let b = new Box();\n    b.add(1 as i32);\n    for (const x of b.items) b.add(2 as i32);`, /while it is iterated over/, box);
+        rejects(`    let b = new Box();\n    let v = borrow readonly b.items;\n    b.add(1 as i32);\n    console.log(v.length);`, /borrowed/, box);
+    });
+
+    it('holds a tree of its own class', () =>
+    {
+        assert.deepEqual(run(`    let root = new Tree(1 as i32);
+    let child = new Tree(2 as i32);
+    child.children.push(new Tree(3 as i32));
+    root.children.push(move child);
+    let copy = clone root;
+    console.log(copy.children[0].children[0].n);
+    puts("end");`, `owned native class Tree
+{
+    n: i32;
+    children: Tree[];
+    constructor(n: i32) { this.n = n; this.children = []; }
+    public drop(): void { console.log("tree", this.n); }
+    public clone(): Tree { let t = new Tree(this.n); for (const c of this.children) t.children.push(clone c); return t; }
+}`), ['3', 'end', 'tree 1', 'tree 2', 'tree 3', 'tree 1', 'tree 2', 'tree 3']);
+    });
+
+    it('works across modules', () =>
+    {
+        const library = `export owned native class Job
+{
+    n: i32;
+    constructor(n: i32) { this.n = n; }
+    public drop(): void { console.log("job", this.n); }
+}
+export owned native class Queue { jobs: Job[]; constructor() { this.jobs = []; } }
+export owned function make(): Job[] { let jobs: Job[] = [new Job(1 as i32)]; return jobs; }
+`;
+        const source = `import { Job, Queue, make } from './lib.js';
+export owned function main(): i32
+{
+    let jobs = make();
+    jobs.push(new Job(2 as i32));
+    let q = new Queue();
+    q.jobs.push(new Job(3 as i32));
+    let mine: Job[] = [new Job(4 as i32)];
+    for (const job of jobs) console.log(job.n + mine[0].n);
+    return 0 as i32;
+}
+`;
+        assert.deepEqual(runProgram(source, { 'lib.tsn': library }).trim().split('\n'), ['5', '6', 'job 4', 'job 3', 'job 1', 'job 2']);
+    });
+
     it('refuses what would leave a second owner, or none', () =>
     {
         const xs = `    let xs: Item[] = [${item(1)}];\n`;
@@ -180,7 +246,6 @@ owned native class Pair { a: Leaf; constructor() { this.a = new Leaf(5 as i32); 
         rejects(`${xs}    let ys = [...xs];`, /exactly one owner/);
         rejects(`${xs}    let ys = xs.slice();`, /exactly one owner/);
         rejects(`${xs}    xs.length = 0;`, /cannot be set/);
-        rejects(`    let n = 0;`, /field cannot hold/, 'owned native class Box { items: Item[]; constructor() { this.items = []; } }');
         rejects(`${xs}    xs[xs.length - 1] = ${item(2)};`, /with a number or a variable/);
         rejects(`${xs}    let view = borrow readonly xs;\n    view.push(${item(2)});`, /readonly/);
     });

@@ -188,7 +188,7 @@ export function emitDestructor(context: LLVMCodeGenContext, declaration: unknown
         if (plain)
         {
             // an unset property reads as null, which the destructor ignores
-            emitDestroyCall(context, `${field.className}.__drop`, readProperty(context, self, field.name, fields.find(property => property.name === field.name)!.type.native));
+            emitDestroyCall(context, glueName(field.className), readProperty(context, self, field.name, fields.find(property => property.name === field.name)!.type.native));
             continue;
         }
         const index = fields.findIndex(property => property.name === field.name);
@@ -197,7 +197,7 @@ export function emitDestructor(context: LLVMCodeGenContext, declaration: unknown
         block.instructions.push({ kind: 'gep', result: pointer, type: thisStruct, ptr: self, indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: index, type: i32Type }] });
         const value = context.nextSSA();
         block.instructions.push({ kind: 'load', result: value, type: fieldType, ptr: { kind: 'ssa', name: pointer, type: { kind: 'ptr', to: fieldType } } });
-        emitDestroyCall(context, `${field.className}.__drop`, { kind: 'ssa', name: value, type: fieldType });
+        emitDestroyCall(context, glueName(field.className), { kind: 'ssa', name: value, type: fieldType });
     }
     // the property tables and the object; the prototype belongs to the program
     if (plain)
@@ -423,7 +423,7 @@ function emitCloner(context: LLVMCodeGenContext, className: string, how: 'method
             block.instructions.push({ kind: 'gep', result: pointer, type: thisStruct, ptr: result, indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: index, type: i32Type }] });
             const original = context.nextSSA();
             block.instructions.push({ kind: 'load', result: original, type: fieldType, ptr: slot });
-            const cloned = emitCall(context, `${field.className}.__clone`, fieldType, [{ kind: 'ssa', name: original, type: fieldType }]);
+            const cloned = emitCall(context, glueName(field.className, '__clone'), fieldType, [{ kind: 'ssa', name: original, type: fieldType }]);
             block.instructions.push({ kind: 'store', value: cloned, ptr: slot as never });
         }
     }

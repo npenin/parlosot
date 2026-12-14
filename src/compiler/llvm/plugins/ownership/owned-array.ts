@@ -2,7 +2,7 @@
  * `T[]` of a destructible `T` as the ownership checks see it (stage 7d): a class with one owner, destroyed with what it
  * holds. Its methods are followed by name; any other one is refused, like an unknown method of a destructible object.
  */
-import { typeName, type Node, type Report } from './ast.js';
+import type { Node } from './ast.js';
 import type { ClassInfo } from './analysis.js';
 
 /** how many elements one `push` may be given */
@@ -52,7 +52,7 @@ function methodsOf(array: string, element: string): Map<string, { node: Node, cl
 }
 
 /** to call once the destructible classes are known: gives each its array class, and asks for the array's destructor */
-export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassInfo>, report: Report): void
+export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassInfo>): void
 {
     for (const node of classNodes)
     {
@@ -67,8 +67,4 @@ export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassIn
         });
         node['ownershipDestroy'].array = true;
     }
-    for (const node of classNodes)
-        for (const property of node['properties'] as Node[])
-            if (classes.get(typeName(property['type']) ?? '')?.element !== undefined)
-                report(`A field cannot hold an array that owns its elements yet ('${node['name']}.${property['name']}')`, property['loc'] ?? node['loc']);
 }

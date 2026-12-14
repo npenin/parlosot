@@ -158,6 +158,17 @@ function moduleImports(program: Node): { from: string, imports: { name: string, 
     return found;
 }
 
+/**
+ * The fields holding an object, with its class. Kept on the class as its own module first read them: by the time another
+ * module reads it, the types are those of the backend, where a `T[]` no longer says what it holds
+ */
+function fieldClassesOf(node: Node): [string, string][]
+{
+    if (!node['ownershipFields'])
+        node['ownershipFields'] = node['properties'].filter((p: Node) => !p['static'] && !p['borrow'] && typeName(p['type'])).map((p: Node) => [p['name'], typeName(p['type'])!]);
+    return node['ownershipFields'];
+}
+
 function classInfo(node: Node): ClassInfo
 {
     return {
@@ -166,7 +177,7 @@ function classInfo(node: Node): ClassInfo
         fields: new Set(node['properties'].filter((p: Node) => !p['static']).map((p: Node) => p['name'])),
         scalarFields: new Set(node['properties'].filter((p: Node) => !p['static'] && isScalar(p['type'])).map((p: Node) => p['name'])),
         borrowFields: new Map(node['properties'].filter((p: Node) => p['borrow']).map((p: Node) => [p['name'], { exclusive: p['borrow'] === 'exclusive', className: typeName(p['type'])! }])),
-        fieldClasses: new Map(node['properties'].filter((p: Node) => !p['static'] && !p['borrow'] && typeName(p['type'])).map((p: Node) => [p['name'], typeName(p['type'])!])),
+        fieldClasses: new Map(fieldClassesOf(node)),
         methods: new Map(),
         sole: false,
         hasDrop: false,
@@ -280,7 +291,7 @@ function readDeclarations(program: Node, path: string, modules: Modules | undefi
         return declarations;
 
     findDestructible(classNodes, classes, report);
-    addOwningArrays(classNodes, classes, report);
+    addOwningArrays(classNodes, classes);
     for (const [fn, method] of collectMethods(classNodes, classes, checked))
         methods.set(fn, method);
 
@@ -332,6 +343,9 @@ export function analyseOwnership(program: unknown, report: Report, modules?: Mod
             analysis(declarations, fn, report).run();
 }
 
+/** `T` for `T[]`, else the name itself */
+const elementName = (name: string): string => name.endsWith('[]') ? name.slice(0, name.length - 2) : name;
+
 /**
  * Marks the destructible classes: owned native classes with a `drop()` or a field holding an owned native class, and
  * the classes of those fields.
@@ -346,7 +360,8 @@ function findDestructible(classNodes: Node[], classes: Map<string, ClassInfo>, r
     {
         const info = classes.get(name)!;
         info.hasDrop = (node['methods'] as Node[]).some(method => method['name'] === 'drop' && !method['static']);
-        info.owning = new Map([...info.fieldClasses].filter(([, className]) => owned.has(className) || !local.has(className) && !!classes.get(className)?.sole));
+        // (a field `T[]` is owned as a field `T` is: it makes `T` destructible, and so its array an owning one)
+        info.owning = new Map([...info.fieldClasses].filter(([, className]) => owned.has(elementName(className)) || !local.has(className) && !!classes.get(className)?.sole));
         if (isOwnedMap(name))
         {
             // its arrays are its own business: the values have one owner each, and `discard` destroys them
@@ -368,7 +383,8 @@ function findDestructible(classNodes: Node[], classes: Map<string, ClassInfo>, r
         if (info.sole || !owned.has(name))
             continue;
         info.sole = true;
-        queue.push(...info.owning.values());
+        for (const field of info.owning.values())
+            queue.push(elementName(field));
 
         const node = owned.get(name)!;
         if (node['extends'] || extended.has(name))
@@ -391,7 +407,7 @@ function findDestructible(classNodes: Node[], classes: Map<string, ClassInfo>, r
     {
         changed = false;
         for (const [name, info] of classes)
-            if (local.has(name) && (info.sole || info.plain) && !cannot.has(name) && !info.cloneMethod && (info.plain || info.hasDrop || info.borrowFields.size || [...info.owning.values()].some(field => cannot.has(field))))
+            if (local.has(name) && (info.sole || info.plain) && !cannot.has(name) && !info.cloneMethod && (info.plain || info.hasDrop || info.borrowFields.size || [...info.owning.values()].some(field => cannot.has(elementName(field)))))
             {
                 cannot.add(name);
                 changed = true;
