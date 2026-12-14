@@ -10,7 +10,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 
 /** must give the same IR */
-const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/test-hello.tsn'];
+const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/test-hello.tsn', 'examples/ownership.tsn'];
 /** known not to (ROADMAP.md, self-hosting): reported, and worth moving above once they do */
 const knownDifferent = ['examples/hello-libc.tsn'];
 
