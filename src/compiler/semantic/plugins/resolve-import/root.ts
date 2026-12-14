@@ -31,6 +31,7 @@ import type { TypeInferenceContext } from '../../index.js';
 import type { SourcePosition } from '../../../../parser/types.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { BinaryExpression } from '../../../../parser/expressions/index.js';
+import { reexportImportedNames } from './imported-exports.js';
 import type { ExportDeclaration } from '../../../plugins/statements/export-declaration.js';
 import type { EnumDeclaration } from '../../../plugins/statements/enum-declaration.js';
 import type { TypeAliasDeclaration } from '../../../plugins/ecmascript/type-alias-declaration.js';
@@ -459,6 +460,8 @@ export class ImportResolverAnalyzer
             !!context.options.compiledModules?.get(context.options.source!)?.output,
             context.options.target === CompilationTarget.JavaScript
         );
+        if (context.options.target !== CompilationTarget.JavaScript)
+            reexportImportedNames(node as never);
         for (const statement of node.statements)
         {
             augmentResults(context, this.walk(statement, context, this));

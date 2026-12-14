@@ -27,6 +27,15 @@ function declaredName(declaration: AnyDeclaration): string | undefined
     return declaration.name;
 }
 
+/** a field with no annotation: also `cache = new Map<Node, string>()`, where the class and the arguments are written out (a module of an import cycle reads the field from here) */
+function declaredFieldType(property: AnyDeclaration): Type<any> | undefined
+{
+    const initializer = (property as unknown as { initializer?: { type?: string; callExpression?: { method?: { name?: unknown; value?: unknown }; typeArgs?: Type<any>[] } } }).initializer;
+    const call = initializer?.type === 'instantiate' ? initializer.callExpression : undefined;
+    const className = call?.method?.name ?? call?.method?.value;
+    return typeof className === 'string' && call?.typeArgs?.length ? { kind: 'typeRef', name: className, typeArgs: call.typeArgs } as Type<any> : declaredVariableType(property);
+}
+
 /**
  * The type an exported variable declares without running inference: its annotation, else what its written-out initializer says
  * (`export const f = (x: A): R => ..` is a function, `export const n = 10` the literal `10`, `export let s = 'x'` a string).
@@ -39,11 +48,6 @@ function declaredVariableType(declaration: AnyDeclaration): Type<any> | undefine
     const initializer = variable.initializer;
     if (initializer?.type === 'function-declaration' && initializer.returnType && initializer.parameters?.every(parameter => parameter.declaredType))
         return { kind: 'function', parameters: initializer.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType! })) as never, returnType: initializer.returnType } as Type<any>;
-    // `cache = new Map<Node, string>()`: the class and the arguments are written out (a module of an import cycle reads the field from here)
-    const call = (initializer as { callExpression?: { method?: { name?: unknown; value?: unknown }; typeArgs?: Type<any>[] } } | undefined)?.callExpression;
-    const className = call?.method?.name ?? call?.method?.value;
-    if (initializer?.type === 'instantiate' && typeof className === 'string' && call?.typeArgs?.length)
-        return { kind: 'typeRef', name: className, typeArgs: call.typeArgs } as Type<any>;
     if (initializer?.type === 'const')
     {
         const value = initializer.value;
@@ -273,7 +277,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
     // the members first with the types as written, so the shell is usable at once (binding the names below may load other modules, which use it);
     // the loops below replace them with the bound types
     for (const property of declaration.properties)
-        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ?? declaredVariableType(property as never) });
+        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ?? declaredFieldType(property as never) });
     for (const parameter of (declaration.constructor?.parameters ?? []) as unknown as { name: unknown; declaredType?: Type<any>; propertyModifiers?: { isReadonly?: boolean }; optional?: boolean }[])
         if (parameter.propertyModifiers && typeof parameter.name === 'string')
             properties.set(parameter.name, { optional: !!parameter.optional, readonly: !!parameter.propertyModifiers.isReadonly, type: parameter.declaredType ?? { kind: 'primitive', name: 'unknown' } });
@@ -293,7 +297,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
     const typeParamNames = new Set(((declaration.types ?? []) as { name?: string }[]).map(param => param.name));
     const bind = (type: Type<any>): Type<any> => bindReferences(type, declaration.name, targetName => typeParamNames.has(targetName) ? undefined : declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName), 0);
     for (const property of declaration.properties)
-        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ? bind(property.type) : declaredVariableType(property as never) });
+        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ? bind(property.type) : declaredFieldType(property as never) });
     // `constructor(public readonly x: T)` also declares property `x`
     for (const parameter of (declaration.constructor?.parameters ?? []) as unknown as { name: unknown; declaredType?: Type<any>; propertyModifiers?: { isReadonly?: boolean }; optional?: boolean }[])
         if (parameter.propertyModifiers && typeof parameter.name === 'string')
