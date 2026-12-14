@@ -147,9 +147,10 @@ export function collectionAsArray<Kind>(
         return present.length === 1 ? present[0] : type;
     };
     let source = withoutAbsent(sourceType);
-    // a clone named without its class (`Map$String$Number` in a parameter's type): the class holds the type arguments
-    if (source?.kind === 'typeRef' && !source.base && !source.typeArgs?.length && source.name && templateOf(source.name) !== source.name)
-        source = resolveTypeReference(source, context);
+    // a type alias (`type Table = Map<K, V>`), or a clone named without its class (`Map$String$Number` in a parameter's
+    // type): what it stands for holds the type arguments
+    if (source?.kind === 'typeRef' && !source.base && !source.typeArgs?.length && source.name)
+        source = withoutAbsent(resolveTypeReference(source, context));
     const collection = collectionNameOf(source);
     if (collection !== 'Set' && collection !== 'Map' && collection !== 'CollectionIterator')
         return undefined;

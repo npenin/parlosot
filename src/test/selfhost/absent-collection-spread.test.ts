@@ -6,7 +6,8 @@ describe('a collection that may be absent, `?? []`, natively', () =>
 {
     it('is walked when it is there, and empty when it is not', () =>
     {
-        const out = runProgram(`function count(table: { modules?: Map<string, number>, names?: Set<string> }): string
+        const out = runProgram(`type Table = Map<string, number>;
+function count(table: { modules?: Table, names?: Set<string> }): string
 {
     const big = [...table.modules ?? []].filter(([, n]) => n > 1);
     let names = 0;
