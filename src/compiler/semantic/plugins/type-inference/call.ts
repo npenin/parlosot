@@ -583,7 +583,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
             const methodResult = walker.inferType(expression.method as ExpressionLite as LocatedASTNode, context, walker, previous);
             augmentResults(context, methodResult);
             // a computed name (`o["a" + b](x)`) may be replaced by the operator that typed it (a concatenation is a call)
-            if (expression.source && methodResult.success && methodResult.output
+            // the same for a callee an operator hands back as another node (`(hook as Emit)(1)` is `hook`, retyped)
+            if ((expression.source || isComputedCallee(expression.method)) && methodResult.success && methodResult.output
                 && ![ExpressionType.ConstantExpression, ExpressionType.ParameterExpression].includes((expression.method as { type?: ExpressionType }).type as ExpressionType))
                 (expression as { method: unknown }).method = methodResult.output;
 
@@ -1140,7 +1141,9 @@ function oneOf(type: Type<any>): Type<any>
 export function isComputedCallee(method: unknown): boolean
 {
     const type = (method as { type?: unknown }).type;
-    return type === 'function-declaration' || type === ExpressionType.CallExpression || type === ExpressionType.MemberExpression;
+    // (an operator's result as well: `(hook as Emit)(1)`, `(a || b)(1)`)
+    return type === 'function-declaration' || type === ExpressionType.CallExpression || type === ExpressionType.MemberExpression
+        || type === ExpressionType.BinaryExpression || type === ExpressionType.TernaryExpression;
 }
 
 /** `fs[0](x)` / `fs[i](x)` parse as the call of a method of `fs`: on an array, the callee is the element */
