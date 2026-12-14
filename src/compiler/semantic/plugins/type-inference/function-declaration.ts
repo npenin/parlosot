@@ -72,9 +72,6 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             // its class has to be a declaration of the module
             if (statement.isGenerator && functionStack.length)
                 return context.reportRecoverableError("A 'function*' is only supported at the top level of a module", statement.loc) as never;
-            // `async` functions are rewritten the same way (an anonymous or nested one is not supported yet)
-            if (statement.isAsync && (functionStack.length || statement.name.startsWith('anonymous<')))
-                return context.reportRecoverableError("An 'async' function is only supported at the top level of a module", statement.loc) as never;
             const yields: Type<any>[] = [];
             const declaredReturn = statement.returnType;
             let returned: Type<any>[] = [];
@@ -285,7 +282,16 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                         return context.reportRecoverableError(error.message, error.node['loc']) as never;
                     throw error;
                 }
-                return walker.inferType(statement as unknown as LocatedASTNode, context, walker) as never;
+                const lowered = walker.inferType(statement as unknown as LocatedASTNode, context, walker);
+                // the walk of the rewritten function gives a bare `Promise`: an arrow or a nested function is typed by what that walk
+                // says (a top-level one by its signature above), so what the promise holds is put back
+                const type = context.getType(statement) as Type<any> | undefined;
+                if (type?.kind === 'function')
+                    context.setType(statement, { ...type, returnType: result });
+                const rebound = typeof statement.name === 'string' ? context.lookupVariable(statement.name) : undefined;
+                if (rebound?.type.kind === 'function')
+                    rebound.type = { ...rebound.type, returnType: result };
+                return lowered as never;
             }
 
             // the hoisted binding of a top-level function without annotation was registered as returning `void`: it returns what its body returned

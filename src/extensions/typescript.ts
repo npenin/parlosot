@@ -191,7 +191,7 @@ export const TypeScriptExtension: Extension<any> = {
             {
                 // the hook is handed the unary expression itself, not what it applies to
                 const exp = (node as { type?: string }).type === 'unary' ? (node as unknown as UnaryExpression).operand as typeof node : node;
-                if (!context.functionStack?.at(0)?.modifiers.isAsync)
+                if (!context.functionStack?.at(-1)?.modifiers.isAsync)
                     context.reportRecoverableError('await can be used only in the context of async', exp.loc);
                 // what an `async` function's promise is known to hold (see its inference); the rewrite casts to it
                 const awaited = Object.assign(new UnaryExpression(exp, 'await'), { loc: node.loc }) as UnaryExpression & { awaitedType?: unknown };
