@@ -14,7 +14,11 @@ Done tasks were left out, as were tasks that are obsolete. See "Sources" at the 
 
 The fixed point was reached on 2026-12-09. The Node-built and native-built compilers write the same IR for all 396 files (2026-12-10).
 
-- [ ] Native `tsn` from `src/cli.ts` (entry `src/cli-native.ts`, driver `src/cli/driver.ts`, built-in extensions linked in). Blocked: the self-compile fails at `76d3819e` (`_type-match.ts:2137` `+`, `Buffer.byteLength` in `ecmascript-string-cstring.ts`, `Set.values().next()` in `binary-emit.ts`).
+- [ ] Native `tsn` from `src/cli.ts` (entry `src/cli-native.ts`, driver `src/cli/driver.ts`, built-in extensions linked in). Waits for the async core (§4): no blocking calls behind settled promises.
+- [x] The compiler compiles itself again and runs (2026-12-14). `pnpm selfhost:check` (`tools/selfhost-check/`) compares the IR of the native-built and the Node-built driver.
+- [ ] `selfhost:check`: `examples/hello-libc.tsn` differs (an argument of `TypedArray$u8.slice` is `%class.Value*` natively, `double` on Node) and `examples/ownership.tsn` crashes natively (emit of `error.tsn`, `plain_class_emitPlainClassSupport`, null read).
+- [ ] The self-compiled compiler took about 5x Node's time on hello-world (29 s against 5.5 s, built without `-O`, machine busy; 2026-12-14). Parse is 1.6% of a self-compile on Node, emit 70%.
+- [ ] Native gaps (2026-12-14): an unannotated arrow parameter in an object literal property typed by an interface prints empty; `known.path + known.imports.length` with `known` from `??=` leaves `_toString` undefined at link; `+` with an `any`'s `length` fails inference; `>>` on an `Int32Array` element has no overload; `new BigInt64Array(4)` fails inference.
 - [ ] Later goal (user): a more dynamic compiler that accepts extensions at run time, native `tsn` included (today `StaticExtensionLoader` refuses them; replace its `loadExtension`).
 - [ ] Native output: a dynamic (`any`) value passed to a `cstring` parameter (`puts(x)`) prints empty.
 - [ ] Native output: `const n: number = system('exit 3')` (a C `i32` result into a `number`) reads 0; through `as i32` first it is right.
@@ -227,6 +231,7 @@ Stages 0 to 6 are done.
 - [ ] 7e. `take` / swap out of an owned field.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
 - [ ] 7g. Hand an owned value to C and back; C calling owned callbacks.
+- [ ] An owned local or `borrow` parameter cannot live across `await` (error, probed 2026-12-14). An imported owned class is still unchecked and never dropped (7a, probed again).
 - [ ] 7h. Borrow limits: a field borrowed alone, values holding borrows returned or stored, methods with inheritance or overloading.
 - [ ] 7i. Strict (freestanding) mode: what ownership cannot follow is an error.
 - [ ] Remove the dead `OwnershipAnalyzer` / `lifetime` / `borrow-checker` scaffolding (ask before editing `llvm.ts`).
