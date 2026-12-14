@@ -27,10 +27,10 @@ function emitDestroyCall(context: LLVMCodeGenContext, name: string, value: LLVMI
     });
 }
 
-/** `T.__drop`; for the owning array `T[]`, `T$array.__drop` */
-function destructorName(glue: string): string
+/** `T.__drop` or `T.__clone`; for the owning array `T[]`, `T$array.__drop` */
+function glueName(glue: string, member: '__drop' | '__clone' = '__drop'): string
 {
-    return glue.endsWith('[]') ? `${glue.slice(0, glue.length - 2)}$array.__drop` : `${glue}.__drop`;
+    return glue.endsWith('[]') ? `${glue.slice(0, glue.length - 2)}$array.${member}` : `${glue}.${member}`;
 }
 
 /** `free(value)`; a moved-out local holds null, which `free` ignores. A destructible class has its own destructor. */
@@ -38,7 +38,7 @@ export function emitFree(context: LLVMCodeGenContext, value: LLVMIRValue, glue?:
 {
     if (glue)
     {
-        emitDestroyCall(context, destructorName(glue), value);
+        emitDestroyCall(context, glueName(glue), value);
         return;
     }
     const raw = castArrayValue(context, value, bytePointer);
@@ -101,7 +101,7 @@ export function emitClone(context: LLVMCodeGenContext, source: LLVMIRValue, { cl
 {
     if (how === 'shallow')
         return emitCopy(context, source as never);
-    return emitCall(context, how === 'glue' ? `${className}.__clone` : `${className}.clone`, source.type, [source]);
+    return emitCall(context, how === 'glue' ? glueName(className, '__clone') : `${className}.clone`, source.type, [source]);
 }
 
 /** What the analysis asked for on a use of local `name`, whose value `value` was just loaded */
@@ -209,73 +209,132 @@ export function emitDestructor(context: LLVMCodeGenContext, declaration: unknown
 
     if (ownershipDestroy.array)
         emitArrayDestructor(context, className, thisType);
+    if (ownershipDestroy.array && ownershipDestroy.clone)
+        emitArrayCloner(context, className, thisType);
     if (ownershipDestroy.clone)
         emitCloner(context, className, ownershipDestroy.clone, ownershipDestroy.fields, fields, thisStruct);
 }
 
 /**
- * Writes `C$array.__drop(array)`, the destructor of an owning `C[]`: nothing for null, else each element's destructor in
- * index order, then `free` of the elements and of the array.
+ * The function `C$array.__drop` or `C$array.__clone`: `this` is the array; `write` gets the helpers to read it and to loop
+ * over its elements. Returns null (or nothing) for a null array.
  */
-function emitArrayDestructor(context: LLVMCodeGenContext, className: string, elementType: LLVMIRType): void
+function emitArrayGlue(context: LLVMCodeGenContext, className: string, member: '__drop' | '__clone',
+    write: (array: ArrayGlue) => LLVMIRValue | undefined): void
 {
     ensureArrayType(context);
-    const name = destructorName(`${className}[]`);
+    const name = glueName(`${className}[]`, member);
     const arrayStruct = { kind: 'struct', name: 'class.ECMAScriptArray' } as LLVMIRType;
     const arrayType: LLVMIRType = { kind: 'ptr', to: arrayStruct };
-    const slots: LLVMIRType = { kind: 'ptr', to: bytePointer };
+    const returnType = member === '__clone' ? arrayType : llvmVoidType;
     const self: LLVMIRValue = { kind: 'ssa', name: 'this', type: arrayType };
-    const block: LLVMIRBasicBlock = { kind: 'block', label: context.nextLabel('drop.entry'), instructions: [] };
+    const block: LLVMIRBasicBlock = { kind: 'block', label: context.nextLabel('array.entry'), instructions: [] };
     const declared = context.module.functions.findIndex(existing => existing.name === name && existing.blocks.length === 0);
     if (declared >= 0)
         context.module.functions.splice(declared, 1);
-    context.module.functions.push({ kind: 'function', name, returnType: llvmVoidType, parameters: [{ name: 'this', type: arrayType }], blocks: [block] });
+    context.module.functions.push({ kind: 'function', name, returnType, parameters: [{ name: 'this', type: arrayType }], blocks: [block] });
 
     const outerBlock = context.currentBlock;
     context.currentBlock = block;
     const out = block.instructions;
-    const live = context.nextLabel('drop.live'), loop = context.nextLabel('drop.loop'), body = context.nextLabel('drop.body');
-    const end = context.nextLabel('drop.end'), done = context.nextLabel('drop.done');
+    const live = context.nextLabel('array.live'), none = context.nextLabel('array.null');
     const ssa = (register: string, type: LLVMIRType): LLVMIRValue => ({ kind: 'ssa', name: register, type });
     const int = (value: number): LLVMIRValue => ({ kind: 'const-int', value, type: i32Type });
-    const field = (index: number, type: LLVMIRType): LLVMIRValue =>
+    const address = (array: LLVMIRValue, index: number, type: LLVMIRType): LLVMIRValue =>
     {
         const pointer = context.nextSSA();
-        out.push({ kind: 'gep', result: pointer, type: arrayStruct, ptr: self, indices: [int(0), int(index)] });
+        out.push({ kind: 'gep', result: pointer, type: arrayStruct, ptr: array, indices: [int(0), int(index)] });
+        return ssa(pointer, { kind: 'ptr', to: type });
+    };
+    const load = (pointer: LLVMIRValue, type: LLVMIRType): LLVMIRValue =>
+    {
         const value = context.nextSSA();
-        out.push({ kind: 'load', result: value, type, ptr: ssa(pointer, { kind: 'ptr', to: type }) as never });
+        out.push({ kind: 'load', result: value, type, ptr: pointer as never });
         return ssa(value, type);
+    };
+    const slot = (data: LLVMIRValue, index: LLVMIRValue): LLVMIRValue =>
+    {
+        // (registers are numbered in the order they are written)
+        const slots = castArrayValue(context, data, { kind: 'ptr', to: bytePointer });
+        const pointer = context.nextSSA();
+        out.push({ kind: 'gep', result: pointer, type: bytePointer, ptr: slots, indices: [index] });
+        return ssa(pointer, { kind: 'ptr', to: bytePointer });
+    };
+    const each = (length: LLVMIRValue, body: (index: LLVMIRValue) => void): void =>
+    {
+        const loop = context.nextLabel('array.loop'), inside = context.nextLabel('array.body'), end = context.nextLabel('array.end');
+        const counter = context.nextSSA();
+        const counterPointer = ssa(counter, { kind: 'ptr', to: i32Type }) as never;
+        out.push({ kind: 'alloca', result: counter, type: i32Type });
+        out.push({ kind: 'store', value: int(0), ptr: counterPointer });
+        out.push({ kind: 'br', label: loop }, { kind: 'label', text: loop });
+        const index = load(counterPointer, i32Type);
+        const more = context.nextSSA();
+        out.push({ kind: 'icmp', result: more, type: i32Type, cond: 'slt', left: index, right: length });
+        out.push({ kind: 'condbr', condition: ssa(more, i1Type), thenLabel: inside, elseLabel: end }, { kind: 'label', text: inside });
+        body(index);
+        const next = context.nextSSA();
+        out.push({ kind: 'binop', result: next, op: 'add', left: index, right: int(1), type: i32Type });
+        out.push({ kind: 'store', value: ssa(next, i32Type), ptr: counterPointer });
+        out.push({ kind: 'br', label: loop }, { kind: 'label', text: end });
     };
 
     const isNull = context.nextSSA();
     out.push({ kind: 'icmp', result: isNull, type: arrayType, cond: 'eq', left: self, right: { kind: 'const-null', type: arrayType } });
-    out.push({ kind: 'condbr', condition: ssa(isNull, i1Type), thenLabel: done, elseLabel: live }, { kind: 'label', text: live });
-    const data = field(1, bytePointer);
-    const length = field(2, i32Type);
-    const elements = castArrayValue(context, data, slots);
-    const counter = context.nextSSA();
-    const counterPointer = ssa(counter, { kind: 'ptr', to: i32Type }) as never;
-    out.push({ kind: 'alloca', result: counter, type: i32Type });
-    out.push({ kind: 'store', value: int(0), ptr: counterPointer });
-    out.push({ kind: 'br', label: loop }, { kind: 'label', text: loop });
-    const index = context.nextSSA();
-    out.push({ kind: 'load', result: index, type: i32Type, ptr: counterPointer });
-    const more = context.nextSSA();
-    out.push({ kind: 'icmp', result: more, type: i32Type, cond: 'slt', left: ssa(index, i32Type), right: length });
-    out.push({ kind: 'condbr', condition: ssa(more, i1Type), thenLabel: body, elseLabel: end }, { kind: 'label', text: body });
-    const slot = context.nextSSA();
-    out.push({ kind: 'gep', result: slot, type: bytePointer, ptr: elements, indices: [ssa(index, i32Type)] });
-    const raw = context.nextSSA();
-    out.push({ kind: 'load', result: raw, type: bytePointer, ptr: ssa(slot, slots) as never });
-    emitDestroyCall(context, destructorName(className), castArrayValue(context, ssa(raw, bytePointer), elementType));
-    const next = context.nextSSA();
-    out.push({ kind: 'binop', result: next, op: 'add', left: ssa(index, i32Type), right: int(1), type: i32Type });
-    out.push({ kind: 'store', value: ssa(next, i32Type), ptr: counterPointer });
-    out.push({ kind: 'br', label: loop }, { kind: 'label', text: end });
-    emitFree(context, data);
-    emitFree(context, self);
-    out.push({ kind: 'br', label: done }, { kind: 'label', text: done }, { kind: 'ret' });
+    out.push({ kind: 'condbr', condition: ssa(isNull, i1Type), thenLabel: none, elseLabel: live }, { kind: 'label', text: live });
+    const result = write({ self, arrayType, address, load, slot, each, int });
+    out.push(result ? { kind: 'ret', value: result } : { kind: 'ret' }, { kind: 'label', text: none });
+    out.push(member === '__clone' ? { kind: 'ret', value: { kind: 'const-null', type: arrayType } } : { kind: 'ret' });
     context.currentBlock = outerBlock;
+}
+
+type ArrayGlue = {
+    self: LLVMIRValue,
+    arrayType: LLVMIRType,
+    address: (array: LLVMIRValue, index: number, type: LLVMIRType) => LLVMIRValue,
+    load: (pointer: LLVMIRValue, type: LLVMIRType) => LLVMIRValue,
+    slot: (data: LLVMIRValue, index: LLVMIRValue) => LLVMIRValue,
+    each: (length: LLVMIRValue, body: (index: LLVMIRValue) => void) => void,
+    int: (value: number) => LLVMIRValue,
+};
+
+/**
+ * The destructor of an owning `C[]`: each element's destructor in index order, then `free` of the elements and of the
+ * array.
+ */
+function emitArrayDestructor(context: LLVMCodeGenContext, className: string, elementType: LLVMIRType): void
+{
+    emitArrayGlue(context, className, '__drop', ({ self, address, load, slot, each }) =>
+    {
+        const data = load(address(self, 1, bytePointer), bytePointer);
+        each(load(address(self, 2, i32Type), i32Type), index =>
+            emitDestroyCall(context, glueName(className), castArrayValue(context, load(slot(data, index), bytePointer), elementType)));
+        emitFree(context, data);
+        emitFree(context, self);
+        return undefined;
+    });
+}
+
+/** `clone` of an owning `C[]`: a new array holding a clone of each element */
+function emitArrayCloner(context: LLVMCodeGenContext, className: string, elementType: LLVMIRType): void
+{
+    emitArrayGlue(context, className, '__clone', ({ self, address, load, slot, each, int }) =>
+    {
+        const copy = emitCopy(context, self as never);
+        const data = load(address(self, 1, bytePointer), bytePointer);
+        const length = load(address(self, 2, i32Type), i32Type);
+        const room = emitCall(context, 'calloc', bytePointer, [length, int(8)]);
+        context.currentBlock!.instructions.push({ kind: 'store', value: room, ptr: address(copy, 1, bytePointer) as never });
+        // (the new room holds what the array holds, and no more)
+        context.currentBlock!.instructions.push({ kind: 'store', value: int(0), ptr: address(copy, 4, i32Type) as never });
+        each(length, index =>
+        {
+            const element = castArrayValue(context, load(slot(data, index), bytePointer), elementType);
+            const cloned = emitCall(context, glueName(className, '__clone'), elementType, [element]);
+            context.currentBlock!.instructions.push({ kind: 'store', value: castArrayValue(context, cloned, bytePointer), ptr: slot(room, index) as never });
+        });
+        return copy;
+    });
 }
 
 /** Adds to the one return of the trusted method `name` the instructions `emit` writes. */

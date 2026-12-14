@@ -129,6 +129,47 @@ owned function consume(xs: Item[]): void { puts("consume"); }`), ['2', 'consume'
         rejects(`${xs}    let v = borrow readonly xs.at(0);\n    xs.push(${item(2)});\n    console.log(v.n);`, /borrowed/);
     });
 
+    it('hands out what pop, shift and splice remove, and takes what unshift and splice are given', () =>
+    {
+        assert.deepEqual(run(`    let xs: Item[] = [${item(1)}, ${item(2)}, ${item(3)}, ${item(4)}];
+    xs.unshift(${item(0)});
+    let last = xs.pop();
+    let first = xs.shift();
+    let out = xs.splice(1, 1, ${item(9)});
+    console.log(last.n, first.n, out.length, out[0].n, xs.length, xs[1].n);
+    puts("end");`), ['4 0 1 2 3 9', 'end', 'drop 2', 'drop 0', 'drop 4', 'drop 1', 'drop 9', 'drop 3']);
+    });
+
+    it('reverses in place', () =>
+    {
+        assert.deepEqual(run(`    let xs: Item[] = [${item(1)}, ${item(2)}];
+    xs.reverse();
+    console.log(xs[0].n, xs[1].n);
+    puts("end");`), ['2 1', 'end', 'drop 2', 'drop 1']);
+    });
+
+    it('clones an array element by element', () =>
+    {
+        const leaf = `owned native class Leaf { n: i32; constructor(n: i32) { this.n = n; } }
+owned native class Pair { a: Leaf; constructor() { this.a = new Leaf(5 as i32); } }`;
+        assert.deepEqual(run(`    let xs: Pair[] = [new Pair(), new Pair()];
+    let ys = clone xs;
+    xs[0] = new Pair();
+    console.log(ys.length, ys[0].a.n);
+    ys.push(new Pair());
+    console.log(xs.length, ys.length);`, leaf), ['2 5', '2 3']);
+        rejects(`    let xs: Item[] = [${item(1)}];\n    let ys = clone xs;`, /Cannot clone/);
+    });
+
+    it('does not let a removed element go unowned, or the array change under a borrow', () =>
+    {
+        const xs = `    let xs: Item[] = [${item(1)}];\n`;
+        rejects(`${xs}    xs.pop();`, /bind this one to a local/);
+        rejects(`${xs}    let v = borrow readonly xs[0];\n    let p = xs.pop();\n    console.log(v.n);`, /borrowed/);
+        rejects(`${xs}    let a = ${item(2)};\n    xs.splice(0, 0, a);\n    console.log(a.n);`, /moved|bind/);
+        rejects(`${xs}    let view = borrow readonly xs;\n    view.reverse();`, /readonly/);
+    });
+
     it('refuses what would leave a second owner, or none', () =>
     {
         const xs = `    let xs: Item[] = [${item(1)}];\n`;

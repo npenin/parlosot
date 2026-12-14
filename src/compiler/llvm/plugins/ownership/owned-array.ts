@@ -18,19 +18,37 @@ export function elementClass(info: ClassInfo | undefined, member: Node | undefin
     return info.element;
 }
 
-/** `push` takes its arguments over */
-function push(array: string, element: string, name: string): Node
+/** one of the array's methods, followed by name: what it takes over, lends and hands out is in its signature */
+function method(array: string, name: string, parameters: Node[], returns?: { type: string, borrow?: 'exclusive' | 'readonly' }): Node
 {
-    const parameters: Node[] = [];
-    for (let i = 0; i < rest; i++)
-        parameters.push({ name: `item${i}`, declaredType: { name: element } });
-    return { type: 'function-declaration', name, parameters, ownershipTrusted: true, className: array };
+    const signature: Node = { type: 'function-declaration', name, parameters, ownershipTrusted: true, className: array, visibility: 'public' };
+    if (returns)
+        signature['returnType'] = { name: returns.type };
+    if (returns?.borrow)
+        signature['returnBorrow'] = { exclusive: returns.borrow === 'exclusive' };
+    return signature;
 }
 
-/** `at(index)` lends an element, as `array[index]` does */
-function at(array: string, element: string): Node
+/**
+ * The methods of an owning array of `element`, and whether each needs the array exclusively. What `push`, `unshift` and
+ * `splice` are given is moved in; what `pop`, `shift` and `splice` return is the caller's; `at` and `reverse` lend.
+ */
+function methodsOf(array: string, element: string): Map<string, { node: Node, className: string, exclusive: boolean }>
 {
-    return { type: 'function-declaration', name: 'at', parameters: [{ name: 'index' }], returnType: { name: element }, returnBorrow: { exclusive: false }, ownershipTrusted: true, className: array, visibility: 'public' };
+    const taken: Node[] = [];
+    for (let i = 0; i < rest; i++)
+        taken.push({ name: `item${i}`, declaredType: { name: element } });
+    const methods = new Map<string, { node: Node, className: string, exclusive: boolean }>();
+    const add = (exclusive: boolean, node: Node) => methods.set(node['name'], { node, className: array, exclusive });
+    add(true, method(array, 'push', taken));
+    add(true, method(array, 'push1', taken));
+    add(true, method(array, 'unshift', taken));
+    add(true, method(array, 'pop', [], { type: element }));
+    add(true, method(array, 'shift', [], { type: element }));
+    add(true, method(array, 'splice', [{ name: 'start' }, { name: 'deleteCount' }, ...taken], { type: array }));
+    add(true, method(array, 'reverse', [], { type: array, borrow: 'exclusive' }));
+    add(false, method(array, 'at', [{ name: 'index' }], { type: element, borrow: 'readonly' }));
+    return methods;
 }
 
 /** to call once the destructible classes are known: gives each its array class, and asks for the array's destructor */
@@ -42,11 +60,9 @@ export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassIn
         if (!classes.get(element)?.sole || !node['ownershipDestroy'])
             continue;
         const name = `${element}[]`;
-        const methods = new Map(['push', 'push1'].map(method => [method, { node: push(name, element, method), className: name, exclusive: true }]));
-        methods.set('at', { node: at(name, element), className: name, exclusive: false });
         classes.set(name, {
             copy: false, plain: false, fields: new Set(['length']), scalarFields: new Set(['length']), borrowFields: new Map(), constructorNode: undefined,
-            fieldClasses: new Map(), methods, sole: true, hasDrop: false, cloneMethod: undefined, cloneable: false, owning: new Map(),
+            fieldClasses: new Map(), methods: methodsOf(name, element), sole: true, hasDrop: false, cloneMethod: undefined, cloneable: classes.get(element)!.cloneable, owning: new Map(),
             storedParameters: new Set(), element,
         });
         node['ownershipDestroy'].array = true;
