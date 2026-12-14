@@ -278,6 +278,9 @@ export const TypeScriptExtension: Extension<any> = {
                     (left as { asConst?: boolean }).asConst = true;
                     return left;
                 }
+                // `x as never` only silences the type checker: the value stays what it is (retyped, it would be no value at all)
+                if ((right as any)?.kind === 'primitive' && (right as any)?.name === 'never')
+                    return left;
                 // A literal is simply retyped; a runtime value needs a real conversion at emit time.
                 const numericTarget = (right as any)?.kind === 'native' || ((right as any)?.kind === 'primitive' && (right as any)?.name === 'number');
                 // ... and so does a cast to a collection: a plain object type holds it in its wrapper (`Value.toPlainObject`)
