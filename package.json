@@ -8,6 +8,8 @@
   "scripts": {
     "selfhost:check": "pnpm build && node tools/selfhost-check/run.mjs",
     "build": "tsc",
+    "build:native": "tsc && node tools/native/build.mjs",
+    "bench:native": "node tools/native/bench.mjs",
     "watch": "tsc --watch",
     "test-specific": "node --enable-source-maps dist/test/support/run-tests.js",
     "test": "node --enable-source-maps dist/test/support/run-tests.js",
