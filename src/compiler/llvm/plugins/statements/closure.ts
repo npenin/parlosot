@@ -54,8 +54,8 @@ function emitSlotEntry(context: LLVMCodeGenContext, concrete: { name: string; re
     const abiParameters: { name: string; type: LLVMIRType }[] = [];
     for (let i = 0; i < explicit.length; i++)
         abiParameters.push({ name: slotName(i), type: slotType });
-    const abiReturn: LLVMIRType = concrete.returnType.kind === 'void' ? concrete.returnType : slotType;
-    const entryFunction = { name: abiName, returnType: abiReturn, parameters: [{ name: '__env', type: bytePointer }, ...abiParameters] };
+    // also when the function returns nothing: its caller may expect a value, and gets `undefined`
+    const entryFunction = { name: abiName, returnType: slotType, parameters: [{ name: '__env', type: bytePointer }, ...abiParameters] };
     if (context.module.functions.some(func => func.name === abiName))
         return entryFunction;
 
@@ -85,7 +85,7 @@ function emitSlotEntry(context: LLVMCodeGenContext, concrete: { name: string; re
             args, type: concrete.returnType,
         });
         if (!result)
-            block.instructions.push({ kind: 'ret' });
+            block.instructions.push({ kind: 'ret', value: { kind: 'const-null', type: slotType } });
         else
         {
             const value: LLVMIRValue = { kind: 'ssa', name: result, type: concrete.returnType };
@@ -198,12 +198,15 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
     // a narrower signature): the extra slots are `undefined`, not what the registers happen to hold. Ignored otherwise.
     while (slotArgs.length < paddedArguments)
         slotArgs.push({ kind: 'const-null', type: slotType });
-    const slotReturn: LLVMIRType = returnType.kind === 'void' ? returnType : slotType;
+    // every entry returns a slot, whether this call wants it or not (on wasm the signature of an indirect call is checked)
+    const slotReturn = slotType;
     const functionType = { kind: 'function' as const, returnType: slotReturn, parameters: [{ name: '__env', type: bytePointer }, ...slotArgs.map((arg, i) => ({ name: slotName(i), type: arg.type }))] };
     const callee = cast(context, 'bitcast', { kind: 'ssa', name: rawFn, type: bytePointer }, { kind: 'ptr', to: functionType });
-    const result = slotReturn.kind === 'void' ? undefined : context.nextSSA();
+    // (named also when unwanted: the call takes a register number)
+    const register = context.nextSSA();
+    const result = returnType.kind === 'void' ? undefined : register;
     context.currentBlock!.instructions.push({
-        kind: 'call', ...(result ? { result } : {}),
+        kind: 'call', result: register,
         func: { kind: 'ssa', name: (callee as { name: string }).name, type: callee.type },
         args: [environment, ...slotArgs], type: slotReturn,
     });
@@ -222,7 +225,7 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
         const kindNumber: LLVMIRValue = coerceNumeric(kind, f64Type, context) ?? kind;
         return callValueFunction(context, 'fromDynamic', [kindNumber, slot, { kind: 'ssa', name: asNumber, type: f64Type }, { kind: 'ssa', name: asFlag, type: i1Type }], returnType);
     }
-    if (result && returnType.kind === 'i1' && slotReturn.kind !== 'void')
+    if (result && returnType.kind === 'i1')
     {
         // a caller that wants a boolean (`some(g => g.items.length)`) may be handed a closure that returns a number: that one is truthy unless 0 / NaN
         const asBoolean = convertResult(context, { kind: 'ssa', name: result, type: slotReturn }, returnType);
