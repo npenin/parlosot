@@ -789,7 +789,8 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     if (options.run)
     {
         console.log('\nRunning:');
-        const exitCode = await runCommand(`./${exeFile}`);
+        // (resolved, not prefixed with `./`: `-o` may be absolute, and a bare name is not looked up in PATH)
+        const exitCode = await runCommand(path.resolve(exeFile));
         console.log(`\nExit code: ${exitCode}`);
     }
 }

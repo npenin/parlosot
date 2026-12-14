@@ -153,7 +153,8 @@ drop it here if it already passes.
   Outside a method it gives "Could not infer type for 'this'". A `this:` annotation neither types `this` nor binds it to the object of the call.
 - [ ] In typed storage, `null` and `undefined` are the same (`x === null` is true for a missing value).
 - [x] `(x as any).y` is still typed as the class of `x` ("cannot access y on P"). (`any` matched the marker parameter of the `x!` overload of `as`, so the cast was read as `x!`; 2026-12-13, `src/test/as-cast.test.ts`)
-- [ ] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127).
+- [x] `-r` with an absolute `-o` path runs `.//abs/path` and fails with "No such file or directory" (exit 127). (2026-12-14, `src/test/cli-run.test.ts`)
+- [ ] A native build whose `-o` path has a space fails at link: the toolchain commands in `cli.ts` are shell strings with unquoted paths.
 - [x] A ternary of string literals or `string | undefined` passed to `puts`, or printed, gives garbage. (2026-12-13: did not reproduce on native arm64, tests in `src/test/selfhost/string-ternary.test.ts`; the self-hosted build, x64 and wasm were not re-checked.)
 - [x] A string-keyed `Map` / `Set` asked for a number crashes. (2026-12-13: `get` / `has` / `delete` find nothing, integer types included; `src/test/selfhost/collection-number-key.test.ts`)
 - [ ] `add` / `set` with a number on a non-empty string-keyed `Map` / `Set` crashes.
