@@ -8,6 +8,7 @@
  * - Parenthesis (grouping)
  */
 
+import { emitAssignmentOperator } from '../compiler/llvm/plugins/statements/assignment-emit.js';
 import { Int32Plugin } from '../parser/plugins/number-plugin.js';
 import { DoubleQuotedStringPlugin } from '../parser/plugins/string-plugin.js';
 import { IdentifierPlugin } from '../parser/plugins/identifier-plugin.js';
@@ -55,6 +56,7 @@ export const BaseExtension: Extension<any> = {
         new BeforeTargetPhaseRoot(),
         operatorPlugin({
             operator: '=',
+            emit: emitAssignmentOperator,
             tokenType: 'operator',
             commutative: false,
             type: 'infix',

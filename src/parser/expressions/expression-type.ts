@@ -19,5 +19,6 @@ export enum ExpressionType
     Instantiate = 'instantiate',
     Format = 'format',
     AssignmentExpression = 'assign',
+    HeldReference = 'held',
     Unknown = 'unknown',
 }

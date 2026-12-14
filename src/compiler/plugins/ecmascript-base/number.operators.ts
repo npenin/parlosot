@@ -1,3 +1,5 @@
+import { heldReference } from "../../../parser/expressions/held-reference-expression.js";
+import { emitAdd, emitSubtract, emitMultiply, emitDivide, emitRemainder, emitExponent, emitBitAnd, emitBitOr, emitBitXor, emitShiftLeft, emitShiftRight, emitUnsignedShiftRight, emitLessThan, emitLessOrEqual, emitGreaterThan, emitGreaterOrEqual, emitLooseEquals, emitStrictEquals, emitLooseNotEquals, emitStrictNotEquals } from '../operator-emit/scalar.js';
 import { coerceNumeric } from '../../llvm/numeric-coerce.js';
 import { f64Type, i32Type, type LLVMIRType, type LLVMIRValue } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { LLVMCodeGenContext } from "../../llvm/codeGenContext.js";
@@ -41,6 +43,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
 
     {
         ...binaryFunction, operator: '+',
+        emit: emitAdd,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!\+)/,
@@ -55,6 +58,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '-',
+        emit: emitSubtract,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!-)/,
@@ -69,6 +73,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '*',
+        emit: emitMultiply,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!\*)/,
@@ -83,6 +88,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '/',
+        emit: emitDivide,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!\/)/,
@@ -97,6 +103,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '%',
+        emit: emitRemainder,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!%)/,
@@ -111,6 +118,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '&',
+        emit: emitBitAnd,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!&)/,
@@ -125,6 +133,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '|',
+        emit: emitBitOr,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!\|)/,
@@ -139,6 +148,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '**',
+        emit: emitExponent,
         tokenType: 'operator',
         type: 'infix',
         associative: false,
@@ -152,6 +162,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '^',
+        emit: emitBitXor,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -165,6 +176,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '<<',
+        emit: emitShiftLeft,
         tokenType: 'operator',
         type: 'infix',
         associative: false,
@@ -178,6 +190,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '>>',
+        emit: emitShiftRight,
         tokenType: 'operator',
         type: 'infix',
         associative: false,
@@ -191,6 +204,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...binaryFunction, operator: '>>>',
+        emit: emitUnsignedShiftRight,
         tokenType: 'operator',
         type: 'infix',
         associative: false,
@@ -221,6 +235,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '>',
+        emit: emitGreaterThan,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!>)/,
@@ -234,6 +249,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '>=',
+        emit: emitGreaterOrEqual,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -246,6 +262,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '<',
+        emit: emitLessThan,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!<)/,
@@ -259,6 +276,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '<=',
+        emit: emitLessOrEqual,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -271,6 +289,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '==',
+        emit: emitLooseEquals,
         tokenType: 'operator',
         // follow: /(?!=)/,
         type: 'infix',
@@ -284,6 +303,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '===',
+        emit: emitStrictEquals,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -296,6 +316,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '!=',
+        emit: emitLooseNotEquals,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!=)/,
@@ -309,6 +330,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
     },
     {
         ...comparisonFunction, operator: '!==',
+        emit: emitStrictNotEquals,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -328,7 +350,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 postfix: true,
                 left: arg.operand,
@@ -341,7 +363,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -353,7 +375,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 left: arg.operand,
                 right:
@@ -365,7 +387,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -377,7 +399,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 postfix: true,
                 left: arg.operand,
@@ -390,7 +412,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -402,7 +424,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 left: arg.operand,
                 right:
@@ -414,7 +436,7 @@ export const numberOperators: Operator<any, ExpressionLite>[] = [
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
 

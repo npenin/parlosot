@@ -1,6 +1,6 @@
 /**
- * `||=` and `&&=` follow JavaScript: they keep the value of an operand, evaluate the right one only when it is
- * assigned, and evaluate the object / index of the target once.
+ * `||=`, `&&=` and `??=` follow JavaScript: they keep the value of an operand and evaluate the right one only when it
+ * is assigned. Every compound assignment evaluates the object / index of its target once.
  * Run with: pnpm build && pnpm test-specific dist/test/logical-assign.test.js
  */
 
@@ -155,5 +155,115 @@ function show(v: number): void { console.log(v); }`)), ['7', '7', '1', '0', '7',
             while (n && !flag) n = n - 1;
             console.log(n);
         `, `function num(v: number): number { return v; }`)), ['a', 'b', 'c', 'd', 'e', 'false', 'f', '0']);
+    });
+
+    it('evaluates the target once in `+=` and the other compound assignments', () =>
+    {
+        assert.deepEqual(run(main(`
+            const list = [1, 2, 3];
+            list[index(0)] += 10;
+            list[index(1)] *= 7;
+            list[index(2)] -= 1;
+            console.log(list[0]);
+            console.log(list[1]);
+            console.log(list[2]);
+            const c = new Counter();
+            holder(c).count += 5;
+            holder(c).name += "b";
+            console.log(c.count);
+            console.log(c.name);
+            let i = 0;
+            list[i++] += 100;
+            console.log(list[0]);
+            console.log(i);
+        `, `class Counter { count: number = 0; name: string = "a"; }
+function index(value: number): number { console.log("index"); return value; }
+function holder(c: Counter): Counter { console.log("holder"); return c; }`)),
+            ['index', 'index', 'index', '11', '14', '2', 'holder', 'holder', '5', 'ab', '111', '1']);
+    });
+
+    it('evaluates the target once in `++` and `--`', () =>
+    {
+        assert.deepEqual(run(main(`
+            const list = [1, 2];
+            console.log(list[index(0)]++);
+            console.log(--list[index(1)]);
+            console.log(list[0]);
+            console.log(list[1]);
+            const c = new Counter();
+            holder(c).count++;
+            console.log(c.count);
+        `, `class Counter { count: number = 0; }
+function index(value: number): number { console.log("index"); return value; }
+function holder(c: Counter): Counter { console.log("holder"); return c; }`)), ['index', '1', 'index', '1', '2', '1', 'holder', '1']);
+    });
+
+    it('reads and writes an accessor once, through an object evaluated once', () =>
+    {
+        assert.deepEqual(run(main(`
+            const b = new Box();
+            holder(b).value += 2;
+            holder(b).value ||= 9;
+            holder(b).value &&= 7;
+            holder(b).value ??= 8;
+            console.log(b.stored);
+        `, `class Box
+{
+    stored: number = 1;
+    get value(): number { console.log("get"); return this.stored; }
+    set value(v: number) { console.log("set"); this.stored = v; }
+}
+function holder(b: Box): Box { console.log("holder"); return b; }`)),
+            ['holder', 'get', 'set', 'holder', 'get', 'holder', 'get', 'set', 'holder', 'get', '7']);
+    });
+
+    it('`??=` assigns only an absent value', () =>
+    {
+        assert.deepEqual(run(main(`
+            let a: string | undefined = undefined; a ??= text("x"); console.log(a);
+            a ??= text("y"); console.log(a);
+            let b: number | undefined = 0; b ??= num(3); console.log(b);
+            let c: number | undefined = undefined; console.log(c ??= num(4)); console.log(c);
+            const list: (string | null)[] = [null, "kept"];
+            list[index(0)] ??= "set";
+            list[index(1)] ??= text("no");
+            console.log(list[0]);
+            console.log(list[1]);
+            const n = new Node();
+            holder(n).label ??= text("first");
+            holder(n).label ??= text("second");
+            console.log(n.label);
+        `, `class Node { label: string | undefined = undefined; }
+function text(value: string): string { console.log("text"); return value; }
+function num(value: number): number { console.log("num"); return value; }
+function index(value: number): number { console.log("index"); return value; }
+function holder(n: Node): Node { console.log("holder"); return n; }`)),
+            ['text', 'x', 'x', '0', 'num', '4', '4', 'index', 'index', 'set', 'kept', 'holder', 'text', 'holder', 'first']);
+    });
+
+    it('evaluates the target once through inline arrays, generators and `any`', () =>
+    {
+        assert.deepEqual(run(main(`
+            const holders = [new Holder()];
+            holders[index(0)].id[index(2)] += 5 as i32;
+            holders[index(0)].id[index(2)] += 1 as i32;
+            console.log(holders[0].id[2]);
+            const list = [1, 2];
+            for (const value of steps(list)) console.log(value);
+            const o: any = { n: 1 };
+            o.n += 2;
+            o["k" + index(1)] ??= "v";
+            o.n ??= 9;
+            console.log(o.n);
+            console.log(o.k1);
+        `, `native class Holder { inline id: i32[4]; }
+function index(value: number): number { console.log("index"); return value; }
+function* steps(list: number[])
+{
+    list[index(0)] += 1;
+    yield list[0];
+    list[index(1)]++;
+    yield list[1];
+}`)), ['index', 'index', 'index', 'index', '6', 'index', '2', 'index', '3', 'index', '3', 'v']);
     });
 });

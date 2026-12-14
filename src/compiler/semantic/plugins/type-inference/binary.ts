@@ -1,4 +1,5 @@
 import { adoptDeclaredTypeArguments } from './_contextual.js';
+import { isHeldReference } from '../../../../parser/expressions/held-reference-expression.js';
 import { TypeInferenceMemberExpressionWalkerPlugin } from './member.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -58,7 +59,7 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
 
                 const shortCircuit = operators.find(
                     (op): op is Operator<any, ExpressionLite> & { type: 'infix'; shortCircuit: 'whenTrue' | 'whenFalse' } =>
-                        op.type === 'infix' && !!op.shortCircuit
+                        op.type === 'infix' && (op.shortCircuit === 'whenTrue' || op.shortCircuit === 'whenFalse')
                 )?.shortCircuit;
 
                 let rightFacts: NarrowingFact<any>[] = [];
@@ -191,7 +192,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 if (inferredType.replace)
                 {
                     const replaceHook = inferredType.replace as unknown as (context: unknown, left: unknown, right: unknown) => unknown;
-                    const newExp = replaceHook(context, expression.left, expression.right) as LocatedASTNode;
+                    const rewritten = replaceHook(context, expression.left, expression.right) as LocatedASTNode;
+                    // a compound assignment holds its target around what it does: that is what is typed
+                    const held = isHeldReference(rewritten) ? rewritten : undefined;
+                    const newExp = held ? held.body as unknown as LocatedASTNode : rewritten;
                     // an operand the operator wrapped in a conversion (`"x" + 1` -> `concat("x", String(1))`) is typed like any call
                     const replacedArguments = (newExp as { arguments?: unknown[] }).arguments;
                     // (`1 + "x"` -> `concat(String(1), "x")`: the left one too)
@@ -206,22 +210,29 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                             replacedArguments[index] = converted.output ?? replacedArguments[index];
                         }
                     }
+                    // `a ||= b` hands back `a || (a = b)`, `a ??= b` what `??` makes of it: typed like the expression it is
+                    if ((newExp as { assigns?: boolean }).assigns)
+                    {
+                        const walked = walker.inferType(newExp, context, walker);
+                        augmentResults(context, walked);
+                        const body = walked.success && walked.output ? walked.output : newExp;
+                        if (!held)
+                            return context.pass(body);
+                        held.body = body as unknown as ExpressionLite;
+                        context.setType(rewritten, context.getType(body as never)!);
+                        return context.pass(rewritten);
+                    }
                     if (!context.getType(newExp))
                         context.setType(newExp, wrapNarrow(inferredType.returnType ?? inferredType, allFacts) ?? inferredType.returnType);
                     // the receiver of a synthesized `ECMAScriptString.concat(a, b)` is typed with it (the call is not always walked again)
                     const receiver = (newExp as { source?: { value?: unknown } }).source;
                     if (receiver && receiver.value === ECMAScriptStringMarker && !context.getType(receiver as never))
                         context.setType(receiver as never, ecmascriptStringType as Type<any>);
-                    // `a ||= b` hands back `a || (a = b)`, which is typed like the expression it is
-                    if ((newExp as { logicalAssignment?: boolean }).logicalAssignment)
-                    {
-                        const walked = walker.inferType(newExp, context, walker);
-                        augmentResults(context, walked);
-                        return context.pass(walked.success && walked.output ? walked.output : newExp);
-                    }
                     // a tree walked again by another inference context types this call from here
                     (newExp as { synthesizedType?: unknown }).synthesizedType = context.getType(newExp);
-                    return context.pass(newExp);
+                    if (held)
+                        context.setType(rewritten, context.getType(newExp)!);
+                    return context.pass(rewritten);
                 }
                 else
                 {
@@ -229,7 +240,7 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     // (an operator declared `resultIsLeft`, `pointer + count`: its result is of the type of its left operand)
                     // `a &&= b` is stored in `a`: a falsy `a` is kept as it is, never turned into the absent value
                     const valueType = (expression.operator === '&&' || expression.operator === '||')
-                        ? logical && expression.operator === '&&' && (expression as { logicalAssignment?: boolean }).logicalAssignment
+                        ? logical && expression.operator === '&&' && (expression as { assigns?: boolean }).assigns
                             ? unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]) : logical
                         : (inferredType as { resultIsLeft?: boolean }).resultIsLeft ? context.getType(expression.left) : undefined;
                     context.setType(expression, wrapNarrow(valueType ?? inferredType.returnType, allFacts) ?? valueType ?? inferredType.returnType);

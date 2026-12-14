@@ -161,7 +161,8 @@ export type InfixOperator<TNativeKind, TCombine extends MaybeLocated> = BaseOper
     // produced by `narrow` (inherited from BaseOperator) if the operator
     // has one, or (for &&/||) simply by the walker concatenating left's and
     // right's own facts, since neither needs to invent anything new.
-    shortCircuit?: 'whenTrue' | 'whenFalse',
+    // `??`: the right operand only runs when the left one is absent, which says nothing about its value (no facts)
+    shortCircuit?: 'whenTrue' | 'whenFalse' | 'whenNullish',
 }
 
 export type Operator<TNativeKind, TCombine extends MaybeLocated = ExpressionLite> =

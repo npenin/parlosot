@@ -1,7 +1,9 @@
+import { emitLooseEquals, emitLooseNotEquals, emitStrictEquals, emitStrictNotEquals } from '../operator-emit/scalar.js';
+import { bothOperands, type BinaryOperands } from '../../llvm/binary-operands.js';
+import type { CompilerResult } from '../../llvm/emit-plugin.js';
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { ExpressionLite } from "../../../parser/expressions/expression.js";
 import { ptr, u8, u16, u32, type FunctionType, type Operator, type Type } from "../../semantic/plugins/type-inference/_types.js";
-import type { LLVMIRValue } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { LLVMCodeGenContext } from "../../llvm/codeGenContext.js";
 import { cast } from "../../llvm/plugins/slots.js";
 import { discriminantNarrow } from "../../semantic/plugins/type-inference/_narrowing.js";
@@ -17,9 +19,10 @@ const comparisonFunction = {
 } satisfies FunctionType<LLVMIRType>;
 
 /** Pointer identity comparison (`a === b`), used by the runtime (Map / Set keys). */
-export const ptrOperators = ['===', '==', '!==', '!='].map((operator): Operator<LLVMIRType, ExpressionLite> => ({
+export const ptrOperators = ([['===', emitStrictEquals], ['==', emitLooseEquals], ['!==', emitStrictNotEquals], ['!=', emitLooseNotEquals]] as const).map(([operator, emit]): Operator<LLVMIRType, ExpressionLite> => ({
     ...comparisonFunction,
     operator,
+    emit,
     tokenType: 'operator',
     type: 'infix',
     associative: false,
@@ -35,9 +38,10 @@ export const ptrOperators = ['===', '==', '!==', '!='].map((operator): Operator<
  * Object identity (`a === b` on two values of the same class type). Declared generic so that the exact
  * overloads (number, string, ...) keep winning over it.
  */
-export const identityOperators = ['===', '==', '!==', '!='].map((operator): Operator<LLVMIRType, ExpressionLite> => ({
+export const identityOperators = ([['===', emitStrictEquals], ['==', emitLooseEquals], ['!==', emitStrictNotEquals], ['!=', emitLooseNotEquals]] as const).map(([operator, emit]): Operator<LLVMIRType, ExpressionLite> => ({
     kind: 'function',
     operator,
+    emit,
     parameters: [
         { name: 'left', rest: false, optional: false, type: { kind: 'typeRef', name: 'T' } },
         { name: 'right', rest: false, optional: false, type: { kind: 'typeRef', name: 'T' } },
@@ -84,14 +88,20 @@ export const pointerOffsetOperators = [u8, u16, u32].map((count): Operator<LLVMI
     precedence: 60,
     associativity: 'left',
     parsingModes: ['expressions'],
-    emit(context: LLVMCodeGenContext, pointer: LLVMIRValue, count: LLVMIRValue): LLVMIRValue
-    {
-        if (pointer.type.kind !== 'ptr')
-            return pointer;
-        // (a `getelementptr` reads its index as signed: the unsigned count is widened with zeros)
-        const widened = cast(context, 'zext', count, { kind: 'i64' });
-        const result = context.nextSSA();
-        context.currentBlock!.instructions.push({ kind: 'gep', result, type: pointer.type.to, ptr: pointer, indices: [widened] });
-        return { kind: 'ssa', name: result, type: pointer.type };
-    },
+    emit: emitPointerOffset,
 } as unknown as Operator<LLVMIRType, ExpressionLite>));
+
+function emitPointerOffset(context: LLVMCodeGenContext, operands: BinaryOperands): CompilerResult
+{
+    const values = bothOperands(operands);
+    if ('failure' in values)
+        return values.failure;
+    const { left: pointer, right: count } = values;
+    if (pointer.type.kind !== 'ptr')
+        return context.pass(pointer);
+    // (a `getelementptr` reads its index as signed: the unsigned count is widened with zeros)
+    const widened = cast(context, 'zext', count, { kind: 'i64' });
+    const result = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'gep', result, type: pointer.type.to, ptr: pointer, indices: [widened] });
+    return context.pass({ kind: 'ssa', name: result, type: pointer.type });
+}

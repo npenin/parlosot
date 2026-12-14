@@ -1599,6 +1599,10 @@ class FunctionAnalysis
                 }
                 break;
             }
+            case 'held':
+                // the target is the node the body reads and writes: seen there
+                this.evaluate(node['body']);
+                return;
             case 'ternary':
                 this.read(node['first']);
                 this.either(() => this.evaluate(node['second']), () => this.evaluate(node['third']));

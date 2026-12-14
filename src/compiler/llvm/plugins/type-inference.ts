@@ -1,4 +1,5 @@
 
+import { LLVMTypeInferenceHeldReferenceWalkerPlugin } from './type-inference/held-reference.js';
 import { collectPendingDeclarations } from '../../semantic/plugins/type-inference/_pending.js';
 import { LLVMTypeInferenceTryStatementPlugin } from './type-inference/try.js';
 import { LLVMTypeInferenceVariableDeclarationWalkerPlugin } from './type-inference/variable-declaration.js';
@@ -78,6 +79,7 @@ export class LLVMTypeInferenceAnalyzer
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceUnaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceTernaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceAssignmentExpressionWalkerPlugin());
+        this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceHeldReferenceWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceMemberExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceConstantExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new LLVMTypeInferenceClassDeclarationPlugin());

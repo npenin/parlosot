@@ -598,6 +598,7 @@ class StringUsageExpressionWalkerPlugin<TType>
                 ExpressionType.UnaryExpression,
                 ExpressionType.TernaryExpression,
                 ExpressionType.AssignmentExpression,
+                ExpressionType.HeldReference,
                 ExpressionType.MemberExpression,
                 ExpressionType.LambdaExpression,
                 ExpressionType.NewExpression,
@@ -773,6 +774,9 @@ class StringUsageExpressionWalkerPlugin<TType>
                         augmentResults(context, composer.walk(ternaryExpr.third as ExpressionLite as Located & ExpressionLite, context, composer));
                         break;
                     }
+                case ExpressionType.HeldReference:
+                    augmentResults(context, composer.walk((expression as unknown as { body: Located & ExpressionLite }).body, context, composer));
+                    break;
                 case ExpressionType.AssignmentExpression:
                     {
                         const assignExpr = expression as Located & AssignmentExpression<Expression>;

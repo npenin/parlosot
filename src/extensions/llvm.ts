@@ -16,6 +16,8 @@ import { ArrayEmitPlugin } from '../compiler/llvm/plugins/parser/array-emit.js';
 import { MemberEmitPlugin } from '../compiler/llvm/plugins/parser/member-emit.js';
 import { TernaryEmitPlugin } from '../compiler/llvm/plugins/expressions/ternary-emit.js';
 import { BinaryExpressionEmitPlugin } from '../compiler/llvm/plugins/expressions/binary-emit.js';
+import { HeldReferenceEmitPlugin } from '../compiler/llvm/plugins/expressions/held-reference-emit.js';
+import { AssignmentEmitPlugin } from '../compiler/llvm/plugins/statements/assignment-emit.js';
 import { UnaryExpressionEmitPlugin } from '../compiler/llvm/plugins/expressions/unary-emit.js';
 
 // import { AdditionOperatorPlugin } from '../compiler/llvm/plugins/operators/addition-emit.js';
@@ -353,6 +355,8 @@ function createEmitPlugins(preset: ExtensionPreset)
         withPresets(new ObjectLiteralEmitPlugin(), PRESET_FULL),
         withPresets(new TernaryEmitPlugin(), PRESET_FULL),
         withPresets(new BinaryExpressionEmitPlugin(), PRESET_MINIMAL),
+        withPresets(new AssignmentEmitPlugin(), PRESET_MINIMAL),
+        withPresets(new HeldReferenceEmitPlugin(), PRESET_MINIMAL),
         withPresets(new UnaryExpressionEmitPlugin(), PRESET_MINIMAL),
         withPresets(new MemberEmitPlugin(), PRESET_FULL),
 

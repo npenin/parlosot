@@ -16,6 +16,7 @@
  */
 
 // String plugins
+import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
 import { isTypeParamName } from '../compiler/semantic/plugins/type-inference/_inheritance.js';
 import { widen } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
 import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
@@ -363,6 +364,7 @@ export const TypeScriptExtension: Extension<any> = {
             }
         }, {
             operator: 'instanceof',
+            emit: emitInstanceofOperator,
             tokenType: 'keyword',
             type: 'infix',
             associativity: 'left',
@@ -489,6 +491,7 @@ export const TypeScriptExtension: Extension<any> = {
                 parsingModes: ['expressions'],
                 precedence: 5,
                 assignable: true,
+                shortCircuit: 'whenNullish',
                 associative: false,
                 commutative: false,
                 distributive: false,
@@ -628,6 +631,7 @@ export const TypeScriptExtension: Extension<any> = {
             },
             {
                 operator: 'in',
+                emit: emitInOperator,
                 tokenType: 'keyword',
                 type: 'infix',
                 associativity: 'left',

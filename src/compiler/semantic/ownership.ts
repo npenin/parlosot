@@ -2,6 +2,7 @@
  * Ownership and lifetime semantic analyzers (Rust-like semantics).
  */
 
+import { OwnershipHeldReferenceWalkerPlugin } from './walkers/ownership/held-reference.js';
 import type { ISemanticContext } from '../../shared/ISemanticContext.js';
 import type { ExpressionLite } from '../../parser/expressions/expression.js';
 import { ExpressionType } from '../../parser/expressions/expression-type.js';
@@ -65,6 +66,7 @@ export class OwnershipAnalyzer<TType>
         this.pluginOverrideRegistry.registerPlugin(new OwnershipUnaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new OwnershipCallExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new OwnershipAssignmentExpressionWalkerPlugin());
+        this.pluginOverrideRegistry.registerPlugin(new OwnershipHeldReferenceWalkerPlugin());
     }
 
     can_ownership(node: LocatedASTNode, context: ISemanticContext<TType>): node is Located & (Program<Located & Statement>)

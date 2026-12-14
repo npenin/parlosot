@@ -1,3 +1,4 @@
+import { emitAdd } from '../operator-emit/scalar.js';
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import { discriminantNarrow } from '../../semantic/plugins/type-inference/_narrowing.js';
 import type { ExpressionLite } from "../../../parser/expressions/expression.js";
@@ -391,6 +392,7 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
         returnType: { kind: 'primitive', name: 'any' },
         tokenType: 'operator',
         operator: '+',
+        emit: emitAdd,
         follow: /(?!\+)/,
         type: 'infix',
         associative: true,

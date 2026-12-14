@@ -1,3 +1,5 @@
+import { heldReference } from "../../../parser/expressions/held-reference-expression.js";
+import { emitAdd, emitSubtract, emitMultiply, emitDivide, emitRemainder, emitBitAnd, emitBitOr, emitLessThan, emitLessOrEqual, emitGreaterThan, emitGreaterOrEqual, emitLooseEquals, emitStrictEquals, emitLooseNotEquals, emitStrictNotEquals } from '../operator-emit/scalar.js';
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
 import type { AssignmentExpression } from "../../../parser/expressions/assignment-expression.js";
 import type { ExpressionLite } from "../../../parser/expressions/expression.js";
@@ -40,6 +42,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
 
     {
         ...binaryFunction, operator: '+',
+        emit: emitAdd,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!\+)/,
@@ -54,6 +57,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '-',
+        emit: emitSubtract,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!-)/,
@@ -68,6 +72,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '*',
+        emit: emitMultiply,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!\*)/,
@@ -82,6 +87,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '/',
+        emit: emitDivide,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!\/)/,
@@ -96,6 +102,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '%',
+        emit: emitRemainder,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!%)/,
@@ -110,6 +117,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '&',
+        emit: emitBitAnd,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!&)/,
@@ -124,6 +132,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...binaryFunction, operator: '|',
+        emit: emitBitOr,
         tokenType: 'operator',
         type: 'infix',
         follow: /(?!\|)/,
@@ -138,6 +147,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '>',
+        emit: emitGreaterThan,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!>)/,
@@ -151,6 +161,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '>=',
+        emit: emitGreaterOrEqual,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -163,6 +174,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '<',
+        emit: emitLessThan,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!<)/,
@@ -176,6 +188,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '<=',
+        emit: emitLessOrEqual,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -188,6 +201,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '==',
+        emit: emitLooseEquals,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!=)/,
@@ -201,6 +215,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '===',
+        emit: emitStrictEquals,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -213,6 +228,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '!=',
+        emit: emitLooseNotEquals,
         tokenType: 'operator',
         type: 'infix',
         // follow: /(?!=)/,
@@ -226,6 +242,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
     },
     {
         ...comparisonFunction, operator: '!==',
+        emit: emitStrictNotEquals,
         tokenType: 'operator',
         type: 'infix',
         associative: true,
@@ -245,7 +262,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 postfix: true,
                 left: arg.operand,
@@ -258,7 +275,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -270,7 +287,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 left: arg.operand,
                 right:
@@ -282,7 +299,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -294,7 +311,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 postfix: true,
                 left: arg.operand,
@@ -307,7 +324,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {
@@ -319,7 +336,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         parsingModes: ['expressions'],
         replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
         {
-            return {
+            return heldReference(arg.operand, {
                 type: ExpressionType.AssignmentExpression,
                 left: arg.operand,
                 right:
@@ -331,7 +348,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
                         loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
                     } as Located & BinaryExpression<ExpressionLite>,
                 loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>
+            } as Located & AssignmentExpression<ExpressionLite>);
         }
     },
     {

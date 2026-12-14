@@ -1,4 +1,5 @@
 import { TypeInferenceYieldStatementWalkerPlugin } from './type-inference/generator.js';
+import { TypeInferenceHeldReferenceWalkerPlugin } from './type-inference/held-reference.js';
 import { boxOptionalDeclarations } from './type-inference/_optional-parameters.js';
 import { formatPosition, type PhaseName, type PhaseSupport, type ScopeInit } from "../../../pipeline/index.js";
 import type { ISemanticContext } from "../../../shared/ISemanticContext.js";
@@ -553,6 +554,7 @@ export class TypeInferenceAnalyzer<TNative>
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceTernaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceYieldStatementWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceAssignmentExpressionWalkerPlugin());
+        this.pluginOverrideRegistry.registerPlugin(new TypeInferenceHeldReferenceWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceSpreadPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceMemberExpressionWalkerPlugin() as any);
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceConstantExpressionWalkerPlugin());

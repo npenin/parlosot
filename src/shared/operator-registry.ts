@@ -1,3 +1,4 @@
+import { heldReference } from '../parser/expressions/held-reference-expression.js';
 import type { InfixOperator, Operator, Type } from "../compiler/semantic/plugins/type-inference/_types.js";
 import { Token } from "../parser/helpers/token.js";
 import type { Parser, StringCursor } from "../parser/parser.js";
@@ -157,93 +158,87 @@ export class OperatorRegistry<Kind>
             //         + `'${compoundSymbol}' is already a distinct registered operator.`
             //     );
 
-            // `a ||= b` / `a &&= b` of a short-circuit operator: not `a = a || b`
+            // an operator that may not need `b` only assigns when it does: `a op (a = b)`, not `a = a op b`
             if ((op as unknown as { shortCircuit?: string }).shortCircuit)
-            {
-                this.registerShortCircuitAssignment(op as InfixOperator<Kind, ExpressionLite>, compoundSymbol);
-                return;
-            }
-
-            this.register({
-                ...op,
-                operator: compoundSymbol,
-                assignable: false,
-                // FIX: precedence/associativity/parsingModes now come from
-                // the ACTUAL assignment operator declaration, not from a
-                // spread of `op` (which was silently inheriting +'s
-                // precedence/associativity for +=, etc).
-                precedence: this.assignmentOperatorDecl.precedence,
-                associativity: (this.assignmentOperatorDecl as InfixOperator<Kind, ExpressionLite>).associativity,
-                parsingModes: this.assignmentOperatorDecl.parsingModes,
-                // Never mirror a compound even if the underlying op is
-                // commutative — the left operand plays a dual role
-                // (assignment target AND left operand of the underlying
-                // op), so swapping is never safe here regardless.
-                commutative: false,
-                replace(context: TypeInferenceContext<Type<Kind>>, left: ExpressionLite, right: ExpressionLite)
-                {
-                    const replaceHook = (op as { replace?: ReplaceHook }).replace;
-                    if (replaceHook)
-                    {
-                        const value = replaceHook(context, left, right) as ExpressionLite;
-                        const assignment = { type: ExpressionType.AssignmentExpression, left, right: value } as Located & AssignmentExpression;
-                        // what the operator typed itself (`??` on an `any`) is also what the assignment gives
-                        const typed = context.getType(value);
-                        if (typed)
-                            context.setType(assignment as never, typed);
-                        return assignment;
-                    }
-                    else
-                        return {
-                            type: ExpressionType.AssignmentExpression,
-                            left,
-                            right: {
-                                type: ExpressionType.BinaryExpression,
-                                left,
-                                right,
-                                operator: op.operator
-                            }
-                        } as Located & AssignmentExpression;
-                }
-            });
+                this.registerAssigningCompound(op as InfixOperator<Kind, ExpressionLite>, compoundSymbol);
+            else
+                this.registerAssignedCompound(op, compoundSymbol);
         }
     }
 
+    /** `a op= b` is `a = a op b`, one for each overload of the operator */
+    private registerAssignedCompound(op: Operator<Kind>, compoundSymbol: string): void
+    {
+        this.register({
+            ...op,
+            ...this.compoundSyntax(),
+            operator: compoundSymbol,
+            replace(context: TypeInferenceContext<Type<Kind>>, left: ExpressionLite, right: ExpressionLite)
+            {
+                const replaceHook = (op as { replace?: ReplaceHook }).replace;
+                const value = replaceHook
+                    ? replaceHook(context, left, right) as ExpressionLite
+                    : { type: ExpressionType.BinaryExpression, left, right, operator: op.operator } as unknown as ExpressionLite;
+                const assignment = { type: ExpressionType.AssignmentExpression, left, right: value } as unknown as ExpressionLite;
+                // what the operator typed itself is also what the assignment gives
+                const typed = replaceHook && context.getType(value);
+                if (typed)
+                    context.setType(assignment as never, typed);
+                return heldReference(left, assignment);
+            }
+        } as unknown as Operator<Kind>);
+    }
+
     /**
-     * `a ||= b` is `a || (a = b)`: the operands keep their values (no parameter types that would cast them to those of
+     * `a op= b` is `a op (a = b)`: the operands keep their values (no parameter types that would cast them to those of
      * the operator) and `b` is only evaluated when it is assigned. Declared once for all the overloads of the operator.
+     * An operator that rewrites itself (`??`) rewrites `a op (a = b)` with its own `replace`.
      */
-    private registerShortCircuitAssignment(op: InfixOperator<Kind, ExpressionLite>, compoundSymbol: string): void
+    private registerAssigningCompound(op: InfixOperator<Kind, ExpressionLite>, compoundSymbol: string): void
     {
         if (this.get(compoundSymbol, 'infix').length)
             return;
         const unknown = { kind: 'primitive', name: 'unknown' } as Type<any>;
-        const assignment = this.assignmentOperator;
+        const assignmentSymbol = this.assignmentOperator;
         this.register({
             ...op,
+            ...this.compoundSyntax(),
             operator: compoundSymbol,
-            assignable: false,
             shortCircuit: undefined,
             narrow: undefined,
-            precedence: this.assignmentOperatorDecl!.precedence,
-            associativity: (this.assignmentOperatorDecl as InfixOperator<Kind, ExpressionLite>).associativity,
-            parsingModes: this.assignmentOperatorDecl!.parsingModes,
-            commutative: false,
             parameters: [{ name: 'left', rest: false, optional: false, type: unknown }, { name: 'right', rest: false, optional: false, type: unknown }],
             returnType: unknown,
             replace(context: TypeInferenceContext<Type<Kind>>, left: ExpressionLite, right: ExpressionLite)
             {
                 const loc = (right as unknown as Located).loc;
-                return {
-                    type: ExpressionType.BinaryExpression,
-                    operator: op.operator,
-                    logicalAssignment: true,
-                    left,
-                    right: { type: ExpressionType.BinaryExpression, operator: assignment, left, right, loc },
-                    loc: { start: (left as unknown as Located).loc?.start, end: loc?.end },
-                } as unknown as ExpressionLite;
+                const assignment = { type: ExpressionType.BinaryExpression, operator: assignmentSymbol, left, right, loc } as unknown as ExpressionLite;
+                const replaceHook = (op as { replace?: ReplaceHook }).replace;
+                // (what the assignment gives is what is assigned: the operator types its result from its operands)
+                const value = context.getType(right);
+                if (replaceHook && value)
+                    context.setType(assignment as never, value);
+                const body = replaceHook
+                    ? replaceHook(context, left, assignment) as ExpressionLite
+                    : { type: ExpressionType.BinaryExpression, operator: op.operator, left, right: assignment, loc: { start: (left as unknown as Located).loc?.start, end: loc?.end } } as unknown as ExpressionLite;
+                // (the operator may give the assignment alone: a `left` that never holds a value)
+                if (body !== assignment)
+                    (body as { assigns?: boolean }).assigns = true;
+                return heldReference(left, body);
             }
         } as unknown as Operator<Kind>);
+    }
+
+    /** the syntax of the assignment operator; never commutative, the left operand being also what is assigned */
+    private compoundSyntax(): Partial<InfixOperator<Kind, ExpressionLite>>
+    {
+        const assignment = this.assignmentOperatorDecl as InfixOperator<Kind, ExpressionLite>;
+        return {
+            precedence: assignment.precedence,
+            associativity: assignment.associativity,
+            parsingModes: assignment.parsingModes,
+            commutative: false,
+            assignable: false,
+        };
     }
 
     registerAll(ops: Operator<Kind>[]): void
