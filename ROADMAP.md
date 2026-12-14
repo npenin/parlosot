@@ -15,7 +15,14 @@ Done tasks were left out, as were tasks that are obsolete. See "Sources" at the 
 The fixed point was reached on 2026-12-09. The Node-built and native-built compilers write the same IR for all 396 files (2026-12-10).
 
 - [x] Native `tsn` from `src/cli.ts` (2026-12-14): `pnpm build:native` (entry `src/cli-native.ts`, driver `src/cli/driver.ts`, built-in extensions linked in), `pnpm bench:native`. It writes IR and executables; no JavaScript target, no external extensions. The I/O is still blocking calls behind settled promises (§4).
-- [ ] Native `tsn` is slower than Node: hello-world to IR takes 7.0 s, 3.7 s built with `-O`, Node 1.5 s (median of 5, M-series, 2026-12-14). Profile it before any parallel work.
+- [ ] Native `tsn` is slower than Node: hello-world to IR takes 5.4 s, 3.1 s built with `-O`, Node 1.1 to 1.3 s (median of 5, M-series, 2026-12-14). Profiled 2026-12-14 (`tsn -O`, before the fixes below): emit 19 to 39 %, parse 22 %, type inference 36 %, writing the IR 13 %; allocation and collection about 28 % of the samples, but turning collection off saves only 7 %.
+  - [x] Cast operator lookup cached, lazy sets and maps in type matching, plugins without a handler skipped: 5.09 s to 4.31 s with `-O`, same IR (`0dfb7ecf`).
+  - [ ] A string costs two or three zeroed allocations (`ArrayBuffer`, view, string): `concat2` and `new Uint8Array` are among the top allocation sites.
+  - [ ] Lookup of a property by a computed name (`plugin[key]`): shape scan and `strcmp`.
+  - [ ] `Map.entries` and iteration build arrays; `push` reallocation is the top allocation site.
+  - [ ] Writing the IR walks every node through the plugin dispatch and joins small strings.
+- [ ] Natively `Date.now()` has a resolution of one second (`date.tsn` uses `time`), so the phase timestamps of native `tsn` say little.
+- [ ] `writeFileSync` writes one byte at a time (`fputc`).
 - [x] Native `tsn` crashed (SIGBUS) on `examples/ownership.tsn` (2026-12-14: `c ? [] : xs.map(…)` was a union of two arrays; fixed with two narrowing bugs behind it, a `throw` guard and `a !== b` taking `a` for `undefined`). Its IR is now the same as Node's.
 - [x] A closure returning nothing (`n => { puts('x'); }`, a named `void` function) gave a truthy value where `V | undefined` was expected, so the self-built compiler wrote `ret i32 undefined` in an array destructor. Every closure entry now returns a slot, null for `void` (2026-12-14, `src/test/selfhost/closure-void-return.test.ts`; `selfhost:check` matches on `examples/ownership.tsn` again). wasm not run with this test.
 - [ ] Natively a typed `string | undefined | null` cannot tell `null` from `undefined` (both are a null pointer): `value === undefined` is true of `null`.
