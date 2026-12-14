@@ -216,6 +216,8 @@ registerHiddenConstructorArguments('Set', (written, slotCode, dataElement) =>
     const types = written.length || dataElement === undefined ? written : [dataElement];
     return [keyKind(types, slotCode), slotCode(types[0])];
 });
+// (nothing to tell it at run time, but like them it has one erased copy for the reference types)
+registerHiddenConstructorArguments('CollectionIterator', () => []);
 // (keep in sync with value.tsn and the constructors of collections.tsn)
 registerSingleArgumentAlias(`${arrayStructName().replace(/^class\./, '')}.push`, `${arrayStructName().replace(/^class\./, '')}.push1`);
 // `a + b` on strings: no array for the two values
@@ -264,6 +266,9 @@ for (const name of ['Int8Array', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uin
     registerImplicitImport({ name, from: runtimeSource('uint8array.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
+// (the copy of `Map` / `Set` made for value types builds the iterator in the program's own module)
+registerImplicitImport({ name: 'CollectionIterator', from: runtimeSource('collections.tsn'), when: 'used', triggeredBy: node =>
+    (node as { type?: unknown; name?: unknown }).type === 'param' && ['Map', 'Set'].includes((node as { name?: string }).name!) });
 registerImplicitImport({ name: 'WeakMap', exportName: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'WeakSet', exportName: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'process', from: 'node:process', when: 'used' });

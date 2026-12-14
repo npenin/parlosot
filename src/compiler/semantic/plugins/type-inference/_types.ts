@@ -662,6 +662,39 @@ function parameterOf(name: string, type: any)
     return { name, optional: false, rest: false, type };
 }
 
+/** what `values()` / `keys()` / `entries()` hand out: typing surface of the runtime class in collections.tsn (like `Map`) */
+export const CollectionIteratorClassType: ClassType<PrimitiveKind> = {
+    kind: 'class',
+    name: 'CollectionIterator',
+    native: true,
+    typeParams: [{ kind: 'typeParam', name: 'T' }],
+    superClass: undefined,
+    interfaces: [],
+    constructors: [],
+    instanceType: { kind: 'object', callSignatures: [], indexSignature: undefined, properties: new Map<PropertyKey, any>() },
+    staticType: { kind: 'object', callSignatures: [], indexSignature: undefined, properties: new Map<PropertyKey, any>() },
+};
+const iteratorOf = (element: Type<PrimitiveKind>): Type<PrimitiveKind> => ({ kind: 'typeRef', name: 'CollectionIterator', base: CollectionIteratorClassType, typeArgs: [element] });
+{
+    const element = typeParamRef('T');
+    const visitor = (returnType: Type<PrimitiveKind>): Type<PrimitiveKind> => ({ kind: 'function', parameters: [parameterOf('value', element), parameterOf('index', numberType)], returnType });
+    const orAbsent: Type<PrimitiveKind> = { kind: 'union', members: [element, undefinedType] };
+    const mapped = method([['fn', visitor(typeParamRef('U'))]], iteratorOf(typeParamRef('U')));
+    (mapped.type as FunctionType<PrimitiveKind>).typeParams = [{ kind: 'typeParam', name: 'U' }];
+    for (const [name, descriptor] of Object.entries({
+        next: method([], { kind: 'object', callSignatures: [], indexSignature: undefined, properties: new Map<PropertyKey, any>([['done', { type: booleanType, optional: false, readonly: true }], ['value', { type: orAbsent, optional: false, readonly: true }]]) }),
+        toArray: method([], arrayOf(element)),
+        map: mapped,
+        filter: method([['fn', visitor(booleanType)]], iteratorOf(element)),
+        some: method([['fn', visitor(booleanType)]], booleanType),
+        every: method([['fn', visitor(booleanType)]], booleanType),
+        find: method([['fn', visitor(booleanType)]], orAbsent),
+        forEach: method([['fn', visitor(voidType)]], voidType),
+        __iterator: method([], arrayOf(element)),
+    }))
+        (CollectionIteratorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+}
+
 export const MapClassType: ClassType<PrimitiveKind> = {
     kind: 'class',
     name: 'Map',
@@ -682,9 +715,9 @@ for (const [name, descriptor] of Object.entries({
     delete: method([['key', typeParamRef('K')]], booleanType),
     clear: method([], voidType),
     forEach: method([['callback', { kind: 'function', parameters: [parameterOf('value', typeParamRef('V')), parameterOf('key', typeParamRef('K')), parameterOf('map', selfRef('Map', MapClassType, ['K', 'V']))], returnType: voidType }]], voidType),
-    keys: method([], arrayOf(typeParamRef('K'))),
-    values: method([], arrayOf(typeParamRef('V'))),
-    entries: method([], arrayOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })),
+    keys: method([], iteratorOf(typeParamRef('K'))),
+    values: method([], iteratorOf(typeParamRef('V'))),
+    entries: method([], iteratorOf({ kind: 'tuple', elements: [{ type: typeParamRef('K') }, { type: typeParamRef('V') }] })),
 }))
     (MapClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
 // `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its entries)
@@ -730,7 +763,8 @@ for (const [name, descriptor] of Object.entries({
     has: method([['value', typeParamRef('T')]], booleanType),
     delete: method([['value', typeParamRef('T')]], booleanType),
     clear: method([], voidType),
-    values: method([], arrayOf(typeParamRef('T'))),
+    values: method([], iteratorOf(typeParamRef('T'))),
+    keys: method([], iteratorOf(typeParamRef('T'))),
     forEach: method([['callback', { kind: 'function', parameters: [parameterOf('value', typeParamRef('T')), parameterOf('again', typeParamRef('T')), parameterOf('set', selfRef('Set', SetClassType, ['T']))], returnType: voidType }]], voidType),
     union: method([['other', selfRef('Set', SetClassType, ['T'])]], selfRef('Set', SetClassType, ['T'])),
 }))
@@ -955,6 +989,7 @@ export const BuiltInTypes = {
     RegExp: RegExpClassType,
     RegExpExecArray: stringArrayType,
     Map: MapClassType,
+    CollectionIterator: CollectionIteratorClassType,
     Set: SetClassType,
     Object: ObjectGlobalType,
     String: StringGlobalType,

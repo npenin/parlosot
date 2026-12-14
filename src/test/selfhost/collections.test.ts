@@ -72,14 +72,14 @@ describe('Map / Set (runtime)', () =>
         assert.equal(out, '200\nhas 10\n');
     });
 
-    it('keys() and values() return arrays in insertion order', () =>
+    it('keys() and values() walk in insertion order', () =>
     {
         const out = runProgram(program(`
     const m = new Map<string, number>();
     m.set("x", 1);
     m.set("y", 2);
-    const ks = m.keys();
-    const vs = m.values();
+    const ks = [...m.keys()];
+    const vs = [...m.values()];
     puts(ks[0]);
     puts(ks[1]);
     puts(vs[1].toString());
@@ -98,7 +98,7 @@ describe('Map / Set (runtime)', () =>
     if (s.has("y")) puts("has y");
     s.delete("x");
     puts(s.size.toString());
-    puts(s.values()[0]);`));
+    puts([...s.values()][0]);`));
         assert.equal(out, '2\nhas y\n1\ny\n');
     });
 

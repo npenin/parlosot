@@ -85,9 +85,39 @@ export function convertToIterable<Kind>(
         return present.length === 1 ? present[0] : type;
     };
     const target = withoutAbsent(targetType);
-    if (target?.kind !== 'typeRef' || target.base?.kind !== 'generic' || (target.base as { name?: string }).name !== 'Iterable')
+    const iterableTarget = target?.kind === 'typeRef' && target.base?.kind === 'generic' && (target.base as { name?: string }).name === 'Iterable';
+    // an iterator is not an array: what TypeScript accepts where an array is written here (`new Set(map.keys())`) is an `Iterable` there
+    const arrayTarget = target?.kind === 'typeRef' && target.name === 'Array' && collectionNameOf(withoutAbsent(sourceType)) === 'CollectionIterator';
+    if (!iterableTarget && !arrayTarget)
         return undefined;
     return collectionAsArray(expression, sourceType, context, infer);
+}
+
+/** `Map`, `Set` or `CollectionIterator`, as a type names it */
+function collectionNameOf<Kind>(type: Type<Kind> | undefined): string
+{
+    return templateOf(type?.kind === 'class' ? type.name : type?.kind === 'typeRef' ? (type.base?.kind === 'class' ? type.base.name : type.name ?? '') : '');
+}
+
+/**
+ * `c ? map.values() : []`, `c ? set.values() : items`: TypeScript allows of the result only what an iterator and an array share, so the
+ * iterator branch is walked into its array. `undefined` when `branch` is no iterator, or `other` is no array.
+ */
+export function iteratorBesideArray<Kind>(branch: ExpressionLite, other: ExpressionLite, context: TypeInferenceContext<Kind>,
+    infer: (node: ExpressionLite) => ExpressionLite | undefined): ExpressionLite | undefined
+{
+    const present = (node: ExpressionLite): Type<Kind> | undefined =>
+    {
+        const type = context.getType(node);
+        const members = type?.kind === 'union' ? type.members.filter(member => !(member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'))) : undefined;
+        return members?.length === 1 ? members[0] : type;
+    };
+    if (collectionNameOf(present(branch)) !== 'CollectionIterator')
+        return undefined;
+    const beside = present(other);
+    // (`string[]` is a reference named after what it holds, to the array class)
+    const names = beside?.kind === 'class' ? [beside.name] : beside?.kind === 'typeRef' ? [beside.name, (beside.base as { name?: string } | undefined)?.name] : [];
+    return names.includes('Array') || beside?.kind === 'tuple' ? collectionAsArray(branch, context.getType(branch), context, infer) : undefined;
 }
 
 /** `...set` / `...map` in an array literal: the collection as its `values()` / `entries()` (an array) */
@@ -109,17 +139,17 @@ export function collectionAsArray<Kind>(
     // a clone named without its class (`Map$String$Number` in a parameter's type): the class holds the type arguments
     if (source?.kind === 'typeRef' && !source.base && !source.typeArgs?.length && source.name && templateOf(source.name) !== source.name)
         source = resolveTypeReference(source, context);
-    const collection = templateOf(source?.kind === 'class' ? source.name : source?.kind === 'typeRef' ? (source.base?.kind === 'class' ? source.base.name : source.name) : '');
-    if (collection !== 'Set' && collection !== 'Map')
+    const collection = collectionNameOf(source);
+    if (collection !== 'Set' && collection !== 'Map' && collection !== 'CollectionIterator')
         return undefined;
     const typeArgs = source?.kind === 'class' ? (source.appliedTypeArgs ?? source.cloneTypeArgs) : source?.kind === 'typeRef' ? (source.typeArgs?.length ? source.typeArgs : source.base?.kind === 'class' ? source.base.cloneTypeArgs : undefined) : undefined;
-    const element: Type<Kind> | undefined = collection === 'Set' ? typeArgs?.[0] : typeArgs?.[0] && typeArgs[1]
+    const element: Type<Kind> | undefined = collection !== 'Map' ? typeArgs?.[0] : typeArgs?.[0] && typeArgs[1]
         ? { kind: 'tuple', elements: [{ type: typeArgs[0] }, { type: typeArgs[1] }] } as unknown as Type<Kind> : undefined;
     if (!element)
         return undefined;
     const loc = (expression as { loc?: unknown }).loc;
     const absent = withoutAbsent(sourceType) !== sourceType;
-    const call = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression(collection === 'Map' ? 'entries' : 'values'), { loc }) as never, [], absent), { loc });
+    const call = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], absent), { loc });
     // fully inferred when the caller can (the node is then like one the parser wrote); typed by hand otherwise
     const inferred = infer?.(call as unknown as ExpressionLite);
     if (inferred)

@@ -1,3 +1,4 @@
+import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_implicit-casts.js';
 /**
  * TypeScript Extension
  * 
@@ -525,6 +526,18 @@ export const TypeScriptExtension: Extension<any> = {
                     const leftType = (context as { getType?: (node: ExpressionLite) => Type<any> | undefined }).getType?.(left);
                     if (leftType?.kind === 'primitive' && (leftType.name === 'never' || leftType.name === 'undefined' || leftType.name === 'null'))
                         return right;
+                    // `map?.values() ?? []`: TypeScript allows of the result what an iterator and an array share, so it is walked as an array
+                    const literal = right as { type?: unknown; newType?: string; init?: unknown[] };
+                    let walked: Type<any> | undefined;
+                    if (literal.type === ExpressionType.NewExpression && literal.newType === '[' && literal.init?.length === 0)
+                    {
+                        const asArray = collectionAsArray(left, leftType, context as never) as typeof left | undefined;
+                        if (asArray)
+                        {
+                            left = asArray;
+                            walked = (context as unknown as { getType(node: ExpressionLite): Type<any> | undefined }).getType(asArray);
+                        }
+                    }
                     const coalesced = {
                         type: ExpressionType.TernaryExpression,
                         operator: '?:',
@@ -541,7 +554,9 @@ export const TypeScriptExtension: Extension<any> = {
                     // `a ?? b` with a `b` that may be absent too: a number or a boolean can only say so if the type does
                     const absentNumber = !!leftType && leftType.kind === 'union' && !!fallback && (isAbsent(fallback) || fallback.kind === 'union' && fallback.members.some(isAbsent))
                         && leftType.members.some(member => member.kind === 'primitive' && (member.name === 'number' || member.name === 'boolean'));
-                    if (isAny(leftType))
+                    if (walked)
+                        typedContext.setType(coalesced, walked);
+                    else if (isAny(leftType))
                         typedContext.setType(coalesced, anyType);
                     else if (absentNumber)
                         typedContext.setType(coalesced, unionOf([...(leftType as UnionType<any>).members.filter(member => !isAbsent(member)), fallback!]));

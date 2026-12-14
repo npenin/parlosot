@@ -220,6 +220,112 @@ export class KeyIndex
     }
 }
 
+/**
+ * What `values()`, `keys()` and `entries()` of a `Map` or a `Set` hand out. It walks a copy made when it was asked for (the
+ * collection changing afterwards is not seen), and `map` / `filter` / `flatMap` run at once rather than on demand.
+ */
+export native class CollectionIterator<T>
+{
+    // the slots as the collection holds them: a string stays tagged, so that the copy can also be read as `any`
+    private slots: JSValue[];
+    private cursor: number;
+
+    constructor(slots: JSValue[])
+    {
+        this.slots = slots;
+        this.cursor = 0;
+    }
+
+    next(): { done: boolean; value: T | undefined }
+    {
+        if (this.cursor >= this.slots.length)
+            return { done: true, value: undefined };
+        const value = this.slots[this.cursor] as T;
+        this.cursor = this.cursor + 1;
+        return { done: false, value: value };
+    }
+
+    /** the values not yet handed out; the iterator is then done */
+    toArray(): T[]
+    {
+        const result: JSValue[] = [];
+        for (let i = this.cursor; i < this.slots.length; i++)
+            result.push(this.slots[i]);
+        this.cursor = this.slots.length;
+        return result as ptr as T[];
+    }
+
+    /** `for..of`, spread and `Array.from` walk this */
+    [Symbol.iterator](): T[]
+    {
+        return this.toArray();
+    }
+
+    // (not generic here: a slot holds whatever the callback returns, and the typing surface in `_types.ts` says what that is)
+    map(fn: (value: T, index: number) => T): CollectionIterator<T>
+    {
+        const values = this.toArray();
+        const result: JSValue[] = [];
+        for (let i = 0; i < values.length; i++)
+            result.push(fn(values[i] as T, i) as JSValue);
+        return new CollectionIterator<T>(result);
+    }
+
+    filter(fn: (value: T, index: number) => boolean): CollectionIterator<T>
+    {
+        const values = this.toArray();
+        const result: JSValue[] = [];
+        for (let i = 0; i < values.length; i++)
+            if (fn(values[i] as T, i))
+                result.push(values[i] as JSValue);
+        return new CollectionIterator<T>(result);
+    }
+
+    // (these three stop at the value that decides, and leave the rest to be walked)
+    some(fn: (value: T, index: number) => boolean): boolean
+    {
+        for (let index = 0; this.cursor < this.slots.length; index++)
+        {
+            const value = this.slots[this.cursor] as T;
+            this.cursor = this.cursor + 1;
+            if (fn(value, index))
+                return true;
+        }
+        return false;
+    }
+
+    every(fn: (value: T, index: number) => boolean): boolean
+    {
+        for (let index = 0; this.cursor < this.slots.length; index++)
+        {
+            const value = this.slots[this.cursor] as T;
+            this.cursor = this.cursor + 1;
+            if (!fn(value, index))
+                return false;
+        }
+        return true;
+    }
+
+    find(fn: (value: T, index: number) => boolean): T | undefined
+    {
+        for (let index = 0; this.cursor < this.slots.length; index++)
+        {
+            const value = this.slots[this.cursor] as T;
+            this.cursor = this.cursor + 1;
+            if (fn(value, index))
+                return value;
+        }
+        return undefined;
+    }
+
+    forEach(fn: (value: T, index: number) => void): void
+    {
+        const values = this.toArray();
+        for (let i = 0; i < values.length; i++)
+            fn(values[i] as T, i);
+    }
+}
+
 export native class Map<K, V>
 {
     keySlots: JSValue[];
@@ -353,24 +459,24 @@ export native class Map<K, V>
     }
 
     // (the slots as they are: a string stays tagged, as in `Set.values`)
-    keys(): K[]
+    keys(): CollectionIterator<K>
     {
         const result: JSValue[] = [];
         for (let i = 0; i < this.size; i++)
             result.push(this.keySlots[i]);
-        return result as ptr as K[];
+        return new CollectionIterator<K>(result);
     }
 
-    values(): V[]
+    values(): CollectionIterator<V>
     {
         const result: JSValue[] = [];
         for (let i = 0; i < this.size; i++)
             result.push(this.valueSlots[i]);
-        return result as ptr as V[];
+        return new CollectionIterator<V>(result);
     }
 
     // each entry is a tuple = an array of two slots
-    entries(): [K, V][]
+    entries(): CollectionIterator<[K, V]>
     {
         const result: JSValue[] = [];
         for (let i = 0; i < this.size; i++)
@@ -380,13 +486,13 @@ export native class Map<K, V>
             pair.push(this.valueSlots[i]);
             result.push(pair as JSValue);
         }
-        return result as ptr as [K, V][];
+        return new CollectionIterator<[K, V]>(result);
     }
 
     /** `for (const [key, value] of map)`: the entries, as `entries()` gives them */
     [Symbol.iterator](): [K, V][]
     {
-        return this.entries();
+        return this.entries().toArray();
     }
 }
 
@@ -496,16 +602,21 @@ export native class Set<T>
     /** `for (const value of set)`: the values, as `values()` gives them */
     [Symbol.iterator](): T[]
     {
-        return this.values();
+        return this.values().toArray();
     }
 
-    values(): T[]
+    values(): CollectionIterator<T>
     {
         // (the slots as they are: a string stays tagged, so that the array can also be read as `any`)
         const result: JSValue[] = [];
         for (let i = 0; i < this.size; i++)
             result.push(this.valueSlots[i]);
-        return result as ptr as T[];
+        return new CollectionIterator<T>(result);
+    }
+
+    keys(): CollectionIterator<T>
+    {
+        return this.values();
     }
 
     toString(): string
@@ -521,7 +632,7 @@ export native class Set<T>
         result.valueShape = this.valueShape;
         for (let i = 0; i < this.size; i++)
             result.add(this.valueSlots[i] as T);
-        const others = other.values();
+        const others = other.values().toArray();
         for (let i = 0; i < others.length; i++)
             result.add(others[i] as T);
         return result;

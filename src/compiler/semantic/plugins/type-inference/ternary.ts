@@ -12,7 +12,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Type } from './_types.js';
 import { applyFacts, factsOf, widen } from './_narrowing.js';
 import { isAssignableTo, isImplicitlyConvertible, typesEqual, unionOf } from './_type-match.js';
-import { insertImplicitCast } from './_implicit-casts.js';
+import { insertImplicitCast, iteratorBesideArray } from './_implicit-casts.js';
 
 export class TypeInferenceTernaryExpressionWalkerPlugin
 
@@ -68,6 +68,10 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
                     context.exitScope(thirdBranch);
             }
             let inferredType: Type<any> | undefined;
+
+            const inferred = (node: ExpressionLite): ExpressionLite => { const result = walker.inferType(node as unknown as LocatedASTNode, context, walker); augmentResults(context, result); return (result.output ?? node) as ExpressionLite; };
+            expression.second = (iteratorBesideArray(expression.second as ExpressionLite, expression.third as ExpressionLite, context, inferred) ?? expression.second) as never;
+            expression.third = (iteratorBesideArray(expression.third as ExpressionLite, expression.second as ExpressionLite, context, inferred) ?? expression.third) as never;
 
             // widen(): a ternary branch might itself be a narrowing
             // expression (e.g. `cond ? x instanceof Foo : false`) — the

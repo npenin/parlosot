@@ -25,7 +25,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] `a?.b` on a number is boxed even when the source can never be absent.
 - [ ] Errors of a module that is imported only for types are no longer reported.
 - [ ] `import.ts` inference turns load exceptions into warnings.
-- [ ] `async` works only at module top level.
+- [x] `async` works only at module top level (2026-12-14: arrows and nested functions too, and `await` inside `switch`).
+- [ ] `await` inside `&&`, `||`, `??`, `?:` or a `case` value is refused.
+- [ ] The value awaited from an `async` class method is `any` (annotate it), and so is a `then` callback's parameter; an `any` then meets the `cstring` bug above.
+- [ ] A class cannot extend a runtime array: `extends Array` does not resolve, and in `extends ECMAScriptArray<T>`, `this[i]` fails "Cannot set type".
 - [ ] `A.prototype` is unsupported.
 - [ ] A named recursive function expression cannot be typed.
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
@@ -136,7 +139,7 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 - [ ] Phase H: host hooks (`$262`, realms, agents).
 - [ ] Phase I: annexB and intl402 (own CLDR, Unicode and tz tables as submodules).
 - [ ] Proxy: `apply` / `construct`, the remaining traps, `Proxy.revocable`, typed records behind a proxy.
-- [ ] Async core (`node:fs/promises`, parallel parse). Design it before the loader's `fs.readFile`.
+- [ ] Async core (`node:fs/promises`, parallel parse). Design it before the loader's `fs.readFile`. User decision 2026-12-14: non-blocking I/O, no blocking calls behind settled promises; design sent for approval.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
 - [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
 
@@ -312,3 +315,5 @@ Stages 0 to 6 are done.
 | `FACETS_PLAN.md` | section 9 |
 | `COMPLETION_CHECKLIST.md`, `docs/architecture-multi-file.md`, `docs/implementation-guide.md`, `docs/plugin-migration-progress.md` | **deleted** 2026-12-11 (obsolete design; their open boxes were done or replaced). Still in git history |
 | `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `claude-memory.md`, other `docs/*.md` | no task lists (old designs, AGENTS.md rule 11) |
+- [ ] `Map` / `Set` iterators (`values()`, `keys()`, `entries()`, added 2026-12-14): they walk a copy (a later change of the collection is not seen), `map` / `filter` run at once, `[Symbol.iterator]().next()` on one does not work, and a receiver typed `any` still gets an array.
+- [ ] An array handed out by a `Set<string>` / `Map<string, …>` keeps its strings tagged: mixed with a plain `string[]` (`c ? set.values().toArray() : items`), the plain one is misread.

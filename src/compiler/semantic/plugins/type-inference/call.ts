@@ -268,7 +268,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 const rawType = iterableResult.success ? widen(context.getType(iterable)) : undefined;
                 const collectionName = templateOf(rawType?.kind === 'class' ? rawType.name
                     : rawType?.kind === 'typeRef' ? (rawType.base?.kind === 'class' ? rawType.base.name : rawType.name) : '')
-                const copyMethod = collectionName === 'Map' ? 'entries' : collectionName === 'Set' ? 'values' : 'slice';
+                // a `Map`, a `Set` or one of their iterators hands out an array through `[Symbol.iterator]()`
+                const copyMethod = collectionName === 'Map' || collectionName === 'Set' || collectionName === 'CollectionIterator' ? '__iterator' : 'slice';
                 let copy = at(new CallExpression(iterable as never, at(new ConstantExpression(copyMethod)) as never, [], false));
                 (copy as { sourceInferred?: boolean }).sourceInferred = true;
                 if (expression.arguments.length === 2)
