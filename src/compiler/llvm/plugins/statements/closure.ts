@@ -253,10 +253,21 @@ export function collectNames(node: unknown, declared: Set<string>, referenced: S
         referenced.add(candidate.name);
     if (candidate.statementKind === 'variable-declaration' && typeof candidate.name === 'string')
         declared.add(candidate.name);
+    // a nested function has names of its own: of what it uses, only what it does not declare is used from outside it
     if (candidate.type === 'function-declaration')
+    {
+        const own = new Set<string>();
         for (const param of candidate.parameters ?? [])
             if (typeof param.name === 'string')
-                declared.add(param.name);
+                own.add(param.name);
+        const used = new Set<string>();
+        for (const child of Object.values(node))
+            collectNames(child, own, used, seen);
+        for (const name of used)
+            if (!own.has(name))
+                referenced.add(name);
+        return;
+    }
     for (const child of Array.isArray(node) ? node : Object.values(node))
         collectNames(child, declared, referenced, seen);
 }
