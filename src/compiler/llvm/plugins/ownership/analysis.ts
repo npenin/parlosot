@@ -648,6 +648,8 @@ class FunctionAnalysis
     /** the locals of each enclosing block, innermost last */
     private scopes: string[][] = [];
     private temporaries = 0;
+    /** the names declared by a loop over an owning array */
+    private readonly loopNames = new Set<string>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
     private sources: string[] = [];
 
@@ -1977,6 +1979,58 @@ class FunctionAnalysis
         }
     }
 
+    /**
+     * `for (const x of xs)` over an owning array: `x` borrows from it (exclusively with `of borrow xs`), and the array
+     * cannot change until the loop is left, whether `x` is still used or not. `false` for any other loop
+     */
+    private elementsLoop(statement: Node): boolean
+    {
+        const iterable = statement['iterable'] as Node;
+        const array = isBorrow(iterable) ? iterable['operand'] as Node : iterable;
+        const element = this.classes.get(this.placeClass(array) ?? '')?.element;
+        const name = statement['variable'] as string;
+        if (element === undefined)
+            return false;
+        const reference = this.lend(array, isBorrow(iterable) && iterable['operator'] === 'borrow');
+        if (!reference)
+            return true;
+        if (this.declarations.has(name) && !this.loopNames.has(name))
+        {
+            this.error(statement, `'${name}' is declared twice: an element of an array that owns it cannot be tracked under a reused name`);
+            return true;
+        }
+        this.declarations.set(name, 1);
+        this.loopNames.add(name);
+        this.locals.delete(name);
+        const local = this.declare(name, element)!;
+        local.ref = true;
+
+        const held = `#${this.temporaries++}`;
+        this.state?.loans.set(held, { owners: reference.owners, exclusive: false, parents: reference.parents, at: positionOf(iterable) });
+        const stillThere = (state: State | undefined) =>
+        {
+            const dead = state?.loans.get(held)?.dead;
+            if (dead)
+                this.error(statement['iterable'], `'${unmarked(dead.owner)}' is ${dead.what} while it is iterated over` + note(dead.at, `'${unmarked(dead.owner)}' is ${dead.what} here`));
+        };
+        this.loop(jumps =>
+        {
+            const exit = this.fork(this.state);
+            this.state?.moved.set(name, undefined);
+            this.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
+            this.statement(statement['body']);
+            for (const state of jumps.continues)
+                this.state = this.join(this.state, state);
+            stillThere(this.state);
+            for (const state of jumps.breaks)
+                stillThere(state);
+            return exit;
+        });
+        this.state?.loans.delete(held);
+        this.state?.loans.delete(name);
+        return true;
+    }
+
     private statements(statements: Node[]): void
     {
         for (const statement of statements)
@@ -2047,8 +2101,8 @@ class FunctionAnalysis
                     this.statement(initializer);
                 else
                     this.read(initializer);
-                if (this.classes.get(this.placeClass(statement['iterable']) ?? '')?.element !== undefined)
-                    this.error(statement['iterable'], 'An array that owns its elements cannot be iterated over yet: index it');
+                if (statement['loopType'] === 'for-of' && this.elementsLoop(statement))
+                    return;
                 this.read(statement['object'] ?? statement['iterable']);
                 return this.loop(jumps =>
                 {

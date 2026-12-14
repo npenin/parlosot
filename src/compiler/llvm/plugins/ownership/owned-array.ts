@@ -27,6 +27,12 @@ function push(array: string, element: string, name: string): Node
     return { type: 'function-declaration', name, parameters, ownershipTrusted: true, className: array };
 }
 
+/** `at(index)` lends an element, as `array[index]` does */
+function at(array: string, element: string): Node
+{
+    return { type: 'function-declaration', name: 'at', parameters: [{ name: 'index' }], returnType: { name: element }, returnBorrow: { exclusive: false }, ownershipTrusted: true, className: array, visibility: 'public' };
+}
+
 /** to call once the destructible classes are known: gives each its array class, and asks for the array's destructor */
 export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassInfo>, report: Report): void
 {
@@ -37,6 +43,7 @@ export function addOwningArrays(classNodes: Node[], classes: Map<string, ClassIn
             continue;
         const name = `${element}[]`;
         const methods = new Map(['push', 'push1'].map(method => [method, { node: push(name, element, method), className: name, exclusive: true }]));
+        methods.set('at', { node: at(name, element), className: name, exclusive: false });
         classes.set(name, {
             copy: false, plain: false, fields: new Set(['length']), scalarFields: new Set(['length']), borrowFields: new Map(), constructorNode: undefined,
             fieldClasses: new Map(), methods, sole: true, hasDrop: false, cloneMethod: undefined, cloneable: false, owning: new Map(),

@@ -24,6 +24,7 @@ owned native class Item
 {
     n: i32;
     constructor(n: i32) { this.n = n; }
+    public bump(): void { this.n = this.n + (1 as i32); }
     public drop(): void { console.log("drop", this.n); }
 }
 ${declarations}
@@ -105,6 +106,29 @@ owned function consume(xs: Item[]): void { puts("consume"); }`), ['2', 'consume'
         rejects(`    let xs: Item[] = [${item(1)}];\n    let v = borrow readonly xs[0];\n    xs[0] = ${item(2)};\n    console.log(v.n);`, /borrowed/);
     });
 
+    it('lends each element to for-of, exclusively with `of borrow`', () =>
+    {
+        assert.deepEqual(run(`    let xs: Item[] = [${item(1)}, ${item(2)}];
+    for (const x of borrow xs) x.bump();
+    let sum = 0 as i32;
+    for (const x of xs) sum = sum + x.n + (xs.length as i32);
+    for (const x of xs) { if (x.n > (2 as i32)) break; console.log(look(borrow readonly x)); }
+    console.log(sum, xs.at(1).n);
+    puts("end");`, 'owned function look(x: borrow readonly Item): i32 { return x.n; }'), ['2', '9 3', 'end', 'drop 2', 'drop 3']);
+    });
+
+    it('keeps an iterated array unchanged, and its elements where they are', () =>
+    {
+        const xs = `    let xs: Item[] = [${item(1)}];\n`;
+        rejects(`${xs}    for (const x of xs) xs.push(${item(2)});`, /while it is iterated over/);
+        rejects(`${xs}    for (const x of xs) { xs[0] = ${item(2)}; break; }`, /while it is iterated over/);
+        rejects(`${xs}    for (const x of xs) { let ys = move xs; }`, /while it is iterated over|moved/);
+        rejects(`${xs}    for (const x of xs) x.bump();`, /readonly/);
+        rejects(`${xs}    for (const x of xs) { let y = move x; }`, /Cannot move out of a borrow/);
+        rejects(`${xs}    let ys: Item[] = [];\n    for (const x of xs) ys.push(x);`, /Cannot move out of a borrow/);
+        rejects(`${xs}    let v = borrow readonly xs.at(0);\n    xs.push(${item(2)});\n    console.log(v.n);`, /borrowed/);
+    });
+
     it('refuses what would leave a second owner, or none', () =>
     {
         const xs = `    let xs: Item[] = [${item(1)}];\n`;
@@ -115,7 +139,6 @@ owned function consume(xs: Item[]): void { puts("consume"); }`), ['2', 'consume'
         rejects(`${xs}    let ys = [...xs];`, /exactly one owner/);
         rejects(`${xs}    let ys = xs.slice();`, /exactly one owner/);
         rejects(`${xs}    xs.length = 0;`, /cannot be set/);
-        rejects(`${xs}    for (const x of xs) console.log(x.n);`, /cannot be iterated/);
         rejects(`    let n = 0;`, /field cannot hold/, 'owned native class Box { items: Item[]; constructor() { this.items = []; } }');
         rejects(`${xs}    xs[xs.length - 1] = ${item(2)};`, /with a number or a variable/);
         rejects(`${xs}    let view = borrow readonly xs;\n    view.push(${item(2)});`, /readonly/);
