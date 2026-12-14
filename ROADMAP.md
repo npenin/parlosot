@@ -190,7 +190,6 @@ drop it here if it already passes.
 - [ ] `++` on an element of an `inline id: i32[4]` field fails with "Failed to find overload".
 - [ ] In an array of `struct` values, `points[0].x = 4` writes to a copy: it then reads 0.
 - [ ] `holders[0].p.x = 4` (a `struct` field of a native class held in an array) emits invalid LLVM IR.
-- [ ] `-r` with an absolute `-o` path fails: the CLI runs `./` + the path.
 - [ ] `a && b` of unlike types (`n && "x"` with `n === 0`) is `undefined`, not `a`.
 - [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
 - [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.
