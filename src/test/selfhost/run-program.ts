@@ -18,7 +18,10 @@ export function runProgram(source: string, files: Record<string, string> = {}): 
         const file = path.join(dir, 'main.tsn');
         fs.writeFileSync(file, source);
         for (const [name, content] of Object.entries(files))
+        {
+            fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
             fs.writeFileSync(path.join(dir, name), content);
+        }
         const build = spawnSync(process.execPath, [path.join(repoRoot, 'dist/cli.js'), file, '-r', '-c', path.join(repoRoot, 'compiler.config.json')], { cwd: dir, encoding: 'utf8' });
         if (build.status !== 0)
             throw new Error(`compile/run failed (${build.status})\n${build.stdout}\n${build.stderr}`);

@@ -696,7 +696,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     };
     // runtime modules the program never imports by name (the string runtime, ...) go first
     for (const modulePath of modulePathOfFile.values())
-        if (path.resolve(modulePath) !== rootPath && /\/ecmascript-base\//.test(modulePath))
+        if (path.resolve(modulePath) !== rootPath && isRuntimeSource(modulePath))
             visitModule(modulePath);
     for (const modulePath of modulePathOfFile.values())
         visitModule(modulePath);
@@ -818,7 +818,7 @@ async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules
     await fs.writeFile(rootLl, serialized.output!);
     const modulePathOfFile = new Map<string, string>();
     const moduleLls = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile);
-    const isRuntime = (file: string): boolean => /\/ecmascript-base\//.test(modulePathOfFile.get(file) ?? '');
+    const isRuntime = (file: string): boolean => isRuntimeSource(modulePathOfFile.get(file) ?? '');
     const programLls = [rootLl, ...moduleLls.filter(file => !isRuntime(file))];
     const runtimeLls = moduleLls.filter(isRuntime);
 
