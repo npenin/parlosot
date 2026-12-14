@@ -57,6 +57,11 @@ export class NonNullAssertionPlugin<NativeKind> implements PostfixPlugin<AsExpre
             return context.reportUnrecoverableError(`Expected '!'`, source.getPosition());
         }
 
+        // `a?.b!(x)`: the call is a method call on `a`, guarded as `a?.b(x)` is; wrapping the member would turn it into a call of a
+        // value read without the guard
+        if ((previous as { type?: string }).type === 'member' && source.char === '(')
+            return context.pass(previous as unknown as Located & AsExpression<Type<NativeKind>>);
+
         // Return a unary expression with `!` operator and the previous expression as operand
         return context.pass({
             type: 'binary',

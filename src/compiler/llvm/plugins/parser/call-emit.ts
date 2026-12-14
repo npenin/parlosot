@@ -711,7 +711,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
 
         // string methods are typed with `number` parameters but implemented with `u32`: use the compiled signature
         let methodFunction = context.module.functions.find(func => func.name === emittedMethodName)
-            ?? (emittedMethodName.startsWith('ECMAScriptString.') ? ensureFunctionDeclared(context, emittedMethodName) : undefined);
+            // (a virtual call names no function, but its arguments and result must be those of the method it dispatches to)
+            ?? (emittedMethodName.startsWith('ECMAScriptString.') || virtualSlot >= 0 ? ensureFunctionDeclared(context, emittedMethodName) : undefined);
         let inferredFuncType = context.getType(expression.method);
         // function values lower to closures; a call by name of a known function still needs its plain signature
         if ((!inferredFuncType || inferredFuncType.kind === 'ptr' && inferredFuncType.to.kind === 'struct' && inferredFuncType.to.name === closureStruct.name) && typeContext)
