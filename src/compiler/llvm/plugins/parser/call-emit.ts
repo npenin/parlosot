@@ -118,7 +118,7 @@ function isRestOfAny(type: Type<any>, typeContext: LLVMTypeInferenceContext | un
 }
 
 /** the functions of `Object` that read or change what a property is: `ObjectRuntime.<name>` (object-runtime.tsn) */
-const objectAttributeFunctions = new Set(['defineProperty', 'getOwnPropertyDescriptor', 'getOwnPropertyNames', 'freeze', 'seal', 'preventExtensions', 'isFrozen', 'isSealed', 'isExtensible']);
+const objectAttributeFunctions = new Set(['defineProperty', 'getOwnPropertyDescriptor', 'getOwnPropertyNames', 'freeze', 'seal', 'preventExtensions', 'isFrozen', 'isSealed', 'isExtensible', 'is']);
 
 export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<any, any>>
 {

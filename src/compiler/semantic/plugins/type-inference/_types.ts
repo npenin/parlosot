@@ -850,6 +850,11 @@ export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
             optional: false,
             readonly: true,
         }],
+        ['is', {
+            type: { kind: 'function', parameters: [{ name: 'a', type: anyType, optional: false, rest: false }, { name: 'b', type: anyType, optional: false, rest: false }], returnType: booleanType } as FunctionType<PrimitiveKind>,
+            optional: false,
+            readonly: true,
+        }],
         ['getOwnPropertyNames', objectFunction(stringArrayType)],
         ['defineProperty', sameObjectFunction({ name: 'key', type: anyType }, { name: 'attributes', type: anyType })],
         ['getOwnPropertyDescriptor', {

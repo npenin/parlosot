@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
 import { memberNamesWithVisibility, StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
 import { baseClassName, lookupRegisteredClass, registerClassModule, registerClassType, registerTypeAliasType, registerTypeAliasParams, markBoxedGenerics } from './_inheritance.js';
@@ -540,8 +541,9 @@ export function declareFromAnyModule(context: { modules: Map<string, { output?: 
     for (const [modulePath, module] of context.modules)
     {
         const program = module.output?.program;
-        // the runtime modules (`Map`, `Set`, ...) are typed by the compiler itself
-        if (!program || isRuntimeSource(modulePath))
+        // the runtime modules (`Map`, `Set`, ...) are typed by the compiler itself, but the `node:` ones are ordinary classes,
+        // which a function of theirs returns to a module that does not import them (`createHash(..).digest(..)`)
+        if (!program || isRuntimeSource(modulePath) && !path.basename(modulePath).startsWith('node-'))
             continue;
         const declared = declareExport(program, name, 0, importedDeclarationResolver((context.options ?? { compiledModules: context.modules }) as never, modulePath, program.statements));
         if (declared)

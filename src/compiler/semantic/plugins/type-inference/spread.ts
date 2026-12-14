@@ -24,6 +24,9 @@ export class TypeInferenceSpreadPlugin
 
             const inner = walker.inferType(expression.source, context, walker);
             augmentResults(context, inner);
+            // an operand its inference rewrites (`...(a ?? [])` becomes a conditional) is replaced in the spread
+            if (inner.output)
+                expression.source = inner.output as typeof expression.source;
 
             context.setType(expression, context.getType(expression.source)!);
 

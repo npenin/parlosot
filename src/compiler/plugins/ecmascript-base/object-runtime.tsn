@@ -72,6 +72,14 @@ export class ObjectRuntime
         return key;
     }
 
+    /** `Object.is`: `===`, but `NaN` is itself and the two zeros differ */
+    static is(a: JSValue, b: JSValue): boolean
+    {
+        if (a !== b)
+            return a !== a && b !== b;
+        return a !== 0 || 1 / (a as number) === 1 / (b as number);
+    }
+
     /** `Object.keys` / `values` / `entries` as functions, on any value */
     static keysOf(value: Value): JSValue[]
     {
