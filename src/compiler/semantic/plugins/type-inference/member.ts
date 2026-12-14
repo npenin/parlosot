@@ -924,7 +924,13 @@ function resolveGenericOf(context: TypeInferenceContext<Type<any>>, base: Type<a
 /** the type a `typeof a.b` (`typeof xs[number]`) written in a type position stands for; undefined for any other type, or when the value is not known */
 export function resolveTypeQuery(type: unknown, context: TypeInferenceContext<any>): Type<any> | undefined
 {
-    const query = type as { typeQuery?: boolean; name?: string } | undefined;
+    const query = type as { typeQuery?: boolean; name?: string; base?: { name?: string }; typeArgs?: unknown[] } | undefined;
+    // `ReturnType<typeof f>`: what that function gives
+    if (query?.base?.name === 'ReturnType' && query.typeArgs?.length === 1)
+    {
+        const queried = resolveTypeQuery(query.typeArgs[0], context) as { kind?: string; returnType?: Type<any> } | undefined;
+        return queried?.kind === 'function' ? queried.returnType : undefined;
+    }
     if (!query?.typeQuery || !query.name)
         return undefined;
     let name = query.name;
