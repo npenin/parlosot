@@ -49,7 +49,8 @@ function encodeSourceMapVlq(value: number): string
     return encoded;
 }
 
-export function createSourceMap(entries: SourceMapEntry[]): JavaScriptSourceMap
+/** `file`: the module's source, which `tsc` lists even when nothing of it is mapped (a `.d.ts` of `export {}`) */
+export function createSourceMap(entries: SourceMapEntry[], file?: string): JavaScriptSourceMap
 {
     const uniqueEntries = Array.from(new Map(entries.map(entry =>
         [`${entry.generatedLine}:${entry.generatedColumn}:${entry.source}:${entry.originalLine}:${entry.originalColumn}`, entry])).values())
@@ -62,6 +63,9 @@ export function createSourceMap(entries: SourceMapEntry[]): JavaScriptSourceMap
             sourceIndexes.set(entry.source, sources.length);
             sources.push(entry.source);
         }
+
+    if (!sources.length && file)
+        sources.push(file);
 
     const lines: SourceMapEntry[][] = [];
     for (const entry of uniqueEntries)

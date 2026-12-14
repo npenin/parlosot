@@ -56,9 +56,9 @@ class OutputFile
         return this.chunks.length ? `${this.chunks.join('\n')}\n` : '';
     }
 
-    sourceMap()
+    sourceMap(file?: string)
     {
-        return createSourceMap(this.mappings);
+        return createSourceMap(this.mappings, file);
     }
 }
 
@@ -66,6 +66,8 @@ class OutputFile
 export function emitProgram(program: Program, root: JavaScriptCodeGenerator, context: JavaScriptContext): JavaScriptOutput
 {
     const { sourceText, tokens } = context;
+    const start = program.statements[0]?.loc;
+    const file = start?.start.source ?? start?.source;
     context.hasExports = program.statements.some(statement => statement.statementKind === 'export-declaration');
     const isModule = program.statements.some(statement =>
         statement.statementKind === 'import-declaration' || statement.statementKind === 'export-declaration');
@@ -141,7 +143,7 @@ export function emitProgram(program: Program, root: JavaScriptCodeGenerator, con
     return {
         code: code.text,
         declaration: declarations.text,
-        sourceMap: code.sourceMap(),
-        declarationMap: declarations.sourceMap(),
+        sourceMap: code.sourceMap(file),
+        declarationMap: declarations.sourceMap(file),
     };
 }
