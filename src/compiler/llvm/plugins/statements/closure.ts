@@ -62,7 +62,8 @@ function emitSlotEntry(context: LLVMCodeGenContext, concrete: { name: string; re
     const block = { kind: 'block' as const, label: `${abiName}_entry`, instructions: [] as import('../../../../llvm-adapter/llvm-ir-ast.js').LLVMIRInstruction[] };
     context.module.functions.push({
         kind: 'function', ...entryFunction, blocks: [block],
-        ...(concrete.name.startsWith('lambda.') ? { linkage: 'internal' as const } : {}),
+        // (a lambda, or the thunk of a named function: every module that needs one has its own)
+        ...(concrete.name.startsWith('lambda.') || concrete.name.endsWith('.__thunk') ? { linkage: 'internal' as const } : {}),
     });
     const outer = context.currentBlock;
     context.currentBlock = block;
@@ -316,7 +317,7 @@ export function emitFunctionValue(context: LLVMCodeGenContext, name: string, ret
         context.module.functions.push({
             kind: 'function', name: thunkName, returnType,
             parameters: [{ name: '__env', type: bytePointer }, ...thunkParameters],
-            blocks: [entry],
+            blocks: [entry], linkage: 'internal',
         });
         const outer = context.currentBlock;
         context.currentBlock = entry;
