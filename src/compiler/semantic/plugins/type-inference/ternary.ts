@@ -12,6 +12,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Type } from './_types.js';
 import { applyFacts, factsOf, widen } from './_narrowing.js';
 import { isAssignableTo, isImplicitlyConvertible, typesEqual, unionOf } from './_type-match.js';
+import { arrayElementOf } from './_types.js';
 import { insertImplicitCast, iteratorBesideArray } from './_implicit-casts.js';
 
 export class TypeInferenceTernaryExpressionWalkerPlugin
@@ -95,7 +96,13 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
             {
                 // `c ? 1 : x` with a `number` x is a `number`: taking the literal's type would convert `x` to what holds a `1`
                 const literalOf = (literal: Type<any>, other: Type<any>): boolean => literal.kind === 'literal' && other.kind !== 'literal' && typesEqual(literal.parent, other);
-                if (literalOf(secondType, thirdType))
+                // `c ? [] : xs` is what `xs` is: an empty literal has no element of its own, and a union of two arrays would
+                // have its elements read as boxed values where `xs` holds plain ones
+                if (isEmptyArray(expression.second) && arrayElementOf(thirdType))
+                    context.setType(expression.second, inferredType = thirdType);
+                else if (isEmptyArray(expression.third) && arrayElementOf(secondType))
+                    context.setType(expression.third, inferredType = secondType);
+                else if (literalOf(secondType, thirdType))
                     inferredType = thirdType;
                 else if (literalOf(thirdType, secondType))
                     inferredType = secondType;
@@ -127,13 +134,13 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
             {
                 expression.second = insertImplicitCast(
                     expression.second,
-                    secondType,
+                    isEmptyArray(expression.second) && arrayElementOf(thirdType) ? inferredType : secondType,
                     inferredType,
                     context,
                 ) as never;
                 expression.third = insertImplicitCast(
                     expression.third,
-                    thirdType,
+                    isEmptyArray(expression.third) && arrayElementOf(secondType) ? inferredType : thirdType,
                     inferredType,
                     context,
                 ) as never;
@@ -144,6 +151,13 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
 {
 
 }
+/** is the node written `[]`? */
+function isEmptyArray(node: unknown): boolean
+{
+    const literal = node as { type?: string; newType?: string; init?: unknown[] };
+    return literal.type === ExpressionType.NewExpression && literal.newType === '[' && literal.init?.length === 0;
+}
+
 function isAbsent(type: Type<any>): boolean
 {
     return type.kind === 'primitive' && (type.name === 'undefined' || type.name === 'null');

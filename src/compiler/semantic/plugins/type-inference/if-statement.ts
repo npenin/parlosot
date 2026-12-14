@@ -112,6 +112,9 @@ function blockAlwaysTerminates(stmt: Statement): boolean
         case 'continue':
         case 'break':
             return true;
+        // (`throw` is an operator: the statement is an expression)
+        case 'expression':
+            return s.expression?.operator === 'throw';
         case 'block':
             return s.statements.length > 0 && blockAlwaysTerminates(s.statements[s.statements.length - 1]);
         case 'if':

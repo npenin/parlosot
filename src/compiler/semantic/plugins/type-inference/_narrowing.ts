@@ -22,6 +22,14 @@ import { i1 } from "../../../plugins/ecmascript-base/i1.js";
 import { excludeFromUnion, isAssignableTo, pickFromUnion, typesEqual, unionOf } from "./_type-match.js";
 import { booleanType, BuiltInTypes, neverType, numberType, stringType, undefinedType, unknownType, type Operator, type Type } from "./_types.js";
 
+/** `undefined === x` / `null !== x`: `x` is absent, or is not. Against any other value nothing is known of `x` from it */
+function comparedToAbsent(negated: boolean, other: Type<any> | undefined, type: Type<any> | undefined, key: PropertyKey | undefined): Type<any> | undefined
+{
+    if (!key || !type || other?.kind !== 'primitive' || other.name !== 'undefined' && other.name !== 'null')
+        return undefined;
+    return { kind: 'narrow', of: type, facts: [absenceFact(key, type, negated)] };
+}
+
 /** `a.k === 'lit'` / `'lit' === a.k` -> discriminant fact on `a` (see discriminantFact) */
 export function discriminantNarrow(
     negated: boolean, leftType: Type<any> | undefined, rightType: Type<any> | undefined,
@@ -179,7 +187,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
         returnType: {
             kind: 'intersection', members: [i1, booleanType]
         },// { kind: 'conditional', checkType: { kind: 'typeRef', name: 'T' }, extendsType: undefinedType, trueType: undefinedType, falseType: { kind: 'typeRef', name: 'T' } },
-        narrow: (leftType, rightType, leftKey, rightKey, lookup, resolve) => discriminantNarrow(false, leftType, rightType, leftKey, rightKey, lookup, resolve) ?? (rightKey && rightType ? { kind: 'narrow', of: rightType, facts: [absenceFact(rightKey, rightType, false)] } : undefined),
+        narrow: (leftType, rightType, leftKey, rightKey, lookup, resolve) => discriminantNarrow(false, leftType, rightType, leftKey, rightKey, lookup, resolve) ?? comparedToAbsent(false, leftType, rightType, rightKey),
         // replace(context, left, right)
         // {
         //     const newBinary = { type: 'binary', left, right, operator: '===' };
@@ -216,7 +224,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
         returnType: {
             kind: 'intersection', members: [i1, booleanType]
         },
-        narrow: (leftType, rightType, leftKey, rightKey, lookup, resolve) => discriminantNarrow(true, leftType, rightType, leftKey, rightKey, lookup, resolve) ?? (rightKey && rightType ? { kind: 'narrow', of: rightType, facts: [absenceFact(rightKey, rightType, true)] } : undefined),
+        narrow: (leftType, rightType, leftKey, rightKey, lookup, resolve) => discriminantNarrow(true, leftType, rightType, leftKey, rightKey, lookup, resolve) ?? comparedToAbsent(true, leftType, rightType, rightKey),
     },
     {
         operator: '>',

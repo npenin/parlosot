@@ -16,7 +16,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 
 - [x] Native `tsn` from `src/cli.ts` (2026-12-14): `pnpm build:native` (entry `src/cli-native.ts`, driver `src/cli/driver.ts`, built-in extensions linked in), `pnpm bench:native`. It writes IR and executables; no JavaScript target, no external extensions. The I/O is still blocking calls behind settled promises (§4).
 - [ ] Native `tsn` is slower than Node: hello-world to IR takes 7.0 s, 3.7 s built with `-O`, Node 1.5 s (median of 5, M-series, 2026-12-14). Profile it before any parallel work.
-- [ ] Native `tsn` crashes (SIGBUS) on `examples/ownership.tsn`; `examples/hello-libc.tsn` IR differs in one file (the `selfhost:check` item below).
+- [x] Native `tsn` crashed (SIGBUS) on `examples/ownership.tsn` (2026-12-14: `c ? [] : xs.map(…)` was a union of two arrays; fixed with two narrowing bugs behind it, a `throw` guard and `a !== b` taking `a` for `undefined`). Its IR is now the same as Node's.
+- [ ] Natively a typed `string | undefined | null` cannot tell `null` from `undefined` (both are a null pointer): `value === undefined` is true of `null`.
+- [ ] `map` over a union of arrays of different element types passes boxed values to the callback while the array holds plain ones (`c ? strings : objects`).
+- [ ] `examples/hello-libc.tsn` IR of native `tsn` differs from Node's in one file (the `selfhost:check` item below).
 - [ ] Native `tsn` finds the runtime sources (`src/`) and its caches at the paths they had when it was built (`import.meta.url` is resolved at compile time): it can be copied, but not used without that checkout.
 - [ ] Gaps met while building it, not needed by the build (2026-12-14): a program cannot construct `TypeError`; `for (x of await f())` fails ('__source1' across 'yield'); an enum used as a value other than by `Object.keys` / `values` / `entries` writes invalid IR; spreading `map ?? []` in a program that never constructs a `Map` fails to link; `structuredClone` does not handle typed arrays, `ArrayBuffer`, `RegExp` or errors; the `JSON.stringify` replacer is a function only (no key list, no `this`).
 - [x] The compiler compiles itself again and runs (2026-12-14). `pnpm selfhost:check` (`tools/selfhost-check/`) compares the IR of the native-built and the Node-built driver.
