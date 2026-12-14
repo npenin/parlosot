@@ -48,6 +48,20 @@ function methodsOf(array: string, element: string): Map<string, { node: Node, cl
     add(true, method(array, 'splice', [{ name: 'start' }, { name: 'deleteCount' }, ...taken], { type: array }));
     add(true, method(array, 'reverse', [], { type: array, borrow: 'exclusive' }));
     add(false, method(array, 'at', [{ name: 'index' }], { type: element, borrow: 'readonly' }));
+    // the methods taking a callback: which of its parameters it is lent elements through; what the call returns
+    const calling = (name: string, elements: number[], returns?: { type: string, borrow?: 'exclusive' | 'readonly' }) =>
+    {
+        const node = method(array, name, [], returns);
+        node['ownershipCallback'] = elements;
+        add(name === 'sort', node);
+    };
+    for (const name of ['forEach', 'some', 'every', 'findIndex', 'map', 'flatMap'])
+        calling(name, [0]);
+    calling('reduce', [1]);
+    calling('find', [0], { type: element, borrow: 'readonly' });
+    // a borrowing array: it refers to elements of this one, so it is a reference into it
+    calling('filter', [0], { type: array, borrow: 'readonly' });
+    calling('sort', [0, 1], { type: array, borrow: 'exclusive' });
     return methods;
 }
 

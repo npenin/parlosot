@@ -236,6 +236,57 @@ export owned function main(): i32
         assert.deepEqual(runProgram(source, { 'lib.tsn': library }).trim().split('\n'), ['5', '6', 'job 4', 'job 3', 'job 1', 'job 2']);
     });
 
+    const two = `    let xs: Item[] = [${item(2)}, ${item(1)}, ${item(3)}];
+    let one: i32 = 1;
+`;
+    const callbacks = `owned function show(p: borrow readonly Item): void { console.log("show", p.n); }
+owned function eat(p: Item): void { }`;
+
+    it('lends the elements to callbacks, which only borrow them', () =>
+    {
+        assert.deepEqual(run(`${two}    xs.forEach(show);
+    console.log(xs.some(p => p.n === 3), xs.every(p => p.n > one), xs.findIndex(p => p.n === one));
+    let s = borrow readonly xs[1];
+    console.log(xs.indexOf(s), xs.includes(s), xs.reduce((a, p) => a + p.n, 0 as i32), xs.map(p => p.n).join());
+    let f = xs.find(p => p.n === 3);
+    if (f) console.log(f.n);
+    let some = xs.filter(p => p.n > one);
+    for (const p of some) console.log(p.n);
+    xs.forEach((p: borrow Item) => { p.n = p.n + (10 as i32); });
+    xs.sort((a, b) => a.n < b.n ? 0 - 1 : 1);
+    console.log(xs[0].n, xs[2].n);
+    puts("end");`, callbacks), ['show 2', 'show 1', 'show 3', 'true false 1', '1 true 6 2,1,3', '3', '2', '3', '11 13', 'end', 'drop 11', 'drop 12', 'drop 13']);
+    });
+
+    it('owns what `map`, `flatMap` and `reduce` make, and destroys what a callback keeps to itself', () =>
+    {
+        assert.deepEqual(run(`${two}    let made = xs.map(p => new Item(p.n + (20 as i32)));
+    let flat = made.flatMap(p => { let r: Item[] = [new Item(p.n + (20 as i32))]; return r; });
+    let best = flat.reduce((a, p) => new Item(a.n + p.n), ${item(0)});
+    xs.forEach(p => { let t = new Item(p.n + (30 as i32)); });
+    console.log(best.n);
+    puts("end");`), ['drop 0', 'drop 42', 'drop 83', 'drop 32', 'drop 31', 'drop 33', '126', 'end', 'drop 126', 'drop 42', 'drop 41', 'drop 43', 'drop 22', 'drop 21', 'drop 23', 'drop 2', 'drop 1', 'drop 3']);
+    });
+
+    it('refuses a callback that would keep an element, or take something from outside', () =>
+    {
+        const refused = (body: string, error: RegExp) => rejects(two + body, error, callbacks);
+        refused('    let keep: Item[] = [];\n    xs.forEach(p => keep.push(p));', /cannot capture 'keep'/);
+        refused('    let ys = xs.map(p => p);', /needs a 'borrow' return type/);
+        refused('    xs.forEach(p => xs.push(new Item(one)));', /cannot capture 'xs'/);
+        refused('    xs.forEach(eat);', /can only borrow it/);
+        refused('    xs.forEach(async p => p.n);', /cannot be kept/);
+        refused('    let f = (p: borrow readonly Item) => { };\n    xs.forEach(f);', /'owned' function/);
+        refused('    xs.forEach(p => p.bump());', /readonly/);
+        refused('    let v = borrow readonly xs;\n    v.forEach((p: borrow Item) => p.bump());', /readonly/);
+        refused('    let ys = xs.filter(p => true);\n    ys.push(new Item(one));', /readonly/);
+        refused('    let ys = xs.filter(p => true);\n    xs.push(new Item(one));\n    console.log(ys.length);', /borrowed/);
+        refused('    let f = xs.find(p => true);\n    xs.reverse();\n    console.log(f.n);', /borrowed/);
+        refused('    let s = borrow readonly xs[0];\n    xs.sort((a, b) => a.n - b.n);\n    console.log(s.n);', /borrowed/);
+        refused('    xs.map(p => new Item(p.n));', /bind this one to a local/);
+        rejects(`    let n = 0;`, /./, 'owned function all(xs: borrow readonly Item[]): Item[] { return xs.filter(p => true); }');
+    });
+
     it('refuses what would leave a second owner, or none', () =>
     {
         const xs = `    let xs: Item[] = [${item(1)}];\n`;

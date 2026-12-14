@@ -58,6 +58,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 → `agent-guide/state-glossary.md` §13b
 
 - [ ] `new Float64Array([1, 2, 3]).map(v => v * 2)` does not compile (`OverloadNotFoundError`, operands `native double` and `number=2`; seen 2026-12-13).
+- [ ] `xs.sort((a, b) => a.n - b.n)` with `i32` operands leaves the array unsorted, with no error; a `number` or `-1 : 1` comparator sorts (seen 2026-12-14, also on arrays that own nothing).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [ ] A barrel module that only re-exports still compiles and links what it re-exports (needs tree shaking).
 - [ ] Classes reached through a re-export or through `import * as ns` / `new ns.Node()` are not renamed (`_qualify-classes.ts`). Neither are exported functions reached that way.
@@ -235,11 +236,12 @@ Stages 0 to 6 are done.
 - [ ] Ownership attribute on types.
 - [ ] Warning for a leaked `Lend` (never released, passed on or returned).
 - [ ] Closure capture by move: needs a decision (closures are never freed).
-- [ ] Arrays of owned values.
+- [x] Arrays of owned values: `T[]` owns its destructible elements (2026-12-14, stage 7d, callbacks included; `src/test/ownership-arrays.test.ts`).
 - [x] 7a. Cross-module checks and destructors (2026-12-14). Left: `Lend` callbacks and `OwnedMap` stay per module.
 - [ ] 7b. Recursive types (`next: Node | null`).
 - [ ] 7c. Owned module globals: what happens at exit, and moving out of a global.
-- [ ] 7d. Owned `List<T>`, `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`.
+- [ ] 7d, rest: owned `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`; `T[][]`; callbacks that read `this` or other objects of their scope; free the array `filter` returns and the ones `flatMap` empties (they leak with `--no-gc`); writing past the end of an owning array.
+- [ ] The wasm3 tests look for DialDeck at `../../../../dialdeck`, which resolves from `.claude/worktrees/<name>` only: elsewhere, the main checkout included, 9 tests are skipped without a word.
 - [ ] 7e. `take` / swap out of an owned field.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
 - [x] 7g. Hand an owned value to C and back (2026-12-14: `owned native function`, tests and docs).

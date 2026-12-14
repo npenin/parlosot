@@ -241,6 +241,9 @@ export class FunctionDeclarationEmitPlugin
         const outerReturnType = context.currentReturnType;
         const outerTries = context.tryStack;
         context.tryStack = [];
+        // (a `return` in here releases nothing of the enclosing function)
+        const outerDrops = context.dropScopes;
+        context.dropScopes = [];
         const outerHeapVariables = context.heapVariables;
         context.heapVariables = capturedByLambdas(statement.body);
         let result: CompilerResult = context;
@@ -249,6 +252,8 @@ export class FunctionDeclarationEmitPlugin
         {
             func.blocks.push(context.currentBlock!);
             const assigned = assignedNames(statement.body);
+            // the parameters given by value are this function's to destroy (an accumulator of `reduce`)
+            enterParameterDrops(context, statement.parameters, assigned);
             for (let parameterIndex = 0; parameterIndex < statement.parameters.length; parameterIndex++)
             {
                 const param = statement.parameters[parameterIndex]!;
@@ -278,6 +283,7 @@ export class FunctionDeclarationEmitPlugin
 
             context.currentReturnType = returnNative;
             result = walker.emit(statement.body as Located & BlockStatement, context, walker);
+            leaveParameterDrops(context, walker, statement.loc);
             if (context.currentBlock!.instructions.at(-1)?.kind !== 'ret')
                 context.currentBlock!.instructions.push(returnNative.kind === 'void'
                     ? { kind: 'ret' }
@@ -289,6 +295,7 @@ export class FunctionDeclarationEmitPlugin
             context.currentBlock = outerBlock;
             context.currentReturnType = outerReturnType;
             context.tryStack = outerTries;
+            context.dropScopes = outerDrops;
             context.heapVariables = outerHeapVariables;
         }
         if (!result.success)

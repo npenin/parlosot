@@ -640,8 +640,21 @@ function countDeclarations(fn: Node): Map<string, number>
     };
     for (const parameter of fn['parameters'] as Node[])
         count(parameter['name']);
+    // a function written inside has names of its own: what it sees of this one, it captures
+    const inner = new Set<Node>();
     visit(fn['body'], node =>
     {
+        if (node['type'] === 'function-declaration' && typeof node['name'] === 'string' && node['name'].startsWith('anonymous<'))
+        {
+            for (const parameter of node['parameters'] as Node[])
+                visit(parameter, child => inner.add(child));
+            visit(node['body'], child => inner.add(child));
+        }
+    });
+    visit(fn['body'], node =>
+    {
+        if (inner.has(node))
+            return;
         if (node['statementKind'] === 'variable-declaration' || node['type'] === 'parameter-declaration' || node['type'] === 'function-declaration')
             count(node['name']);
         count(node['catchVariable']);
@@ -666,6 +679,8 @@ class FunctionAnalysis
     private temporaries = 0;
     /** the names declared by a loop over an owning array */
     private readonly loopNames = new Set<string>();
+    private readonly callbackMethods = new WeakMap<Node, Method>();
+    private readonly checkedCallbacks = new WeakSet<Node>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
     private sources: string[] = [];
 
@@ -1052,12 +1067,113 @@ class FunctionAnalysis
             const fn = this.functions.get(method['name']);
             return fn ? { fn } : undefined;
         }
-        const receiver: Node | undefined = node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+        // `xs.find(f)` was rewritten into a function given `xs`
+        const found = method?.['rewrittenFrom'] === 'find';
+        const receiver: Node | undefined = found ? node['arguments'][0] : node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
         if (!receiver)
             return undefined;
         const className = this.placeClass(receiver);
-        const target = className === undefined ? undefined : this.classes.get(className)!.methods.get(memberName(node['source'] ? method : method['member']));
+        const name = found ? 'find' : memberName(node['source'] ? method : method['member']);
+        const target = className === undefined ? undefined : this.classes.get(className)!.methods.get(name);
+        if (target?.node['ownershipCallback'])
+        {
+            const called = this.callbackMethod(node, target);
+            return { fn: called.node, receiver, method: called };
+        }
         return target && { fn: target.node, receiver, method: target };
+    }
+
+    /** the callback given to one of an owning array's methods, by the call `node` */
+    private callbackOf(node: Node): Node | undefined
+    {
+        if (node['method']?.['rewrittenFrom'] !== 'find')
+            return node['arguments'][0];
+        let callback: Node | undefined;
+        visit(node['method']['body'], inner =>
+        {
+            const method = inner['method'];
+            if (inner['type'] === 'call' && method && memberName(method['type'] === 'member' ? method['member'] : method) === 'findIndex')
+                callback = inner['arguments'][0];
+        });
+        return callback;
+    }
+
+    /**
+     * What this call of `target` is: its callback decides whether the array is lent exclusively, and for `map`, `flatMap`
+     * and `reduce` what comes back
+     */
+    private callbackMethod(node: Node, target: Method): Method
+    {
+        let called = this.callbackMethods.get(node);
+        if (called)
+            return called;
+        const callback = this.callbackOf(node);
+        const fn = callback && (isFunction(callback) ? callback : isIdentifier(callback) ? this.functions.get(callback['name']) ?? undefined : undefined);
+        const name = target.node['name'] as string;
+        // an element parameter borrows the array: readonly unless the callback says `borrow`
+        if (fn && isFunction(callback!))
+            for (const index of target.node['ownershipCallback'] as number[])
+            {
+                const parameter = fn['parameters'][index];
+                if (parameter && !parameter.borrow && this.classNameOf(parameter.declaredType))
+                    parameter.borrow = 'shared';
+            }
+        const exclusive = target.exclusive || (target.node['ownershipCallback'] as number[]).some(index => fn?.['parameters'][index]?.borrow === 'exclusive');
+        const signature: Node = { ...target.node };
+        const returned = fn?.['returnType'] as Node | undefined;
+        const resultClass = this.classNameOf(returned);
+        if (name === 'map' && this.isSole(resultClass))
+            signature['returnType'] = { name: `${resultClass}[]` };
+        else if (name === 'flatMap' && this.isSole(resultClass))
+            signature['returnType'] = { name: resultClass };
+        else if (name === 'reduce' && this.isSole(resultClass))
+        {
+            signature['returnType'] = { name: resultClass };
+            signature['parameters'] = [{ name: 'initial', declaredType: { name: resultClass } }];
+        }
+        called = { ...target, node: signature, exclusive };
+        this.callbackMethods.set(node, called);
+        return called;
+    }
+
+    /**
+     * The callback is checked as an owned function lent the elements, so it cannot keep one. It takes nothing from the
+     * scope it is written in: it sees copy values only.
+     */
+    private checkCallback(node: Node, callee: Node): void
+    {
+        const callback = this.callbackOf(node);
+        const name = callee['name'] as string;
+        const elements = callee['ownershipCallback'] as number[];
+        const searched = callback?.['rewrittenFrom'] as string | undefined;
+        if (callback && isFunction(callback))
+        {
+            const declared = countDeclarations(callback);
+            visit(callback['body'], inner =>
+            {
+                const local = isIdentifier(inner) && !declared.has(inner['name']) ? this.localOf(inner) : undefined;
+                if (!local)
+                    return;
+                if (searched)
+                    this.touch(inner, 'read');
+                else if (local.ref || !local.info.copy)
+                    this.error(inner, `A callback cannot capture '${inner['name']}': only copy values`);
+            });
+            if (searched || this.checkedCallbacks.has(callback))
+                return;
+            this.checkedCallbacks.add(callback);
+            new FunctionAnalysis(callback, this.classes, this.functions, this.external, this.checked, undefined, undefined, this.reportTo).run();
+            return;
+        }
+        const fn = callback && isIdentifier(callback) && !this.localOf(callback) ? this.functions.get(callback['name']) : undefined;
+        if (!fn || !this.checked.has(fn))
+            return this.error(callback ?? node, `'${name}' takes a callback written here or an 'owned' function: what another one keeps is unknown`);
+        for (const index of elements)
+        {
+            const parameter = fn['parameters'][index];
+            if (parameter && !parameter.borrow && this.isSole(this.classNameOf(parameter.declaredType)))
+                this.error(callback!, `'${fn['name']}' takes ownership of '${parameter.name}': as a callback of '${name}' it can only borrow it`);
+        }
     }
 
     private returnsBorrow(node: Node | undefined): boolean
@@ -1272,7 +1388,14 @@ class FunctionAnalysis
             for (const argument of node['arguments'] as Node[])
                 this.keptOutside(argument, method['name']);
 
-        const borrowed = this.arguments(node['arguments'], callee, resolved?.method && { node: resolved.receiver!, method: resolved.method });
+        let list = node['arguments'] as Node[];
+        if (callee?.['ownershipCallback'])
+        {
+            this.checkCallback(node, callee);
+            // (what follows the callback: the first value of `reduce`)
+            list = method?.['rewrittenFrom'] === 'find' ? [] : list.slice(1);
+        }
+        const borrowed = this.arguments(list, callee, resolved?.method && { node: resolved.receiver!, method: resolved.method });
 
         if (!callee?.['returnBorrow'])
             return undefined;

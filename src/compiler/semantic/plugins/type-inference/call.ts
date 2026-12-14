@@ -583,6 +583,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         },
                         exported: false, generic: undefined, loc,
                     };
+                    // (for the ownership checks: the call they see is still `xs.find(f)`)
+                    Object.assign(lambda, { rewrittenFrom: 'find' });
                     (expression as { source: unknown }).source = undefined;
                     (expression as { method: unknown }).method = lambda;
                     (expression as { arguments: unknown[] }).arguments = [previous];
@@ -596,6 +598,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         parameters: [{ name: '$v', type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc }],
                         body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: { type: 'binary', operator: '===', left: new ParameterExpression('$v'), right: expression.arguments[0], loc } }] },
                         exported: false, generic: undefined, loc,
+                        // (only compares: the ownership checks let it see what is searched for)
+                        rewrittenFrom: name,
                     };
                     (expression as { method: unknown }).method = Object.assign(Object.create(Object.getPrototypeOf(expression.method)), expression.method, { value: name === 'indexOf' ? 'findIndex' : 'some' });
                     (expression as { arguments: unknown[] }).arguments = [lambda];
