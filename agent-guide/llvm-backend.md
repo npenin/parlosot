@@ -52,6 +52,6 @@ Part of the LLVM extension, because a garbage-collected target has no use for it
 - `drops.ts` turns the marks into IR from the emit plugins: `free`, or `C.__drop` / `C.__clone` written with the class. `context.dropScopes` holds what each scope releases; `return`, `break` and `continue` emit them.
 - A release may be emitted for a local that was moved out: the move stores null, and `free` and `__drop` ignore null.
 - Classes with `drop()` or owned fields have exactly one owner (anything else is an error). Other classes are not freed when they might be shared.
-- Checks are per module. Without `owned`, `copy` or borrow fields, the pass does nothing.
+- One module is checked at a time, after reading the declarations of the modules it imports (`readDeclarations`): their owned classes and functions count as its own. Without `owned`, `copy` or borrow fields, here or imported, the pass does nothing. `Lend` callbacks and `OwnedMap` do not cross modules.
 - `Lend<T>` (`ecmascript-base/lend.tsn`) is how other code holds owned values. It is trusted code known by name: `lend.ts` reads the names the generics rewrite gives its calls (`Lend$$run$T`, `Lend$T$$with$R`), `boundary.ts` enforces its rules, and `emitLendRelease` adds the destructor of `T` to `Lend$T.release`.
 - `OwnedMap<K, V>` (`ecmascript-base/owned-map.tsn`) is trusted in the same way (`owned-map.ts`): its methods are followed by name, and the backend writes the body of its `discard(value)`.

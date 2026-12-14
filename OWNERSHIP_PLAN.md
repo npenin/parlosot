@@ -243,7 +243,7 @@ class Foo { owned run(): void {} }  // a single method
   - Non-owned code cannot name an owned function, create an instance of an owned class, or call an owned method (`src/compiler/semantic/ownership-boundary.ts`).
   - Owned code cannot give a non-copy native instance (a local or a `new`) to a non-owned function of the module or to `std:libc`.
 - [x] Entry point exception: `owned function main`.
-- Limits: one module only (an imported owned function is not recognised). Without types in non-owned code, a receiver's class comes from its declared type or from `new`. Non-owned constructors and methods, closures, array literals and fields (`f(a.child)`) can still be given owned values: the value is then never freed.
+- Limits: (imported owned functions and classes are recognised since 7a.) Without types in non-owned code, a receiver's class comes from its declared type or from `new`. Non-owned constructors and methods, closures, array literals and fields (`f(a.child)`) can still be given owned values: the value is then never freed.
 
 **5b. `Lend`** (done 2026-11-27 after merging cross-module generics, `src/test/ownership-lend.test.ts`)
 - [x] `Lend<T>` dialect class (`ecmascript-base/lend.tsn`, available by name): `run`, `of` (the proposed `lend(move x)`), `with`, `withMut`, `take`, `release`. Opaque to code that is not owned. The class is trusted and known by name to `ownership/lend.ts`. Callbacks are owned functions of the module, given by name; on an owned `T` their parameter is `borrow readonly T` (`with`) or `borrow T` (`withMut`). `release()` destroys a destructible `T`; using an emptied handle aborts.
@@ -278,7 +278,7 @@ class Foo { owned run(): void {} }  // a single method
 ownership: reproduce it with a failing test before fixing. "Limit" means it is already recorded in stage 4 or 5.
 Each task is done when the correct program runs without a leak and each misuse is a compile error.
 
-- [ ] 7a. Cross-module checks and destructors. Probe: with an imported owned class, a use after `move` compiles and no destructor call is emitted. Also a limit (5a, 5b, 5e).
+- [x] 7a. Cross-module checks and destructors (done 2026-12-14, `src/test/ownership-modules.test.ts`). The checks read the declarations of imported modules before their own: owned classes (which have one owner, which methods change `this`, constructors) and owned functions, through re-exports too. Left: `Lend` callbacks must still be functions of the same module; `OwnedMap` stays per module.
 - [ ] 7b. Recursive types. Probe: with a `next: Node | null` field, only the head is freed, with no error.
 - [ ] 7c. Owned module globals (D12): assigning destroys the previous value. Probe: `current = new Doc()` is an error. Still to design: whether anything is destroyed at exit, and moving a value out of a global (7e).
 - [ ] 7d. Owned `List<T>` (and `Text`, `Buffer`, `Arena` dialect classes); iteration on `OwnedMap`. Probe: `items.push(new Item())` is an error. Limit (5d, 5e).

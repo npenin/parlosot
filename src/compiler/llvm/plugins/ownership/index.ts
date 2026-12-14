@@ -22,12 +22,19 @@ import type { Parser } from '../../../../parser/parser.js';
 import type { CompilerExtension, LocatedASTNode } from '../../../../shared/extensions.js';
 import { Token } from '../../../../parser/helpers/token.js';
 import type { PipelineContext, PipelineRunResult } from '../../../../pipeline/types.js';
+import type { CompilationOptions } from '../../../types.js';
+import { DefaultPipelineContext } from '../../../../pipeline/context.js';
 import { PrefixPlugin } from '../../../../parser/plugins/prefix-plugin.js';
 import type { ParseContext } from '../../../../parser/parser.js';
 import type { Operator } from '../../../semantic/plugins/type-inference/_types.js';
 import { isInModifierScope } from '../../../../shared/modifier-scope.js';
 import { operatorPluginOf } from '../../../../shared/operator-registry.js';
-import { analyseOwnership } from './analysis.js';
+import { analyseOwnership, type Modules } from './analysis.js';
+import type { Node } from './ast.js';
+import path from 'node:path';
+import { resolveImportPath } from '../../../semantic/plugins/resolve-import/root.js';
+import { exportOrigin } from '../../../semantic/plugins/resolve-import/export-origin.js';
+import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 export const OWNED_MODIFIER = 'Owned';
 export const COPY_MODIFIER = 'Copy';
@@ -114,6 +121,8 @@ export class OwnedOperatorPlugin extends PrefixPlugin<any, any>
     }
 }
 
+type OwnershipContext = PipelineContext<'ownership'> & { options: CompilationOptions<any> };
+
 /**
  * Root of the `ownership` phase (rule 7: one root per phase): moves, copies and drops (`ownership-analysis.ts`).
  */
@@ -121,14 +130,29 @@ export class OwnershipPhaseRoot
 {
     readonly phaseRoot = 'ownership';
 
+    /** the other modules are reached through the options */
+    createContext(context: PipelineContext<any>, _loader: unknown, options: CompilationOptions<any>): OwnershipContext
+    {
+        return Object.assign(new DefaultPipelineContext('ownership', context.executedPhases), { options });
+    }
+
     can_ownership(node: unknown, context: PipelineContext<'ownership'>): boolean
     {
         return context.currentPhase === 'ownership' && !!node && typeof node === 'object' && 'statementKind' in node && node.statementKind === 'program';
     }
 
-    ownership(node: LocatedASTNode, context: PipelineContext<'ownership'>): PipelineRunResult<LocatedASTNode>
+    ownership(node: LocatedASTNode, context: OwnershipContext): PipelineRunResult<LocatedASTNode>
     {
-        analyseOwnership(node, (message, loc) => context.reportRecoverableError(message, loc));
+        const { source, compiledModules } = context.options;
+        const statements = (modulePath: string): unknown[] | undefined => compiledModules?.get(modulePath)?.output?.program.statements;
+        const modules: Modules | undefined = source ? {
+            source,
+            // (the runtime is not owned code but for `Lend` and `OwnedMap`, which are checked where they are used)
+            program: modulePath => isRuntimeSource(modulePath) ? undefined : compiledModules?.get(modulePath)?.output?.program as unknown as Node | undefined,
+            resolve: (from, importer) => resolveImportPath(from, path.dirname(importer)),
+            origin: (modulePath, name) => exportOrigin(statements, modulePath, name),
+        } : undefined;
+        analyseOwnership(node, (message, loc) => context.reportRecoverableError(message, loc), modules);
         return context.pass(node);
     }
 }

@@ -229,14 +229,14 @@ Stages 0 to 6 are done.
 - [ ] Warning for a leaked `Lend` (never released, passed on or returned).
 - [ ] Closure capture by move: needs a decision (closures are never freed).
 - [ ] Arrays of owned values.
-- [ ] 7a. Cross-module checks and destructors.
+- [x] 7a. Cross-module checks and destructors (2026-12-14). Left: `Lend` callbacks and `OwnedMap` stay per module.
 - [ ] 7b. Recursive types (`next: Node | null`).
 - [ ] 7c. Owned module globals: what happens at exit, and moving out of a global.
 - [ ] 7d. Owned `List<T>`, `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`.
 - [ ] 7e. `take` / swap out of an owned field.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
 - [ ] 7g. Hand an owned value to C and back; C calling owned callbacks.
-- [ ] An owned local or `borrow` parameter cannot live across `await` (error, probed 2026-12-14). An imported owned class is still unchecked and never dropped (7a, probed again).
+- [ ] An owned local or `borrow` parameter cannot live across `await` (error, probed 2026-12-14).
 - [ ] 7h. Borrow limits: a field borrowed alone, values holding borrows returned or stored, methods with inheritance or overloading.
 - [ ] 7i. Strict (freestanding) mode: what ownership cannot follow is an error.
 - [ ] Remove the dead `OwnershipAnalyzer` / `lifetime` / `borrow-checker` scaffolding (ask before editing `llvm.ts`).

@@ -14,10 +14,17 @@ import { isLend, isLendCode, lendCall } from './lend.js';
 
 type ClassBoundary = { owned: boolean, holds: string | undefined, copy: boolean, methods: Map<string, { static: boolean }> };
 
-export function checkBoundary(program: Node, report: Report): void
+/** the owned functions and classes a module imports: other code may not use them either */
+export type ImportedBoundary = {
+    functions: Set<string>,
+    classes: Map<string, { owned: boolean, methods: Map<string, { static: boolean }> }>,
+};
+
+export function checkBoundary(program: Node, report: Report, imported: ImportedBoundary): void
 {
-    const functions = new Map<string, Node>();
-    const classes = new Map<string, ClassBoundary>();
+    /** by name; an imported one has no node here */
+    const functions = new Map<string, Node | undefined>([...imported.functions].map(name => [name, undefined]));
+    const classes = new Map<string, ClassBoundary>([...imported.classes].map(([name, boundary]) => [name, { owned: boundary.owned, holds: undefined, copy: !boundary.owned, methods: boundary.methods }]));
 
     const seen = new Set<Node>();
     const collect = (node: Node) =>
