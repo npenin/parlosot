@@ -28,4 +28,27 @@ export function main(): i32
 `);
         assert.equal(out.trim(), 'a 3');
     });
+
+    it('casts to the type of a member, or to what a function returns', () =>
+    {
+        const out = runProgram(`interface H { s: { n: number } }
+function make(): unknown
+{
+    return { n: 4 };
+}
+function load(): { n: number }
+{
+    return { n: 1 };
+}
+export function main(): i32
+{
+    const h: H = { s: { n: 1 } };
+    h.s = make() as typeof h.s;
+    const other = make() as ReturnType<typeof load>;
+    console.log(h.s.n + other.n);
+    return 0 as i32;
+}
+`);
+        assert.equal(out.trim(), '8');
+    });
 });

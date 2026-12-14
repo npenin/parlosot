@@ -23,6 +23,7 @@ function narrowKeyOfOperand(operand: ExpressionLite): string | undefined
     return narrowKeyOf(operand);
 }
 import { resolveDeclared, resolveNamed } from './interface.js';
+import { resolveTypeQuery } from './member.js';
 import { applyFacts, factsOf, wrapNarrow, widen, type NarrowingFact } from './_narrowing.js';
 import { unionOf } from './_type-match.js';
 import { contextualizeObjectLiteral, insertImplicitCast } from './_implicit-casts.js';
@@ -64,6 +65,10 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
 
                 if (operators.length && operators.every(op => op.type === 'infix' && !op.commutative && op.parameters[1]?.parsingMode === 'type'))
                 {
+                    // `x as typeof a.b`: the type of that value
+                    const queried = resolveTypeQuery(expression.right, context);
+                    if (queried)
+                        expression.right = Object.assign({}, queried, { loc: (expression.right as Located).loc }) as unknown as Located & ExpressionLite;
                     context.setType(expression.right, expression.right as unknown as Type<any>);
                     // `{ .. } as T` / `{ .. } satisfies T`: the literal keeps the representations T declares for its properties
                     if (expression.operator === 'as' || expression.operator === 'satisfies')
