@@ -242,12 +242,10 @@ export function emitVirtualCall(
     args: LLVMIRValue[],
 ): LLVMIRValue | undefined
 {
-    const structType = receiver.type.kind === 'ptr' ? receiver.type.to : undefined;
+    // the table is the first word of the object: read through a cast, as a module that calls a method of a class it never names
+    // (a `Map` held by an imported type) has no layout for it
     const tableField = context.nextSSA();
-    context.currentBlock!.instructions.push({
-        kind: 'gep', result: tableField, type: structType!, ptr: receiver,
-        indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: 0, type: i32Type }],
-    });
+    context.currentBlock!.instructions.push({ kind: 'cast', result: tableField, op: 'bitcast', value: receiver, toType: { kind: 'ptr', to: vtableType } });
     const table = context.nextSSA();
     context.currentBlock!.instructions.push({
         kind: 'load', result: table, type: vtableType,
