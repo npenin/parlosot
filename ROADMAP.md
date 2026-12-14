@@ -156,7 +156,7 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 - [ ] Phase H: host hooks (`$262`, realms, agents).
 - [ ] Phase I: annexB and intl402 (own CLDR, Unicode and tz tables as submodules).
 - [ ] Proxy: `apply` / `construct`, the remaining traps, `Proxy.revocable`, typed records behind a proxy.
-- [x] Async core, I/O half (2026-12-14): `node:fs/promises` and `spawn` non-blocking, written in the dialect (`io.tsn`, `io-darwin`/`linux` pairs). Run on macOS arm64 only. Left: output streams of `spawn`; directory listing on x86_64 macOS (`opendir$INODE64`); an explicit compile error on wasm; `owned` in the I/O code (waits for 7a, 7g, 7d).
+- [x] Async core, I/O half (2026-12-14): `node:fs/promises` and `spawn` non-blocking, written in the dialect (`io.tsn`, `io-darwin`/`linux` pairs). Run on macOS arm64 only. Left: output streams of `spawn`; directory listing on x86_64 macOS (`opendir$INODE64`); an explicit compile error on wasm; the I/O code stays on the collector (user decision 2026-12-14; limits in §6).
 - [ ] Parallelism: profile first (user, 2026-12-14); parallel parse dropped for now (parse is 1.6% of a self-compile), parallel emit with forked processes may be proposed after the profile.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
 - [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
@@ -247,7 +247,12 @@ Stages 0 to 6 are done.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
 - [x] 7g. Hand an owned value to C and back (2026-12-14: `owned native function`, tests and docs).
 - [ ] 7g, rest: C calling owned callbacks.
-- [ ] An owned local or `borrow` parameter cannot live across `await` (error, probed 2026-12-14).
+- [ ] What keeps the I/O code from being `owned` (probed 2026-12-14; the user chose to leave it on the collector):
+  - [ ] Code that is not `owned` cannot call owned code or create an owned object, and user code calls every `node:fs`, `node:fs/promises` and `spawn` function.
+  - [ ] `Lend.run`, the only bridge, takes a parameterless owned function (lambdas refused): no path or buffer can be passed.
+  - [ ] No owned local in an `async` function, even one not live across `await` (nor a `borrow` parameter across it). The diagnostics ("needs a value where it is declared", "cannot be shared here") point at 1:0.
+  - [ ] A module-level `Job[]` cannot take ownership ("cannot be given away here").
+  - [ ] A closure cannot capture an owned value (same decision as for callbacks).
 - [ ] 7h. Borrow limits: a field borrowed alone, values holding borrows returned or stored, methods with inheritance or overloading.
 - [ ] 7i. Strict (freestanding) mode: what ownership cannot follow is an error.
 - [ ] Remove the dead `OwnershipAnalyzer` / `lifetime` / `borrow-checker` scaffolding (ask before editing `llvm.ts`).
