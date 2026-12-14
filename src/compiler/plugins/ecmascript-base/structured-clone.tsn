@@ -1,0 +1,56 @@
+import { Date } from './date.js';
+
+/**
+ * `structuredClone` natively: primitives, arrays, plain objects, `Map`, `Set` and `Date`. What is shared stays shared in the
+ * copy, cycles included. A function cannot be cloned. Typed arrays, `ArrayBuffer`, `RegExp` and errors are not handled yet.
+ */
+export function structuredClone<T>(value: T): T
+{
+    return copyValue(value, new Map<unknown, unknown>()) as T;
+}
+
+function copyValue(value: unknown, memo: Map<unknown, unknown>): unknown
+{
+    if (typeof value === 'function')
+        throw new Error('DataCloneError: a function cannot be cloned');
+    if (value === null || typeof value !== 'object')
+        return value;
+    const known = memo.get(value);
+    if (known !== undefined)
+        return known;
+    if (value instanceof Map)
+    {
+        const copy = new Map<unknown, unknown>();
+        memo.set(value, copy);
+        for (const [key, entry] of value)
+            copy.set(copyValue(key, memo), copyValue(entry, memo));
+        return copy;
+    }
+    if (value instanceof Set)
+    {
+        const copy = new Set<unknown>();
+        memo.set(value, copy);
+        for (const item of value)
+            copy.add(copyValue(item, memo));
+        return copy;
+    }
+    if (value instanceof Date)
+    {
+        const copy = new Date(value.getTime());
+        memo.set(value, copy);
+        return copy;
+    }
+    if (Array.isArray(value))
+    {
+        const copy: unknown[] = [];
+        memo.set(value, copy);
+        for (const item of value)
+            copy.push(copyValue(item, memo));
+        return copy;
+    }
+    const copy: Record<string, unknown> = {};
+    memo.set(value, copy);
+    for (const [key, entry] of Object.entries(value))
+        copy[key] = copyValue(entry, memo);
+    return copy;
+}

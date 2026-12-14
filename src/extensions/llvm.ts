@@ -246,6 +246,7 @@ registerImplicitImport({ name: 'WeakRef', from: runtimeSource('weak-ref.tsn'), w
 registerImplicitImport({ name: 'setTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'clearTimeout', from: runtimeSource('async.tsn'), when: 'used' });
 registerImplicitImport({ name: 'JSON', from: runtimeSource('json.tsn'), when: 'used' });
+registerImplicitImport({ name: 'structuredClone', from: runtimeSource('structured-clone.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Symbol', from: runtimeSource('value.tsn'), when: 'used' });
 registerImplicitImport({ name: 'BigInt', from: runtimeSource('bigint.tsn'), when: 'used' });
 // `BigInt(value)` becomes a call of `BigIntValue.from`
