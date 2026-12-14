@@ -6,6 +6,7 @@
   "type": "module",
   "bin": "./dist/cli.js",
   "scripts": {
+    "selfhost:check": "pnpm build && node tools/selfhost-check/run.mjs",
     "build": "tsc",
     "watch": "tsc --watch",
     "test-specific": "node --enable-source-maps dist/test/support/run-tests.js",

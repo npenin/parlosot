@@ -69,6 +69,7 @@ Things to know about the language:
 pnpm build                     # tsc -> dist/   (check for "error TS" lines!)
 pnpm test                      # every dist/**/*.test.js, one process per file
 pnpm test:watch
+pnpm selfhost:check            # build the compiler with itself and compare the IR with Node's (minutes; llc + clang)
 pnpm test-specific dist/test/precedence.test.js   # one test file (or globs, and node options)
 
 # CLI (after building)

@@ -1,0 +1,112 @@
+// The compiler's pipeline as one program, compiled by the compiler itself: `run.mjs` builds it and compares the IR it writes with
+// what `node-driver.mjs` (the same steps on Node) writes. To be replaced by the native `tsn` (src/cli-native.ts) once that builds.
+import { puts } from 'std:libc';
+import { writeFileSync } from 'node:fs';
+import { process } from 'node:process';
+import { boxSignatures } from '../../src/compiler/llvm/box-storage.js';
+import { LLVMNodeRenderEngine } from '../../src/llvm-adapter/serializer/core-renderer.js';
+import { DefaultPipelineContext } from '../../src/pipeline/context.js';
+import { Parser } from '../../src/parser/parser.js';
+import { ExtensionLoader } from '../../src/shared/extension-loader.js';
+import { BaseExtension } from '../../src/extensions/base.js';
+import { MathExtension } from '../../src/extensions/math.js';
+import { LogicExtension } from '../../src/extensions/logic.js';
+import { CoreStatementsExtension } from '../../src/extensions/core-statements.js';
+import { TypeScriptExtension } from '../../src/extensions/typescript.js';
+import { Compiler } from '../../src/compiler/compiler.js';
+import { ImportResolverAnalyzer } from '../../src/compiler/semantic/plugins/resolve-import/root.js';
+import { createLLVMExtension } from '../../src/extensions/llvm.js';
+
+export function main(): i32
+{
+    // the file to compile and the directory the .ll files go to
+    const input: string = process.argv.length > 1 ? process.argv[process.argv.length - 2]! : 'examples/hello-world.tsn';
+    const outDir: string = process.argv.length > 1 ? process.argv[process.argv.length - 1]! : 'native-ir';
+    const loader = new ExtensionLoader<any>();
+    loader.registerExtension(BaseExtension);
+    loader.registerExtension(MathExtension);
+    loader.registerExtension(LogicExtension);
+    loader.registerExtension(CoreStatementsExtension);
+    loader.registerExtension(TypeScriptExtension);
+    loader.registerExtension(createLLVMExtension('full'));
+    puts("extensions");
+    const compiler = new Compiler<any, any>({ ...loader.options, loader, source: input, target: 'compiler/llvm' } as any);
+    puts("compiler");
+    const parser = new Parser<any>(compiler.options);
+    loader.registerPlugin(parser);
+    compiler.options.loader.initializeOptions(compiler.options);
+    const phases: string[] = (compiler.options as any).phases;
+    for (let i = 0; i < phases.length; i++)
+        puts(phases[i]!);
+    puts("importing");
+    let result: any;
+    try
+    {
+        result = ImportResolverAnalyzer.importModule(input, compiler.options);
+    }
+    catch (error)
+    {
+        const caught: any = error;
+        puts('threw: ' + String(caught.message));
+        return 1 as i32;
+    }
+    const diagnostics = result.diagnostics;
+    for (let i = 0; i < diagnostics.length; i++)
+    {
+        const diagnostic: any = diagnostics[i];
+        const span: any = diagnostic.span;
+        const message: string = String(diagnostic.message);
+        puts('diagnostic [' + message + '] ' + typeof diagnostic.message + ' ' + diagnostic.level + ' ' + diagnostic.phase);
+        if (span)
+        {
+            const line: number = span.start.line;
+            const column: number = span.start.column;
+            puts('  at ' + line + ':' + column);
+        }
+    }
+    puts(result.success ? "compiled" : "failed");
+    // as the CLI does: signatures boxed over all the modules, then each one serialized
+    const modules: Map<string, any> = (compiler.options as any).compiledModules;
+    const paths: string[] = [];
+    const program: any[] = [];
+    for (const path of modules.keys())
+    {
+        const record: any = modules.get(path);
+        if (record.success && record.output && record.output.ir)
+        {
+            paths.push(path);
+            program.push({ source: path, ir: record.output.ir });
+        }
+    }
+    for (const path of modules.keys())
+    {
+        const record: any = modules.get(path);
+        if (!record.success)
+        {
+            puts('failed module ' + path);
+            const own: any[] = record.diagnostics;
+            for (let k = 0; k < own.length && k < 4; k++)
+            {
+                const item: any = own[k];
+                puts('  ' + String(item.message) + ' ' + (item.span ? item.span.start.line + ':' + item.span.start.column : ''));
+            }
+        }
+    }
+    puts('boxing ' + Date.now());
+    boxSignatures(program as any);
+    puts('boxed ' + Date.now());
+    const engine = new LLVMNodeRenderEngine();
+    engine.initialize(loader);
+    for (let i = 0; i < paths.length; i++)
+    {
+        const path: string = paths[i]!;
+        const startedAt: number = Date.now();
+        const rendered: any = (engine as any)['llvm-serialize'](program[i].ir, new DefaultPipelineContext('llvm-serialize'));
+        const text: string = rendered.output as string;
+        const name: string = path.split('/').join('_');
+        puts('serialized ' + path + ' ' + text.length + ' bytes in ' + (Date.now() - startedAt) + ' ms');
+        writeFileSync(outDir + '/' + name + '.ll', text);
+    }
+    puts('written');
+    return 0 as i32;
+}
