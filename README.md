@@ -32,6 +32,15 @@ Language notes (details: [language](docs/language.html), [use TSN](docs/user.htm
 - Generics use erasure for members that do not depend on `T` (as in Java) and specialisation for those that do (as in C#).
 - Two worlds in one program: native (C layout, no header) and ECMAScript (JavaScript-engine semantics).
 
+The compiler also builds as a native program:
+
+```bash
+pnpm build:native
+./build/tsn examples/hello-world.tsn -r
+```
+
+The native `tsn` has the built-in extensions linked in: it refuses `-e`, a config naming another extension, and the JavaScript target (use the Node CLI for those). It reads the runtime sources (`src/`) where they were when it was built, so it works only next to that checkout.
+
 ## Build on it
 
 Change the language by adding a plugin or an operator declaration to an extension, not by editing the core. See [build on TSN](docs/builder.html) and [internals](docs/design.html).

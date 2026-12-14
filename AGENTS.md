@@ -70,6 +70,8 @@ pnpm build                     # tsc -> dist/   (check for "error TS" lines!)
 pnpm test                      # every dist/**/*.test.js, one process per file
 pnpm test:watch
 pnpm selfhost:check            # build the compiler with itself and compare the IR with Node's (minutes; llc + clang)
+pnpm build:native              # native `build/tsn` from src/cli-native.ts, with the collector (-O: build/tsn-O; a few minutes; llc + clang)
+pnpm bench:native              # time the Node and native compilers on the same command lines, compare their IR
 pnpm test-specific dist/test/precedence.test.js   # one test file (or globs, and node options)
 
 # CLI (after building)
