@@ -1019,7 +1019,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         const pairFunction = pairName ? (context.module.functions.find(func => func.name === pairName) ?? ensureFunctionDeclared(context, pairName)) : undefined;
         const pairFits = !!pairFunction && pairFunction.parameters.length === 2
             // (by the name of the class pointed to: the same struct may be spelled out in more or less detail from one module to another)
-            && restValues.every((value, index) => pointedStructName(value.type) !== undefined && pointedStructName(value.type) === pointedStructName(pairFunction.parameters[index]!.type));
+            && restValues.every((value, index) => value.type.kind === 'double' && pairFunction.parameters[index]!.type.kind === 'double'
+                || pointedStructName(value.type) !== undefined && pointedStructName(value.type) === pointedStructName(pairFunction.parameters[index]!.type));
         if (pairName && pairFunction && pairFits)
         {
             emittedMethodName = pairName;

@@ -223,6 +223,8 @@ registerHiddenConstructorArguments('CollectionIterator', () => []);
 registerSingleArgumentAlias(`${arrayStructName().replace(/^class\./, '')}.push`, `${arrayStructName().replace(/^class\./, '')}.push1`);
 // `a + b` on strings: no array for the two values
 registerPairArgumentAlias('ECMAScriptString.concat', 'ECMAScriptString.concat2');
+registerPairArgumentAlias('Math.min', 'Math.min2');
+registerPairArgumentAlias('Math.max', 'Math.max2');
 registerBoxTag('Map', 10);
 registerBoxTag('Set', 11);
 registerBoxTag('Symbol', 12);

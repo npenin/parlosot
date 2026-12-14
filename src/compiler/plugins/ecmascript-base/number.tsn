@@ -36,23 +36,36 @@ export class Math
     static exp(x: number): number { return exp(x); }
     static fmod(x: number, y: number): number { return fmod(x, y); }
 
-    // two operands are what the compiler's own sources use; more may follow
-    static min(a: number, b: number, ...rest: number[]): number
+    // any number of operands, as in JavaScript: none gives the identity, and a NaN stays. A call with two takes the twin below,
+    // which needs no array (see `registerPairArgumentAlias`)
+    static min(...values: number[]): number
     {
-        let result = a < b ? a : b;
-        for (let i = 0; i < rest.length; i++)
-            if (rest[i] < result)
-                result = rest[i];
+        let result = Infinity;
+        for (let i = 0; i < values.length; i++)
+            result = Math.min2(result, values[i]);
         return result;
     }
 
-    static max(a: number, b: number, ...rest: number[]): number
+    static max(...values: number[]): number
     {
-        let result = a > b ? a : b;
-        for (let i = 0; i < rest.length; i++)
-            if (rest[i] > result)
-                result = rest[i];
+        let result = -Infinity;
+        for (let i = 0; i < values.length; i++)
+            result = Math.max2(result, values[i]);
         return result;
+    }
+
+    static min2(a: number, b: number): number
+    {
+        if (a < b)
+            return a;
+        return b < a || a === a ? b : a;
+    }
+
+    static max2(a: number, b: number): number
+    {
+        if (a > b)
+            return a;
+        return b > a || a === a ? b : a;
     }
 }
 
