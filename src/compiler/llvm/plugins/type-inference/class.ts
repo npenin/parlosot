@@ -61,6 +61,9 @@ export function inferClassDeclarationLLVMTypes(
     {
         // `inline id: u8[33]`: the declared type, read before inference turns `u8` into a native type
         const declared = prop.type;
+        // `prop.type` becomes the native type below: a module that declares this class from its syntax still needs the written one
+        if (!('writtenType' in prop))
+            (prop as { writtenType?: unknown }).writtenType = declared;
         if (!prop.inline && declared && hasFixedLength(declared))
             return context.reportRecoverableError(`Property '${prop.name}' has a length: only an \`inline\` property can (inline ${prop.name}: ...)`, prop.loc);
         // `inline origin: Point` (no length): a native class stored by value, checked once the property is typed

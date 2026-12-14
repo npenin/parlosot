@@ -249,6 +249,13 @@ function functionSignature(method: { parameters: { name: unknown; declaredType?:
     } as Type<any>;
 }
 
+/** the type a class property was written with: the backend replaces `type` with the native one of its representation */
+function writtenType(property: unknown): Type<any> | undefined
+{
+    const declared = property as { type?: Type<any>; writtenType?: Type<any> };
+    return 'writtenType' in (property as object) ? declared.writtenType : declared.type;
+}
+
 function declareClass(program: Program, declaration: ClassDeclaration<any>, depth: number, imported?: ImportedDeclaration): ClassType<any>
 {
     const properties = new Map<string | number | Symbol, any>();
@@ -278,7 +285,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
     // the members first with the types as written, so the shell is usable at once (binding the names below may load other modules, which use it);
     // the loops below replace them with the bound types
     for (const property of declaration.properties)
-        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ?? declaredFieldType(property as never) });
+        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: writtenType(property) ?? declaredFieldType(property as never) });
     for (const parameter of (declaration.constructor?.parameters ?? []) as unknown as { name: unknown; declaredType?: Type<any>; propertyModifiers?: { isReadonly?: boolean }; optional?: boolean }[])
         if (parameter.propertyModifiers && typeof parameter.name === 'string')
             properties.set(parameter.name, { optional: !!parameter.optional, readonly: !!parameter.propertyModifiers.isReadonly, type: parameter.declaredType ?? { kind: 'primitive', name: 'unknown' } });
@@ -298,7 +305,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
     const typeParamNames = new Set(((declaration.types ?? []) as { name?: string }[]).map(param => param.name));
     const bind = (type: Type<any>): Type<any> => bindReferences(type, declaration.name, targetName => typeParamNames.has(targetName) ? undefined : declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName), 0);
     for (const property of declaration.properties)
-        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: property.type ? bind(property.type) : declaredFieldType(property as never) });
+        (property.static ? staticProperties : properties).set(property.name, { optional: !!property.initializer, readonly: property.readonly, type: writtenType(property) ? bind(writtenType(property)!) : declaredFieldType(property as never) });
     // `constructor(public readonly x: T)` also declares property `x`
     for (const parameter of (declaration.constructor?.parameters ?? []) as unknown as { name: unknown; declaredType?: Type<any>; propertyModifiers?: { isReadonly?: boolean }; optional?: boolean }[])
         if (parameter.propertyModifiers && typeof parameter.name === 'string')
