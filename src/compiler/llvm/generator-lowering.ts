@@ -125,6 +125,8 @@ interface Loop
     label: string | undefined;
     breakTo: number;
     continueTo: number;
+    /** a cut `switch`: `break` leaves it, `continue` goes to the loop around it */
+    isSwitch?: boolean;
 }
 
 class StateMachine
@@ -285,7 +287,7 @@ class StateMachine
                 return node;
             let at = this.loops.length - 1;
             // (a loop: the dialect's arrays have no `findLast`)
-            while (label !== undefined && at >= 0 && this.loops[at]!.label !== label)
+            while (at >= 0 && (label !== undefined ? this.loops[at]!.label !== label : kind === 'continue' && this.loops[at]!.isSwitch))
                 at--;
             const target = at < 0 ? undefined : this.loops[at];
             return target ? this.leave(kind, target) : node;
@@ -330,9 +332,9 @@ class StateMachine
             return;
         }
         // the awaits of a statement that evaluates them exactly once, before anything else it does
-        if (kind === 'expression' || kind === 'return' || kind === 'yield' || kind === 'if')
+        if (kind === 'expression' || kind === 'return' || kind === 'yield' || kind === 'if' || kind === 'switch')
         {
-            const key = kind === 'expression' ? 'expression' : kind === 'if' ? 'condition' : 'value';
+            const key = kind === 'expression' || kind === 'switch' ? 'expression' : kind === 'if' ? 'condition' : 'value';
             this.extract(node, key);
         }
         if (kind === 'break' || kind === 'continue' || kind === 'return')
@@ -372,6 +374,8 @@ class StateMachine
                 }
             case 'try':
                 return this.tryStatement(node);
+            case 'switch':
+                return this.switchStatement(node);
             case 'while':
             case 'do-while':
                 {
@@ -389,6 +393,47 @@ class StateMachine
             default:
                 throw new GeneratorLoweringError(`'${this.isAsync ? 'await' : 'yield'}' inside '${kind}' is not supported yet`, node);
         }
+    }
+
+    /** the `switch` itself only picks the state of a case; each body is written as states, running on into the next */
+    private switchStatement(node: Node): void
+    {
+        const cases = node['cases'] as Node[];
+        // type inference may have written `subject === value` over a case: what was written is typed again, against the subject as it is now
+        for (const entry of cases)
+            entry['pattern'] = entry['writtenPattern'] ?? entry['pattern'];
+        if (cases.some(entry => yields(entry['pattern'])))
+            throw new GeneratorLoweringError(`'${this.isAsync ? 'await' : 'yield'}' inside a 'case' is not supported yet`, node);
+        const after = this.newState();
+        const states: number[] = [];
+        for (let i = 0; i < cases.length; i++)
+            states.push(this.newState());
+        const fallback = node['defaultCase'] ? this.newState() : after;
+        const bodies = cases.map(entry => entry['body'] as Node[]);
+        for (let i = 0; i < cases.length; i++)
+            cases[i]!['body'] = [this.jump(states[i]!)];
+        const otherwise = node['defaultCase'] as Node[] | undefined;
+        node['defaultCase'] = [this.jump(fallback)];
+        this.add(node);
+        this.current = -1;
+
+        this.loops.push({ label: node['label'], finallies: this.finallies.length, breakTo: after, continueTo: -1, isSwitch: true });
+        for (let i = 0; i < cases.length; i++)
+        {
+            this.current = states[i]!;
+            for (const child of bodies[i]!)
+                this.write(child);
+            this.goto(cases[i]!['arrow'] ? after : i + 1 < cases.length ? states[i + 1]! : fallback);
+        }
+        if (otherwise)
+        {
+            this.current = fallback;
+            for (const child of otherwise)
+                this.write(child);
+            this.goto(after);
+        }
+        this.loops.pop();
+        this.current = after;
     }
 
     private tryStatement(node: Node): void
