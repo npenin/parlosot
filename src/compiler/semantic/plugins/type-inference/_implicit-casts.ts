@@ -1,3 +1,4 @@
+import { arrayStructName } from '../../../runtime-classes.js';
 import { templateOf } from '../../../runtime-classes.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { anyType, ArrayClassType } from './_types.js';
@@ -114,10 +115,18 @@ export function iteratorBesideArray<Kind>(branch: ExpressionLite, other: Express
     };
     if (collectionNameOf(present(branch)) !== 'CollectionIterator')
         return undefined;
-    const beside = present(other);
-    // (`string[]` is a reference named after what it holds, to the array class)
-    const names = beside?.kind === 'class' ? [beside.name] : beside?.kind === 'typeRef' ? [beside.name, (beside.base as { name?: string } | undefined)?.name] : [];
-    return names.includes('Array') || beside?.kind === 'tuple' ? collectionAsArray(branch, context.getType(branch), context, infer) : undefined;
+    // an array, a choice of arrays, or `any` (`Array.isArray(x) ? x : []`): what reads as an array
+    const readsAsArray = (type: Type<Kind> | undefined): boolean =>
+    {
+        if (type?.kind === 'union')
+            return type.members.every(member => member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null' || member.name === 'never') || readsAsArray(member));
+        if (type?.kind === 'tuple' || type?.kind === 'primitive' && type.name === 'any')
+            return true;
+        // (`string[]` is a reference named after what it holds, to the array class)
+        const names = type?.kind === 'class' ? [type.name] : type?.kind === 'typeRef' ? [type.name, (type.base as { name?: string } | undefined)?.name] : [];
+        return names.some(name => !!name && (templateOf(name) === 'Array' || `class.${templateOf(name)}` === arrayStructName()));
+    };
+    return readsAsArray(present(other)) ? collectionAsArray(branch, context.getType(branch), context, infer) : undefined;
 }
 
 /** `...set` / `...map` in an array literal: the collection as its `values()` / `entries()` (an array) */
@@ -145,16 +154,24 @@ export function collectionAsArray<Kind>(
     const typeArgs = source?.kind === 'class' ? (source.appliedTypeArgs ?? source.cloneTypeArgs) : source?.kind === 'typeRef' ? (source.typeArgs?.length ? source.typeArgs : source.base?.kind === 'class' ? source.base.cloneTypeArgs : undefined) : undefined;
     const element: Type<Kind> | undefined = collection !== 'Map' ? typeArgs?.[0] : typeArgs?.[0] && typeArgs[1]
         ? { kind: 'tuple', elements: [{ type: typeArgs[0] }, { type: typeArgs[1] }] } as unknown as Type<Kind> : undefined;
-    if (!element)
+    // (an iterator of a collection that nothing types, `x instanceof Map ? x.values() : []`, hands out anything)
+    if (!element && collection !== 'CollectionIterator')
         return undefined;
     const loc = (expression as { loc?: unknown }).loc;
     const absent = withoutAbsent(sourceType) !== sourceType;
     const call = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], absent), { loc });
     // fully inferred when the caller can (the node is then like one the parser wrote); typed by hand otherwise
     const inferred = infer?.(call as unknown as ExpressionLite);
-    if (inferred)
+    // (an iterator of an untyped element reads as `any` as a whole, which would hide that it is now an array)
+    const typed = inferred && context.getType(inferred);
+    if (inferred && !(typed?.kind === 'primitive' && typed.name === 'any'))
         return inferred;
-    context.setType(call as unknown as ExpressionLite, { kind: 'typeRef', name: 'Array', typeArgs: [element] } as unknown as Type<Kind>);
+    if (inferred)
+    {
+        context.setType(inferred, { kind: 'typeRef', name: 'Array', typeArgs: [{ kind: 'primitive', name: 'any' }] } as unknown as Type<Kind>);
+        return inferred;
+    }
+    context.setType(call as unknown as ExpressionLite, { kind: 'typeRef', name: 'Array', typeArgs: [element ?? { kind: 'primitive', name: 'any' }] } as unknown as Type<Kind>);
     return call as unknown as ExpressionLite;
 }
 

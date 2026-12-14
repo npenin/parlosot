@@ -77,4 +77,14 @@ describe('the iterator of `values()`, `keys()` and `entries()`', () =>
     const items: number[] = [9];
     for (const value of own.has(7) ? own.values() : items) puts('' + value);
     for (const value of own.has(1) ? own.values() : items) puts('' + value);`, '7\n8\n9');
+
+    check('the iterator of a collection that nothing types', `
+    const walk = (o: Record<string, unknown>): void =>
+    {
+        const p = o['p'];
+        for (const value of p instanceof Map ? p.values() : Array.isArray(p) ? p : []) puts(String(value));
+    };
+    walk({ p: new Map<string, string>([['a', 'x']]) });
+    walk({ p: ['y', 'z'] });
+    walk({});`, 'x\ny\nz');
 });
