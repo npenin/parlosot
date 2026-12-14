@@ -764,6 +764,24 @@ export class TypeInferenceAnalyzer<TNative>
             });
         }
 
+        // and `const f = (x: A): R => ..`, whose written-out signature is all a function above it needs to call it (as inside
+        // a function body: function-declaration.ts)
+        for (const statement of program.statements ?? [])
+        {
+            const wrapper = statement as unknown as { statementKind?: string; declaration?: unknown };
+            const declaration = (wrapper.statementKind === 'export-declaration' && wrapper.declaration ? wrapper.declaration : statement) as unknown as { statementKind?: string; name?: unknown; mutable?: boolean; initializer?: { type?: string; parameters?: { declaredType?: Type<TNative> }[]; returnType?: Type<TNative> } };
+            const arrow = declaration.initializer;
+            if (declaration.statementKind !== 'variable-declaration' || typeof declaration.name !== 'string' || arrow?.type !== 'function-declaration' || !arrow.returnType
+                || !arrow.parameters?.every(parameter => parameter.declaredType) || context.lookupVariable(declaration.name))
+                continue;
+            context.registerVariable({
+                name: declaration.name,
+                exported: wrapper.statementKind === 'export-declaration',
+                mutable: !!declaration.mutable,
+                type: { kind: 'function', parameters: arrow.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType! })) as never, returnType: arrow.returnType } as Type<TNative>,
+            });
+        }
+
         // an interface can be named by code that comes before it (`function f(x: Later)`): declare interfaces first (they emit nothing)
         const isInterface = (statement: unknown): boolean =>
         {
