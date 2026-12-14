@@ -532,6 +532,8 @@ export const TypeScriptExtension: Extension<any> = {
                     // `map?.values() ?? []`: TypeScript allows of the result what an iterator and an array share, so it is walked as an array
                     const literal = right as { type?: unknown; newType?: string; init?: unknown[] };
                     let walked: Type<any> | undefined;
+                    // what is tested for absence is the collection itself: `__iterator()` is called only on one that is there
+                    const tested = left;
                     if (literal.type === ExpressionType.NewExpression && literal.newType === '[' && literal.init?.length === 0)
                     {
                         const asArray = collectionAsArray(left, leftType, context as never) as typeof left | undefined;
@@ -544,7 +546,7 @@ export const TypeScriptExtension: Extension<any> = {
                     const coalesced = {
                         type: ExpressionType.TernaryExpression,
                         operator: '?:',
-                        first: left,
+                        first: tested,
                         second: left,
                         third: right,
                         loc: { start: left.loc.start, end: right.loc.end }
