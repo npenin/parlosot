@@ -20,6 +20,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] The self-compiled compiler took about 5x Node's time on hello-world (29 s against 5.5 s, built without `-O`, machine busy; 2026-12-14). Parse is 1.6% of a self-compile on Node, emit 70%.
 - [ ] Native gaps (2026-12-14): an unannotated arrow parameter in an object literal property typed by an interface prints empty; `known.path + known.imports.length` with `known` from `??=` leaves `_toString` undefined at link; `+` with an `any`'s `length` fails inference; `>>` on an `Int32Array` element has no overload; `new BigInt64Array(4)` fails inference.
 - [ ] Later goal (user): a more dynamic compiler that accepts extensions at run time, native `tsn` included (today `StaticExtensionLoader` refuses them; replace its `loadExtension`).
+- [ ] Native `tsn` stops on inference gaps in the JavaScript backend: `javascript/plugins/expressions/constant.ts:14` (`value.toString(radix)`), `member.ts:21` and `new.ts:37` (`'value' in x.member ? x.member.value : …`), 7 statement plugins ("signature of method 'statement'"). Asked whether to fix or leave the target out.
+- [ ] Assigning a static field of an imported class generates invalid IR (`bitcast i32 @EventLoop`).
+- [ ] Resolving a promise with a `native` class instance crashes (`instanceof` reads a header it does not have).
+- [ ] A top-level function named like a C function a linked module declares (`mkdir`, `access`, `write`) is called in its place.
 - [ ] Native output: a dynamic (`any`) value passed to a `cstring` parameter (`puts(x)`) prints empty.
 - [ ] Native output: `const n: number = system('exit 3')` (a C `i32` result into a `number`) reads 0; through `as i32` first it is right.
 - [ ] A class imported from another module: `'x:' + value.field` fails "could not determine type of toString on native" (an interface works).
@@ -143,7 +147,8 @@ Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 2
 - [ ] Phase H: host hooks (`$262`, realms, agents).
 - [ ] Phase I: annexB and intl402 (own CLDR, Unicode and tz tables as submodules).
 - [ ] Proxy: `apply` / `construct`, the remaining traps, `Proxy.revocable`, typed records behind a proxy.
-- [ ] Async core (`node:fs/promises`, parallel parse). Design it before the loader's `fs.readFile`. User decision 2026-12-14: non-blocking I/O, no blocking calls behind settled promises; design sent for approval.
+- [x] Async core, I/O half (2026-12-14): `node:fs/promises` and `spawn` non-blocking, written in the dialect (`io.tsn`, `io-darwin`/`linux` pairs). Run on macOS arm64 only. Left: output streams of `spawn`; directory listing on x86_64 macOS (`opendir$INODE64`); an explicit compile error on wasm; `owned` in the I/O code (waits for 7a, 7g, 7d).
+- [ ] Parallelism: profile first (user, 2026-12-14); parallel parse dropped for now (parse is 1.6% of a self-compile), parallel emit with forked processes may be proposed after the profile.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
 - [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
 
