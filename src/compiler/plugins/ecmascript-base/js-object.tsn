@@ -2,7 +2,7 @@
 
 'use native';
 
-import { strcmp, free, calloc, printf, exit } from 'std:libc';
+import { strcmp, free, calloc, printf, exit, memcpy } from 'std:libc';
 import { TypedArray } from './typed-array.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 
@@ -193,6 +193,14 @@ function zeroedSlots(count: u32): ECMAScriptArray<ptr>
 }
 
 const lookupCacheSize = 32768;
+
+// The NUL-terminated copies of the names computed at run time (`object[key]`), by content: the same text gives the same pointer while its
+// entry lasts, so that the caches below, which compare names by pointer, can answer. One entry per hash: another text takes its place.
+// A copy that left the table is still alive wherever it was remembered (the caches below and the shapes are arrays the collector scans, so
+// its address is not given to another text while one of them holds it; without the collector no copy is ever freed).
+const keyCopyCount = 4096;
+let keyCopies: ECMAScriptArray<ptr>;
+let keyCopyLengths: u32[];
 
 // What `PropertyShape.slotOf` and `PropertyShape.next` answered lately, by (shape, name) pair: a shape never changes (a new name makes another shape), and a
 // name read at one place of the program comes back as the same pointer, so that most reads cost a hash of two addresses and two compares.
@@ -627,6 +635,35 @@ export class JSObject
             free(slots as ptr);
         }
         free(target as ptr);
+    }
+
+    /** the C string of the `length` bytes at `data`, the name of a property computed at run time (see `keyCopies`) */
+    static keyCopy(data: ptr, length: u32): ptr
+    {
+        if (!keyCopies)
+        {
+            keyCopies = zeroedSlots(keyCopyCount as u32);
+            keyCopyLengths = zeroedNumbers(keyCopyCount as u32);
+        }
+        let hash = 0 as u32;
+        for (let i = 0 as u32; i < length; i++)
+            hash = hash * (16777619 as u32) + (data[i] as u32);
+        const entry = (hash + hash / (65536 as u32)) % (keyCopyCount as u32);
+        const known = keyCopies[entry];
+        if (known && keyCopyLengths[entry] === length)
+        {
+            let same = 0 as u32;
+            while (same < length && known[same] === data[same])
+                same++;
+            if (same === length)
+                return known;
+        }
+        // (one byte more, zeroed: the terminating NUL)
+        const copy = calloc(length + (1 as u32), 1 as u32);
+        memcpy(copy, data, length);
+        keyCopies[entry] = copy;
+        keyCopyLengths[entry] = length;
+        return copy;
     }
 
     static create(proto: JSObject): JSObject

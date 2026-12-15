@@ -447,7 +447,12 @@ export function emitDynamicKey(context: LLVMCodeGenContext, key: LLVMIRValue): L
             key = { kind: 'ssa', name: result, type: keyText.returnType };
         }
     }
-    const converted = emitECMAScriptStringToCString(key, context, key.kind === 'var');
+    ensureJSObjectRuntime(context);
+    // (the runtime keeps the copy of a name, so that the same text is the same pointer: its caches compare pointers)
+    const copy = ensureFunctionDeclared(context, 'JSObject.keyCopy')
+        ? (data: LLVMIRValue, length: LLVMIRValue) => call(context, 'JSObject.keyCopy', [data, length], bytePointer)!
+        : undefined;
+    const converted = emitECMAScriptStringToCString(key, context, key.kind === 'var', copy);
     if ('error' in converted)
         throw new Error(converted.error);
     return converted;

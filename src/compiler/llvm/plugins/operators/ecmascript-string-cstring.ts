@@ -59,6 +59,8 @@ export function emitECMAScriptStringToCString(
     value: unknown,
     context: LLVMCodeGenContext,
     isVariableReference: boolean,
+    /** what gives the NUL-terminated bytes of `data` / `length` instead of a new copy (property names: `JSObject.keyCopy`) */
+    copy?: (data: LLVMIRValue, length: LLVMIRValue) => LLVMIRValue,
 ): LLVMIRValue | { error: string }
 {
     const unexpectedType = { error: 'The ECMAScriptString-to-cstring conversion received an unexpected LLVM value type' };
@@ -141,6 +143,9 @@ export function emitECMAScriptStringToCString(
             ptr: { kind: 'ssa', name: lengthField, type: { kind: 'ptr', to: i32Type } },
         },
     );
+
+    if (copy)
+        return { ...copy({ kind: 'ssa', name: sourceData, type: bytePointerType }, { kind: 'ssa', name: byteLength, type: i32Type }), type: { kind: 'cstring' } };
 
     // The libc table (StandardLibraries) and every other emitter pass sizes as i32, so stay
     // consistent: mixing i32 and i64 calls to the same libc function gives invalid IR.
