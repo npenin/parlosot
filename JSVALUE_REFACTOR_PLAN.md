@@ -170,7 +170,7 @@ the whole compiler natively).
   box (`PhaseHolder.constructor`, `walker`). A `string` cast to `JSObject*` is tagged, which covers strings; the mismatched
   declarations themselves are not fixed.
 
-## Step 3: tried, not committed (2026-12-06); committed later that day (011c57d)
+## Step 3: done (011c57d, 2026-12-06). First tried and not committed; the text below is that attempt and its way out
 
 Done in the working tree (1082 tests pass, the natively built `self.tsn` writes IR equal to Node's for `gt`, `sc`, `p1`, `pu`,
 `mini`, `u1` and `mm`): `ECMAScriptString { strLength, buffer }` without header (`string.ts`, `string-emit.ts`, `object-header.ts`),
@@ -186,7 +186,7 @@ told a string from another key by its header. Without it, only a tagged string i
 body is generic over raw slots. The bare string is then compared as an object, by address. Node-built code does not show it (the
 types are known there, kind is 1); only the inference gaps of the natively compiled compiler do.
 
-Ways out, none done: tag a string argument and untag a string result of the `Map` / `Set` methods at the call (the iteration
+Ways out (what was done: `KeyIndex.isText` asks the slot tag, so kind 2 needs none of these; the compiler builds itself natively again). The three considered: tag a string argument and untag a string result of the `Map` / `Set` methods at the call (the iteration
 paths, `forEach` callbacks and the `keys()` arrays then need the same); or do step 6 (native storage) first, so that a typed
 collection and an `any` collection are different things; or give kind 2 collections a typed constructor argument at the 109 sites.
 

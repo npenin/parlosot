@@ -91,14 +91,14 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 
 → `JSVALUE_REFACTOR_PLAN.md`, `DYNAMIC_CALL_PLAN.md`, `VALUES_AND_GC.md`
 
-JSValue refactor (steps 1, 2 and 4 are done; step 5 is partly done):
-- [ ] Step 3: remove the string header. Tried and not committed. It breaks the native self-compile because of the kind-2 `Map` / `Set`. Pick a way out: tag at the call, do step 6 first, or type the 109 sites.
+JSValue refactor (steps 1 to 4 are done; step 5 is partly done):
+- [x] Step 3: remove the string header (011c57d, 2026-12-06). A kind-2 `Map` / `Set` key is text when its slot tag says so (`KeyIndex.isText`), which was the way out; no call-site tagging or typing of the 109 sites was needed. The compiler compiles itself natively again (2026-12-14).
 - [ ] Step 5: native integers and booleans in slots (waits on the native/ECMAScript split); `Map` / `Set` / `RegExp` elements need `JSNative` on store.
 - [ ] Step 7: replace the `if (tag === ..)` chains of `value.tsn` with a generated per-kind dispatch (a "kind operators" plan is still to write).
 
 Generics (C# style):
 - [ ] Decide step (c) for generic classes other than `Map` / `Set`: share only the pass-through members, adopt the C# rule (members of `T` only through `extends`), or keep one copy per type.
-- [ ] Step (d): remove the remaining `templateOf(...) === 'Map' / 'Set'` checks (`new.ts`, `call.ts`, `instantiate.ts`, `_implicit-casts.ts`, `string-usage.ts`, `extensions/llvm.ts`).
+- [ ] Step (d): remove the remaining `Map` / `Set` name checks (re-checked 2026-12-15: still in `new.ts`, `call.ts`, `instantiate.ts`, `string-usage.ts` and `extensions/typescript.ts`; none left in `_implicit-casts.ts` or `extensions/llvm.ts`).
 - [ ] Generic iterator classes (`SetIterator<T>`), once step (c) covers all generic classes.
 - [ ] Native generics: `new Box(5)` without explicit type arguments, generic methods and functions, plain (non-native) generic classes.
 - [ ] Rebase or redo the unmerged local branch `shapes-constraints` (commit `26d4f466`): the C# constraint rule for generic classes, `Array.isArray` as a
