@@ -29,6 +29,16 @@ export class TypeInferenceNewExpressionWalkerPlugin
             walker: TypeInferenceAnalyzer<any>
         )
         {
+            // `{ n: 3, f() { return this.n; } }`: `this` in a method (or a function expression stored in a property) is the object
+            // literal itself; its type is filled in below, once the literal has one
+            const literalThis = { kind: 'object', callSignatures: [], properties: new Map() } as unknown as Type<any>;
+            if (expression.newType === '{')
+                for (const initExpr of expression.init)
+                {
+                    const member = initExpr.source as unknown as { type?: string; isArrow?: boolean; name?: unknown };
+                    if (member?.type === 'function-declaration' && !member.isArrow && typeof member.name === 'string' && member.name.startsWith('anonymous<') && !(initExpr as { accessor?: unknown }).accessor)
+                        (member as { contextualThis?: Type<any> }).contextualThis = literalThis;
+                }
             for (const initExpr of expression.init)
             {
                 // `{ [expr]: v }`: the computed key is an expression of its own
@@ -177,6 +187,8 @@ export class TypeInferenceNewExpressionWalkerPlugin
                         break;
                 }
             }
+            if (expression.newType === '{')
+                Object.assign(literalThis, context.getType(expression));
             return context;
         }
     )

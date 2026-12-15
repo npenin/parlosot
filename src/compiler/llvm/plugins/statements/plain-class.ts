@@ -625,7 +625,7 @@ function emitAccessorHalf(context: LLVMCodeGenContext, className: string, name: 
             context.currentBlock = outer;
         }
     }
-    return emitClosure(context, { name: thunkName, returnType, parameters }, []);
+    return emitClosure(context, { name: thunkName, returnType, parameters }, [], false, { arity: 0, rest: false, explicitThis: true });
 }
 
 export function emitPlainClassSupport(
