@@ -28,7 +28,7 @@ describe('arrays built with the room they need', () =>
     const source: string[] = ['a', 'b', 'c'];
     for (const result of [source.map(v => v), source.slice(), source.values(), source.concat()])
     {
-        for (const more of ['d', 'e', 'f', 'g', 'h']) result.push(more);
+        result.push('d', 'e', 'f', 'g', 'h');
         puts(result.join(''));
     }
     const both = source.concat(['d'], [], ['e']);
@@ -63,9 +63,7 @@ describe('arrays built with the room they need', () =>
     check('`Object.keys`, `values` and `entries` grow afterwards', `
     const record: Record<string, string> = { k: 'v', l: 'w' };
     const keys = Object.keys(record);
-    keys.push('m');
-    keys.push('n');
-    keys.push('o');
+    keys.push('m', 'n', 'o');
     puts(keys.join(''));
     const values = Object.values(record);
     values.push('x');

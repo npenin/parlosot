@@ -714,10 +714,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             }
         }
 
+        // a method that takes `...rest` receives an array: a typing surface may give that parameter its element type (`push(...items: T)`),
+        // and a declaration made from it would have the call convert the array to an element
+        const calledType = typeContext ? getSemanticType(typeContext, expression.method) : undefined;
+        const methodTakesRest = emittedMethodName.includes('.') && calledType?.kind === 'function' && calledType.parameters.some(parameter => parameter.rest);
         // string methods are typed with `number` parameters but implemented with `u32`: use the compiled signature
         let methodFunction = context.module.functions.find(func => func.name === emittedMethodName)
             // (a virtual call names no function, but its arguments and result must be those of the method it dispatches to)
-            ?? (emittedMethodName.startsWith('ECMAScriptString.') || virtualSlot >= 0 ? ensureFunctionDeclared(context, emittedMethodName) : undefined);
+            ?? (emittedMethodName.startsWith('ECMAScriptString.') || virtualSlot >= 0 || methodTakesRest ? ensureFunctionDeclared(context, emittedMethodName) : undefined);
         let inferredFuncType = context.getType(expression.method);
         // function values lower to closures; a call by name of a known function still needs its plain signature
         if ((!inferredFuncType || inferredFuncType.kind === 'ptr' && inferredFuncType.to.kind === 'struct' && inferredFuncType.to.name === closureStruct.name) && typeContext)
