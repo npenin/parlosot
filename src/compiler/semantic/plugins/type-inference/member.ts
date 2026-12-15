@@ -810,7 +810,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(resolvedType, member, context, loc, isStaticAccess);
                 }
 
-                let classType: Type<any> | undefined = sourceType.name === 'Array' ? ArrayClassType : context.lookupVariable(sourceType.name!)?.type ?? declaredElsewhere(context, sourceType.name!);
+                let classType: Type<any> | undefined = sourceType.name === 'Array' ? ArrayClassType : context.lookupVariable(sourceType.name!)?.type ?? declaredElsewhere(context, sourceType.name!)
+                    // (a class this file does not name: `TypedArray$u8`, the type of `text.buffer` in a file that imports `Uint8Array` and never uses it; the compilation's own record of the class)
+                    ?? (sourceType.typeArgs?.length ? undefined : lookupRegisteredClass(sourceType.name!));
                 if (classType?.kind !== 'class')
                 {
                     if (classType?.kind === 'typeRef')
