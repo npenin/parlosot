@@ -4,7 +4,7 @@ import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { resolveImportMeta } from '../compiler/llvm/plugins/import-meta.js';
 import { qualifyOwnFunctions } from '../compiler/semantic/plugins/resolve-import/_qualify-classes.js';
 import { LLVMCodeGenerator } from '../compiler/llvm/codeGenerator.js';
-import { LLVMLoweringAnalyzer, LLVMGenericLoweringWalker, LLVMStdlibCStringLoweringPlugin } from '../compiler/llvm/lowering.js';
+import { LLVMLoweringAnalyzer, LLVMGenericLoweringWalker, LLVMStdlibCStringLoweringPlugin, LLVMStringConcatLoweringPlugin } from '../compiler/llvm/lowering.js';
 import { withPresets, type ExtensionPreset, type PresetEntry } from './presets.js';
 
 import { Int32EmitPlugin } from '../compiler/llvm/plugins/parser/int32-emit.js';
@@ -430,7 +430,8 @@ export function createLLVMExtension(preset: ExtensionPreset): Extension<LLVMIRTy
             new LLVMLoweringAnalyzer(),
             new LLVMGenericLoweringWalker(),
             new LLVMStdlibCStringLoweringPlugin(),
-            // Keep LLVMStringConcatLoweringPlugin disabled until runtime string lowering is ready.
+            // (`"a" + "b"` of constants only is one constant: the plugin finds the string class through its marker)
+            new LLVMStringConcatLoweringPlugin(),
             new LLVMStdlibUsageAnalyzer() as NoPhaseSupport<any, any, any>,
             new LLVMStringUsageAnalyzer() as NoPhaseSupport<any, any, any>,
             ...ownershipPlugins as CompilerExtension<LLVMIRType>[],

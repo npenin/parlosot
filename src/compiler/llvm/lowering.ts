@@ -223,37 +223,47 @@ export class LLVMStdlibCStringLoweringPlugin
 {
 }
 
+/**
+ * The text of `node` when it is a string constant, or a `concat` of the string class (found by its marker) whose arguments all are such
+ * (`"a" + "b" + "c"` is `concat(concat("a", "b"), "c")`), else `undefined`.
+ */
+function constantText(node: unknown): string | undefined
+{
+    if (!isAstNode(node))
+        return undefined;
+    if (node.type === ExpressionType.ConstantExpression)
+        return typeof node.value === 'string' ? node.value : undefined;
+    if (node.type !== ExpressionType.CallExpression)
+        return undefined;
+    const call = node as AstNode & {
+        source?: { type?: unknown; value?: unknown };
+        method?: { type?: unknown; value?: unknown };
+        arguments?: unknown[];
+    };
+    if (call.source?.type !== ExpressionType.ConstantExpression || call.source.value !== ECMAScriptStringMarker
+        || call.method?.type !== ExpressionType.ConstantExpression || call.method.value !== 'concat' || !call.arguments?.length)
+        return undefined;
+    let text = '';
+    for (const argument of call.arguments)
+    {
+        const part = constantText(argument);
+        if (part === undefined)
+            return undefined;
+        text += part;
+    }
+    return text;
+}
+
 export class LLVMStringConcatLoweringPlugin
     extends extendWalker<'llvm-lower', LLVMLoweringContext, LocatedASTNode, AstNode & { type: ExpressionType.CallExpression }, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMLoweringAnalyzer>(
         'llvm-lower',
         (node): node is AstNode & { type: ExpressionType.CallExpression } =>
         {
-            if (!isAstNode(node) || node.type !== ExpressionType.CallExpression)
-                return false;
-
-            const call = node as AstNode & {
-                source?: { type?: unknown; value?: unknown };
-                method?: { type?: unknown; value?: unknown };
-                arguments?: unknown[];
-            };
-            return call.source?.type === ExpressionType.ConstantExpression
-                && call.source.value === ECMAScriptStringMarker
-                && call.method?.type === ExpressionType.ConstantExpression
-                && call.method.value === 'concat'
-                && !!call.arguments?.length
-                && call.arguments.every(argument =>
-                    isAstNode(argument)
-                    && argument.type === ExpressionType.ConstantExpression
-                    && typeof argument.value === 'string');
+            return isAstNode(node) && node.type === ExpressionType.CallExpression && constantText(node) !== undefined;
         },
         (node, context, root) =>
         {
-            const result = transformChildren(node, context, root);
-            if (!result.success)
-                return result;
-
-            const call = node as AstNode & { arguments: ConstantExpression<string>[] };
-            const lowered = new ConstantExpression(call.arguments.map(argument => argument.value).join(''));
+            const lowered = new ConstantExpression(constantText(node)!);
             const loc = node.loc as SourceSpan | undefined;
             if (loc)
                 lowered.loc = loc;

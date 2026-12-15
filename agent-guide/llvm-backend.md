@@ -7,7 +7,7 @@ Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and comman
 ## 9. LLVM backend
 
 ### 9.1 `llvm-lower` (`src/compiler/llvm/lowering.ts`)
-An AST-to-AST rewrite. `LLVMGenericLoweringWalker` (precedence 0) visits every child node and replaces it with whatever the walk returns. More specific plugins have higher precedence. For example, `LLVMStdlibCStringLoweringPlugin` turns a string literal passed to `puts` into a raw C-string constant. `LLVMStringConcatLoweringPlugin` exists but is disabled.
+An AST-to-AST rewrite. `LLVMGenericLoweringWalker` (precedence 0) visits every child node and replaces it with whatever the walk returns. More specific plugins have higher precedence. For example, `LLVMStdlibCStringLoweringPlugin` turns a string literal passed to `puts` into a raw C-string constant. `LLVMStringConcatLoweringPlugin` (precedence 3, registered in `src/extensions/llvm.ts`) joins a `concat` of the string class, found by its marker, whose arguments are all string constants or such concats (`"a" + "b" + "c"`), into one `ConstantExpression`; a concatenation with anything else still calls the runtime (`src/test/string-concat-lowering.test.ts`).
 
 ### 9.2 `llvm-stdlib-usage`
 Records which `std:*` functions are used, so that emit can declare them.
