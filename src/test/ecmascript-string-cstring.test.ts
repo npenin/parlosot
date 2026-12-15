@@ -47,11 +47,11 @@ function main(): i32 {
             assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
             const llvm = readFileSync(outputPath, 'utf8');
             // (the C strings: the bytes of `new Uint8Array(0)` are its buffer's, made by `ArrayBuffer`'s constructor in its own module)
-            assert.equal((llvm.match(/call i8\* @calloc\(i32 %\w+, i32 1\)/g) ?? []).length, 3);
-            assert.equal((llvm.match(/call i8\* @memcpy\(i8\* %\w+, i8\* %\w+, i32 %\w+\)/g) ?? []).length, 3);
+            assert.equal((llvm.match(/call i8\* @calloc\(i32 %\w+, i32 1\)/g) ?? []).length, 2);
+            assert.equal((llvm.match(/call i8\* @memcpy\(i8\* %\w+, i8\* %\w+, i32 %\w+\)/g) ?? []).length, 2);
             assert.equal((llvm.match(/call i32 @puts/g) ?? []).length, 3);
-            // (two values: the twin of `concat` that takes both, without an array)
-            assert.match(llvm, /call %class\.ECMAScriptString\* @ECMAScriptString\.concat2\(%class\.ECMAScriptString\* %\w+, %class\.ECMAScriptString\* %\w+\)/);
+            // (`"hello " + "world"` is one constant: the runtime's `concat` is not called)
+            assert.doesNotMatch(llvm, /call [^\n]*@ECMAScriptString\.concat/);
         }
         finally
         {
