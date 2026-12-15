@@ -98,11 +98,11 @@ export class ObjectRuntime
 
     static keys(object: JSObject): JSValue[]
     {
-        const result: JSValue[] = [];
         object = ObjectRuntime.recordOf(object);
         if (!object)
-            return result;
+            return [];
         const names = object.ownKeyList();
+        const result: JSValue[] = ECMAScriptArray.withRoom(names.length);
         for (let i = 0; i < names.length; i++)
             result.push(ObjectRuntime.fromKey(names[i]) as JSValue);
         return result;
@@ -110,12 +110,12 @@ export class ObjectRuntime
 
     static values(object: JSObject): JSValue[]
     {
-        const result: JSValue[] = [];
         object = ObjectRuntime.recordOf(object);
         if (!object)
-            return result;
+            return [];
         // (the enumerable names, each read as `object[name]` would: a getter is called)
         const names = object.ownKeyList();
+        const result: JSValue[] = ECMAScriptArray.withRoom(names.length);
         for (let i = 0; i < names.length; i++)
             result.push(object.get(names[i]));
         return result;
@@ -123,14 +123,14 @@ export class ObjectRuntime
 
     static entries(object: JSObject): JSValue[]
     {
-        const result: JSValue[] = [];
         object = ObjectRuntime.recordOf(object);
         if (!object)
-            return result;
+            return [];
         const names = object.ownKeyList();
+        const result: JSValue[] = ECMAScriptArray.withRoom(names.length);
         for (let i = 0; i < names.length; i++)
         {
-            const pair: JSValue[] = [];
+            const pair: JSValue[] = ECMAScriptArray.withRoom(2);
             pair.push(ObjectRuntime.fromKey(names[i]) as JSValue);
             pair.push(object.get(names[i]));
             result.push(pair as JSValue);

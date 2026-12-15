@@ -19,10 +19,12 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   - [x] Cast operator lookup cached, lazy sets and maps in type matching, plugins without a handler skipped: 5.09 s to 4.31 s with `-O`, same IR (`0dfb7ecf`).
   - [ ] A string costs two or three zeroed allocations (`ArrayBuffer`, view, string): `concat2` and `new Uint8Array` are among the top allocation sites.
   - [ ] Lookup of a property by a computed name (`plugin[key]`): shape scan and `strcmp`.
-  - [ ] `Map.entries` and iteration build arrays; `push` reallocation is the top allocation site.
+  - [x] Results of a known size are built with that room (`ECMAScriptArray.withRoom`: `map`, `slice`, `concat`, `values`, `entries`, `Object.keys`, `Map` / `Set` iteration, one copy of the entries less). A program of `Map` loops and `map` calls: CPU 0.83 s to 0.59 s, 24 % fewer instructions. The compiler itself: no measurable gain (0.2 to 0.3 % fewer instructions, same IR, 2026-12-15).
+  - [ ] `for (const [key, value] of map)` still builds one array per entry (reading the slots directly is a change of `for-emit`), and arrays grown by `push` are still reallocated.
   - [ ] Writing the IR walks every node through the plugin dispatch and joins small strings.
 - [ ] Natively `Date.now()` has a resolution of one second (`date.tsn` uses `time`), so the phase timestamps of native `tsn` say little.
 - [ ] `writeFileSync` writes one byte at a time (`fputc`).
+- [ ] Natively `push` with two or more arguments on the result of `map` or `slice` crashes (`const a = list.map(v => v); a.push('d', 'e')`: the array of arguments is a null pointer; a literal array is fine, so is one argument). Found 2026-12-15, `-O` or not.
 - [x] Native `tsn` crashed (SIGBUS) on `examples/ownership.tsn` (2026-12-14: `c ? [] : xs.map(…)` was a union of two arrays; fixed with two narrowing bugs behind it, a `throw` guard and `a !== b` taking `a` for `undefined`). Its IR is now the same as Node's.
 - [x] A closure returning nothing (`n => { puts('x'); }`, a named `void` function) gave a truthy value where `V | undefined` was expected, so the self-built compiler wrote `ret i32 undefined` in an array destructor. Every closure entry now returns a slot, null for `void` (2026-12-14, `src/test/selfhost/closure-void-return.test.ts`; `selfhost:check` matches on `examples/ownership.tsn` again). wasm not run with this test.
 - [ ] Natively a typed `string | undefined | null` cannot tell `null` from `undefined` (both are a null pointer): `value === undefined` is true of `null`.

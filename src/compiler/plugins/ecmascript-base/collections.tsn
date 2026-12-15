@@ -248,7 +248,14 @@ export native class CollectionIterator<T>
     /** the values not yet handed out; the iterator is then done */
     toArray(): T[]
     {
-        const result: JSValue[] = [];
+        // (nothing handed out yet: the slots are the iterator's own copy, so they are given away instead of copied again)
+        if (this.cursor === 0)
+        {
+            const all = this.slots;
+            this.slots = [];
+            return all as ptr as T[];
+        }
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.slots.length - this.cursor);
         for (let i = this.cursor; i < this.slots.length; i++)
             result.push(this.slots[i]);
         this.cursor = this.slots.length;
@@ -265,7 +272,7 @@ export native class CollectionIterator<T>
     map(fn: (value: T, index: number) => T): CollectionIterator<T>
     {
         const values = this.toArray();
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(values.length);
         for (let i = 0; i < values.length; i++)
             result.push(fn(values[i] as T, i) as JSValue);
         return new CollectionIterator<T>(result);
@@ -461,7 +468,7 @@ export native class Map<K, V>
     // (the slots as they are: a string stays tagged, as in `Set.values`)
     keys(): CollectionIterator<K>
     {
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
         for (let i = 0; i < this.size; i++)
             result.push(this.keySlots[i]);
         return new CollectionIterator<K>(result);
@@ -469,7 +476,7 @@ export native class Map<K, V>
 
     values(): CollectionIterator<V>
     {
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
         for (let i = 0; i < this.size; i++)
             result.push(this.valueSlots[i]);
         return new CollectionIterator<V>(result);
@@ -478,21 +485,26 @@ export native class Map<K, V>
     // each entry is a tuple = an array of two slots
     entries(): CollectionIterator<[K, V]>
     {
-        const result: JSValue[] = [];
+        return new CollectionIterator<[K, V]>(this.pairs());
+    }
+
+    private pairs(): JSValue[]
+    {
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
         for (let i = 0; i < this.size; i++)
         {
-            const pair: JSValue[] = [];
+            const pair: JSValue[] = ECMAScriptArray.withRoom(2);
             pair.push(this.keySlots[i]);
             pair.push(this.valueSlots[i]);
             result.push(pair as JSValue);
         }
-        return new CollectionIterator<[K, V]>(result);
+        return result;
     }
 
     /** `for (const [key, value] of map)`: the entries, as `entries()` gives them */
     [Symbol.iterator](): [K, V][]
     {
-        return this.entries().toArray();
+        return this.pairs() as ptr as [K, V][];
     }
 }
 
@@ -602,13 +614,16 @@ export native class Set<T>
     /** `for (const value of set)`: the values, as `values()` gives them */
     [Symbol.iterator](): T[]
     {
-        return this.values().toArray();
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
+        for (let i = 0; i < this.size; i++)
+            result.push(this.valueSlots[i]);
+        return result as ptr as T[];
     }
 
     values(): CollectionIterator<T>
     {
         // (the slots as they are: a string stays tagged, so that the array can also be read as `any`)
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
         for (let i = 0; i < this.size; i++)
             result.push(this.valueSlots[i]);
         return new CollectionIterator<T>(result);

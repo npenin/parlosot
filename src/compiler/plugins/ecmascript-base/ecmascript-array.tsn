@@ -30,6 +30,22 @@ export class ECMAScriptArray<T>
         return Value.isArray(value);
     }
 
+    /**
+     * An empty array with room for `count` slots, for a result whose size is known: pushing into it moves nothing, where an array grown by
+     * `push` is reallocated at 5, 9, 17 ... elements and has room for 4 at least.
+     */
+    static withRoom(count: number): JSValue[]
+    {
+        const slots: JSValue[] = [];
+        if (count > 0)
+        {
+            const array = slots as ptr as ECMAScriptArray<JSValue>;
+            array.data = realloc(array.data, count * 8);
+            array.capacity = count as u32;
+        }
+        return slots;
+    }
+
     describe(kinds: number): void
     {
         this.kind = kinds as u32;
@@ -122,7 +138,7 @@ export class ECMAScriptArray<T>
             to = length + to;
         if (to > length)
             to = length;
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(to - from);
         for (let i = from; i < to; i++)
             result.push(slots[i]);
         return result as ptr as T[];
@@ -204,10 +220,13 @@ export class ECMAScriptArray<T>
     concat(...others: T[][]): T[]
     {
         const slots = this as ptr as JSValue[];
-        const result: JSValue[] = [];
+        const lists = others as ptr as JSValue[];
+        let total = slots.length;
+        for (let i = 0; i < lists.length; i++)
+            total = total + (lists[i] as ptr as JSValue[]).length;
+        const result: JSValue[] = ECMAScriptArray.withRoom(total);
         for (let i = 0; i < slots.length; i++)
             result.push(slots[i]);
-        const lists = others as ptr as JSValue[];
         for (let i = 0; i < lists.length; i++)
         {
             const list = lists[i] as ptr as JSValue[];
@@ -239,10 +258,10 @@ export class ECMAScriptArray<T>
     entries(): JSValue[]
     {
         const slots = this as ptr as JSValue[];
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(slots.length);
         for (let i = 0; i < slots.length; i++)
         {
-            const pair: JSValue[] = [];
+            const pair: JSValue[] = ECMAScriptArray.withRoom(2);
             pair.push(i as JSValue);
             pair.push(slots[i]);
             result.push(pair as JSValue);
@@ -259,7 +278,7 @@ export class ECMAScriptArray<T>
     values(): T[]
     {
         const slots = this as ptr as JSValue[];
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(slots.length);
         for (let i = 0; i < slots.length; i++)
             result.push(slots[i]);
         return result as ptr as T[];
@@ -275,7 +294,7 @@ export class ECMAScriptArray<T>
     map<U>(fn: (value: T, index: number) => U): U[]
     {
         const slots = this as ptr as JSValue[];
-        const result: JSValue[] = [];
+        const result: JSValue[] = ECMAScriptArray.withRoom(slots.length);
         for (let i = 0; i < slots.length; i++)
             result.push(fn(slots[i] as T, i) as JSValue);
         return result as ptr as U[];
