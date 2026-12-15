@@ -50,10 +50,7 @@ export class TypeError extends Error
 function nameOf(key: ptr): string
 {
     const length = strlen(key) as u32;
-    const bytes = new Uint8Array(length);
-    for (let i = 0 as u32; i < length; i++)
-        bytes[i] = key[i] as u8;
-    return new ECMAScriptString(bytes, 0 as u32) as unknown as string;
+    return ECMAScriptString.fromBytes(key, length) as unknown as string;
 }
 
 // The writes the object runtime refuses (js-object.tsn, `refused...`) throw here, where `TypeError` is known: a program that can catch

@@ -22,10 +22,7 @@ export class ObjectRuntime
     static fromKey(key: ptr): ECMAScriptString
     {
         const length = strlen(key) as u32;
-        const bytes = new Uint8Array(length);
-        for (let i = 0 as u32; i < length; i++)
-            bytes[i] = key[i] as u8;
-        return new ECMAScriptString(bytes, 0 as u32);
+        return ECMAScriptString.fromBytes(key, length);
     }
 
     // `Object.values(x)` where `x` was narrowed to an object may get an array (its elements, under their indices)

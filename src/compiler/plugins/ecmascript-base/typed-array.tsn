@@ -57,6 +57,12 @@ export native class ArrayBuffer
             free(this.bytes as ptr);
         free(this as ptr);
     }
+
+    /** `count` zeroed blocks of `size` bytes, raw (`calloc`: the collector does not scan it when `size` is 1): what a string is made in */
+    static zeroed(count: u32, size: u32): ptr
+    {
+        return calloc(count, size);
+    }
 }
 
 // `TypedArray<T>`: a view over an `ArrayBuffer`: `length` elements of a native type from `byteOffset` on, stored raw at their own width.

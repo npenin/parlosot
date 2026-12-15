@@ -293,16 +293,17 @@ class JsonReader
                 bytes.push(byte as number);
             byte = this.next();
         }
-        const buffer = new Uint8Array(bytes.length as u32);
         let characters = 0 as u32;
         for (let i = 0; i < bytes.length; i++)
         {
             const unit = bytes[i]! as u32;
-            buffer[i as u32] = unit as u8;
             if (unit < 128 || unit >= 192)
                 characters++;
         }
-        return new ECMAScriptString(buffer, characters) as unknown as string;
+        const text = ECMAScriptString.alloc(bytes.length as u32, characters);
+        for (let i = 0; i < bytes.length; i++)
+            text.store(i as u32, bytes[i]! as u32);
+        return text as unknown as string;
     }
 }
 

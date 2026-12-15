@@ -11,4 +11,12 @@ prototype.address ??= function (this: Uint8Array)
     return root;
 };
 prototype.view ??= function (this: Uint8Array, length: number) { return new Uint8Array(this.buffer, this.byteOffset, length); };
+// (`ECMAScriptString.alloc` and `over` make a string in one raw block, which only the native runtime has: here, arrays)
+import { ECMAScriptString } from '../../compiler/plugins/ecmascript-base/string.js';
+const made = ECMAScriptString as unknown as {
+    alloc: (bytes: number, chars: number) => ECMAScriptString;
+    over: (data: Uint8Array, bytes: number, chars: number) => ECMAScriptString;
+};
+made.alloc = (bytes, chars) => new ECMAScriptString(new Uint8Array(bytes), chars as u32);
+made.over = (data, bytes, chars) => new ECMAScriptString((data as unknown as Uint8Array).subarray(0, bytes), chars as u32);
 prototype.over ??= function (this: Uint8Array, data: Uint8Array, length: number) { return data.subarray(0, length); };

@@ -21,11 +21,7 @@ function cKey(text: ECMAScriptString): ptr
 function keyString(key: ptr): string
 {
     const length = strlen(key) as u32;
-    const bytes = new Uint8Array(length);
-    for (let i = 0 as u32; i < length; i++)
-        bytes[i] = key[i];
-    const text = new ECMAScriptString(bytes, 0 as u32);
-    return text as string;
+    return ECMAScriptString.fromBytes(key, length) as string;
 }
 
 // Runtime behind `Proxy`. Only the `typescript` extension registers it (rule: the ECMAScript runtime is

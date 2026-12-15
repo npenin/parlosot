@@ -9,10 +9,7 @@ import { tsn_target_triple, getenv, strlen } from 'std:libc';
 /** the first `length` bytes of a C string as a `string` */
 function fromBytes(bytes: ptr, length: u32): string
 {
-    const result = new Uint8Array(length);
-    for (let i = 0 as u32; i < length; i++)
-        result[i] = bytes[i] as u8;
-    return new ECMAScriptString(result, 0 as u32);
+    return ECMAScriptString.fromBytes(bytes, length);
 }
 
 /** part `index` of `arch-vendor-system` */

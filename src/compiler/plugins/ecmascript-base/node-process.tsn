@@ -11,10 +11,7 @@ import { tsn_process_argc, tsn_process_argv_at, exit as libcExit, malloc, getcwd
 function fromCString(raw: ptr): string
 {
     const size = strlen(raw) as u32;
-    const bytes = new Uint8Array(size);
-    for (let i = 0 as u32; i < size; i++)
-        bytes[i] = raw[i] as u8;
-    return new ECMAScriptString(bytes, 0 as u32);
+    return ECMAScriptString.fromBytes(raw, size);
 }
 
 native function bcopy(source: u64, destination: Uint32Array, count: u64): void;

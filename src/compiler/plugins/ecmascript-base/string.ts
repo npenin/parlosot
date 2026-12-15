@@ -18,9 +18,10 @@ let appendUsed = 0 as u32;
 export class ECMAScriptString
 {
     // no header: a string is told from other objects by the tag of the slot it sits in (value.tsn)
-    private readonly strLength: u32;
-    public readonly byteLength: u32;
-    public readonly data: ptr;
+    // (not `readonly`: `alloc` fills a block it made)
+    private strLength: u32;
+    public byteLength: u32;
+    public data: ptr;
 
     // (the bytes are read from `input` and stay where they are: the wrapper itself is not kept)
     constructor(input: Uint8Array, strLength: u32 = 0 as u32)
@@ -30,22 +31,60 @@ export class ECMAScriptString
         this.strLength = strLength === 0 as u32 ? this.computeUnicodeLength() as u32 : strLength;
     }
 
+    /**
+     * a string of `bytes` bytes (zeroed, to be written with `store` / `put`) and `chars` characters, in ONE block: the 16 bytes of the object, the
+     * bytes, then a NUL. `data` points inside the block. `calloc(n, 1)` is the collector's atomic allocation (nothing in it is scanned: the
+     * only pointer it holds points into itself), and a pointer to any byte of the block (a view of the text) keeps all of it.
+     * Making a string from a `Uint8Array` costs four allocations (the array, its buffer, the bytes, the object): this one.
+     */
+    static alloc(bytes: u32, chars: u32): ECMAScriptString
+    {
+        const block = ArrayBuffer.zeroed((bytes + 17 as u32) as u32, 1 as u32);
+        const text = block as unknown as ECMAScriptString;
+        text.data = ((block as unknown as RawPointer<u8>) + (16 as u32)) as unknown as ptr;
+        text.byteLength = bytes;
+        text.strLength = chars;
+        return text;
+    }
+
+    /** a string of the first `length` bytes of `source` (a C string, a buffer), counted as the constructor does */
+    static fromBytes(source: ptr, length: u32): ECMAScriptString
+    {
+        const text = ECMAScriptString.alloc(length, 0 as u32);
+        text.put(0 as u32, source, 0 as u32, length);
+        text.strLength = text.computeUnicodeLength();
+        return text;
+    }
+
+    /** a string over bytes that live elsewhere (the room of a long concatenation): the object alone (scanned: it points to the block) */
+    static over(data: ptr, bytes: u32, chars: u32): ECMAScriptString
+    {
+        const text = ArrayBuffer.zeroed(1 as u32, 16 as u32) as unknown as ECMAScriptString;
+        text.data = data;
+        text.byteLength = bytes;
+        text.strLength = chars;
+        return text;
+    }
+
+    /** writes byte `at` of a string made by `alloc` (not checked) */
+    store(at: u32, value: u32): void
+    {
+        (this.data as unknown as RawPointer<u8>)[at] = value as unknown as u8;
+    }
+
+    /** writes `count` bytes of `from`, read from its byte `start`, into this string made by `alloc`, from byte `at` on (not checked) */
+    put(at: u32, from: ptr, start: u32, count: u32): void
+    {
+        const out = this.data as unknown as RawPointer<u8>;
+        const source = from as unknown as RawPointer<u8>;
+        for (let i = 0 as u32; i < count; i++)
+            out[at + i] = source[start + i] as u8;
+    }
+
     /** the bytes as an array (a view over them, made at each call: code that walks a string should read `data` and `byteLength`) */
     public get buffer(): Uint8Array
     {
         return new Uint8Array(0 as u32).over(this.data, this.byteLength);
-    }
-
-    /** a copy of the bytes from `from` up to `to`, both kept within the string */
-    private slab(from: u32, to: u32): Uint8Array
-    {
-        const start = from < this.byteLength ? from : this.byteLength;
-        const end = to < this.byteLength ? to : this.byteLength;
-        const count = (end > start ? end - start : 0) as u32;
-        const result = new Uint8Array(count);
-        for (let i = 0 as u32; i < count; i++)
-            result[i] = (this.data[start + i] ?? 0);
-        return result;
     }
 
     public get length(): u32
@@ -170,10 +209,14 @@ export class ECMAScriptString
             if ((((this.data[i] ?? 0)) & 0xC0) !== 0x80)
                 characters++;
         }
-        // an empty range is the empty string, which the constructor reads from its bytes
+        const start = from < (this.byteLength as u32) ? from : this.byteLength as u32;
+        const size = (end > start ? end - start : 0) as u32;
+        const result = ECMAScriptString.alloc(size, characters);
+        result.put(0 as u32, this.data, start, size);
+        // an empty range is the empty string, which is counted from its bytes
         if (characters === 0)
-            return new ECMAScriptString(this.slab(from, to));
-        return new ECMAScriptString(this.slab(from, to), characters);
+            result.strLength = result.computeUnicodeLength();
+        return result;
     }
 
     // the characters from `start` up to `end`; empty when `end` is not after `start`
@@ -196,7 +239,7 @@ export class ECMAScriptString
     {
         if (index < 0 || index >= this.strLength)
         {
-            return new ECMAScriptString(new Uint8Array(0), 0 as u32);
+            return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
         return this.createSubstring(index, (index + 1) as u32);
     }
@@ -280,10 +323,10 @@ export class ECMAScriptString
         if (cp >= 128) { size = 2 as u32; }
         if (cp >= 2048) { size = 3 as u32; }
         if (cp >= 65536) { size = 4 as u32; }
-        const buffer = new Uint8Array(size);
+        const buffer = ECMAScriptString.alloc(size, 1 as u32);
         if (size === 1)
         {
-            buffer[0 as u32] = cp as number as u8;
+            buffer.store(0 as u32, cp);
         }
         else
         {
@@ -293,15 +336,15 @@ export class ECMAScriptString
             while (at > 1)
             {
                 at--;
-                buffer[at] = (128 + rest % 64) as u8;
+                buffer.store(at, (128 + rest % 64) as u32);
                 rest = (rest / 64) as u32;
             }
             let lead = 192;
             if (size === 3) { lead = 224; }
             if (size === 4) { lead = 240; }
-            buffer[0 as u32] = (lead + rest) as u8;
+            buffer.store(0 as u32, (lead + rest) as u32);
         }
-        return new ECMAScriptString(buffer, 1 as u32);
+        return buffer;
     }
 
     /** `String.fromCodePoint` */
@@ -390,7 +433,7 @@ export class ECMAScriptString
             // the bytes of `left` are already in place, and nothing else was written after them
             ECMAScriptString.copyInto(appendBlock, leftBytes, right);
             appendUsed = totalBytes;
-            return new ECMAScriptString(appendBlock.view(totalBytes), totalLength);
+            return ECMAScriptString.over(appendBlock.address(), totalBytes, totalLength);
         }
 
         // a long result gets room to grow
@@ -403,20 +446,20 @@ export class ECMAScriptString
             appendBlock = block;
             appendCapacity = capacity;
             appendUsed = totalBytes;
-            return new ECMAScriptString(block.view(totalBytes), totalLength);
+            return ECMAScriptString.over(block.address(), totalBytes, totalLength);
         }
 
-        const result = new Uint8Array(totalBytes);
-        ECMAScriptString.copyInto(result, 0 as u32, left);
-        ECMAScriptString.copyInto(result, leftBytes, right);
-        return new ECMAScriptString(result, totalLength);
+        const result = ECMAScriptString.alloc(totalBytes, totalLength);
+        result.put(0 as u32, left.data, 0 as u32, leftBytes);
+        result.put(leftBytes, right.data, 0 as u32, right.byteLength);
+        return result;
     }
 
     static concat(...others: ECMAScriptString[]): ECMAScriptString
     {
         if (others.length === 0)
         {
-            return new ECMAScriptString(new Uint8Array(0), 0 as u32);
+            return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
 
         // Bytes (UTF-8) and characters are counted separately: the buffer is sized in bytes.
@@ -452,7 +495,7 @@ export class ECMAScriptString
                 position = position + part.byteLength as u32;
             }
             appendUsed = totalBytes;
-            return new ECMAScriptString(appendBlock.view(totalBytes), totalLength);
+            return ECMAScriptString.over(appendBlock.address(), totalBytes, totalLength);
         }
 
         // a long result gets room to grow
@@ -469,19 +512,19 @@ export class ECMAScriptString
             appendBlock = block;
             appendCapacity = capacity;
             appendUsed = totalBytes;
-            return new ECMAScriptString(block.view(totalBytes), totalLength);
+            return ECMAScriptString.over(block.address(), totalBytes, totalLength);
         }
 
-        const result = new Uint8Array(totalBytes);
+        const result = ECMAScriptString.alloc(totalBytes, totalLength);
         let writeIndex = 0 as u32;
 
         for (const value of parts)
         {
-            ECMAScriptString.copyInto(result, writeIndex, value);
+            result.put(writeIndex, value.data, 0 as u32, value.byteLength);
             writeIndex = writeIndex + value.byteLength as u32;
         }
 
-        return new ECMAScriptString(result, totalLength);
+        return result;
     }
 
     // Pure algorithmic indexOf - compilable to LLVM
@@ -554,23 +597,23 @@ export class ECMAScriptString
     {
         if (count === 0)
         {
-            return new ECMAScriptString(new Uint8Array(0), 0 as u32);
+            return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
 
         const size = this.byteLength as u32;
-        const result = new Uint8Array((size * count) as u32);
+        const result = ECMAScriptString.alloc((size * count) as u32, (this.strLength * count) as u32);
         for (let i = 0 as u32; i < count; i++)
         {
-            ECMAScriptString.copyInto(result, (i * size) as u32, this);
+            result.put((i * size) as u32, this.data, 0 as u32, size);
         }
-        return new ECMAScriptString(result, (this.strLength * count) as u32);
+        return result;
     }
 
     // Pure algorithmic toLowerCase - compilable to LLVM
     toLowerCase(): ECMAScriptString
     {
         // only ASCII letters change case; the bytes of other characters are copied
-        const result = new Uint8Array(this.byteLength as u32);
+        const result = ECMAScriptString.alloc(this.byteLength as u32, this.strLength);
         for (let i = 0 as u32; i < this.byteLength; i++)
         {
             const code = (this.data[i] ?? 0);
@@ -578,33 +621,33 @@ export class ECMAScriptString
             // A-Z are 65-90, convert to a-z (97-122)
             if (byte >= 65 && byte <= 90)
             {
-                result[i] = byte + 32;
+                result.store(i, (byte + 32) as u32);
             } else
             {
-                result[i] = byte;
+                result.store(i, byte as u32);
             }
         }
-        return new ECMAScriptString(result, this.strLength);
+        return result;
     }
 
     // Pure algorithmic toUpperCase - compilable to LLVM
     toUpperCase(): ECMAScriptString
     {
         // only ASCII letters change case; the bytes of other characters are copied
-        const result = new Uint8Array(this.byteLength as u32);
+        const result = ECMAScriptString.alloc(this.byteLength as u32, this.strLength);
         for (let i = 0 as u32; i < this.byteLength; i++)
         {
             const byte = (this.data[i] ?? 0);
             // a-z are 97-122, convert to A-Z (65-90)
             if (byte >= 97 && byte <= 122)
             {
-                result[i] = byte - 32;
+                result.store(i, (byte - 32) as u32);
             } else
             {
-                result[i] = byte;
+                result.store(i, byte as u32);
             }
         }
-        return new ECMAScriptString(result, this.strLength);
+        return result;
     }
 
     // Pure algorithmic trim - compilable to LLVM
@@ -744,7 +787,7 @@ export class ECMAScriptString
     {
         const position = index < 0 ? (this.strLength as number) + index : index;
         if (position < 0)
-            return new ECMAScriptString(new Uint8Array(0), 0 as u32);
+            return ECMAScriptString.alloc(0 as u32, 0 as u32);
         return this.charAt(position as u32);
     }
 
@@ -774,7 +817,7 @@ export class ECMAScriptString
         const parts = this.split(searchValue);
         if (parts.length === 0)
         {
-            return new ECMAScriptString(new Uint8Array(0), 0 as u32);
+            return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
 
         let result = parts[0]!;

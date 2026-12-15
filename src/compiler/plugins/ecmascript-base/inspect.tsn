@@ -25,25 +25,29 @@ function repeat(text: string, count: number): string
 
 function byteString(byte: u32): string
 {
-    const buffer = new Uint8Array(1 as u32);
-    buffer[0 as u32] = byte as u8;
-    return new ECMAScriptString(buffer, 1 as u32) as unknown as string;
+    const text = ECMAScriptString.alloc(1 as u32, 1 as u32);
+    text.store(0 as u32, byte);
+    return text as unknown as string;
 }
 
 /** the bytes of `text` from `from` up to `to` */
 function span(text: string, from: u32, to: u32): string
 {
-    const bytes = (text as unknown as ECMAScriptString).buffer;
-    const buffer = new Uint8Array((to - from) as u32);
+    const bytes: Uint8Array = (text as unknown as ECMAScriptString).buffer;
     let characters = 0 as u32;
     for (let i = from; i < to; i++)
     {
         const byte = bytes[i] as u32;
-        buffer[(i - from) as u32] = byte as u8;
         if (byte < 128 || byte >= 192)
             characters++;
     }
-    return new ECMAScriptString(buffer, characters) as unknown as string;
+    const piece = ECMAScriptString.alloc((to - from) as u32, characters);
+    for (let i = from; i < to; i++)
+    {
+        const byte = bytes[i] as u32;
+        piece.store((i - from) as u32, byte);
+    }
+    return piece as unknown as string;
 }
 
 /** `text` between `quote`s, with the escapes both JavaScript and JSON use */

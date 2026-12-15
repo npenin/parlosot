@@ -32,15 +32,15 @@ export class NumberRuntime
                 for (let left = rest / (10 as u32); left > (0 as u32); left = left / (10 as u32))
                     found++;
                 const negative = value < 0 ? (1 as u32) : (0 as u32);
-                const whole = new Uint8Array(found + negative);
+                const whole = ECMAScriptString.alloc(found + negative, found + negative);
                 if (negative > (0 as u32))
-                    whole[0 as u32] = 45 as u8;
+                    whole.store(0 as u32, 45 as u32);
                 for (let at = found + negative; at > negative; at--)
                 {
-                    whole[at - (1 as u32)] = ((48 as u32) + rest % (10 as u32)) as u8;
+                    whole.store(at - (1 as u32), (48 as u32) + rest % (10 as u32));
                     rest = rest / (10 as u32);
                 }
-                return new ECMAScriptString(whole, found + negative);
+                return whole;
             }
         }
 
@@ -140,10 +140,10 @@ export class NumberRuntime
             }
         }
 
-        const buffer = new Uint8Array(size);
+        const buffer = ECMAScriptString.alloc(size, size);
         for (let i = 0 as u32; i < size; i++)
-            buffer[i as u32] = text[i] as u8;
-        return new ECMAScriptString(buffer, size);
+            buffer.store(i, text[i] as u32);
+        return buffer;
     }
 
     private static put(target: ptr, at: u32, byte: u32): u32

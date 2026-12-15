@@ -22,3 +22,7 @@ interface Uint8Array
     view(length: u32): Uint8Array;
     over(data: ptr, length: u32): Uint8Array;
 }
+interface ArrayBufferConstructor
+{
+    zeroed(count: u32, size: u32): ptr;
+}
