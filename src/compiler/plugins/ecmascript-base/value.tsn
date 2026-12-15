@@ -560,6 +560,14 @@ export class Value
         return Value.toPointer(value) as JSValue;
     }
 
+    /** a value passed where a C string is taken (`puts(x)`): the bytes of the text it holds, or what `toPointer` gives for anything else */
+    static toCString(value: Value): ptr
+    {
+        if (Value.tagOf(value) === 3)
+            return (Value.toPointer(value) as ECMAScriptString).data;
+        return Value.toPointer(value);
+    }
+
     /** the text behind a value read as a `string`: undefined for anything else (it equals no text) */
     static toText(value: Value): ptr
     {
