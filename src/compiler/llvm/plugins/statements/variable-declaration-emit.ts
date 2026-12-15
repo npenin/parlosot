@@ -41,6 +41,10 @@ export class VariableDeclarationEmitPlugin
         }
 
         const existingVariable = context.lookupVariable(decl.name);
+        // a parameter of the function is in the scope of its body: `const text` beside a parameter `text` would be a second value of that name
+        const ownVariable = context.currentScope.variables.get(decl.name) as { isParameter?: boolean } | undefined;
+        if (ownVariable?.isParameter && !context.isModuleLevel)
+            return context.reportRecoverableError(`Cannot redeclare block-scoped variable '${decl.name}': it is a parameter of the function`, decl.loc);
         const type = variableLLVMType(decl, context, existingVariable?.type.kind === 'native' ? existingVariable.type.native : undefined);
         const block = context.currentBlock!;
         const isGlobal = context.isModuleLevel;
