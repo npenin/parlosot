@@ -421,6 +421,18 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                     return context.reportRecoverableError('Array element did not produce an LLVM value', expression.loc);
                 if (isSpread)
                     emitAppendAll(context, result, emitted.output, loweredElementType);
+                else if (mixedElements)
+                {
+                    // elements of different types are slots, as in a literal without a spread: a number is a double first
+                    let element = emitted.output;
+                    const isBooleanElement = (element.type as { kind: string }).kind === 'i1';
+                    const absent = element as { undefinedLiteral?: boolean };
+                    const unionHasNumber = semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union'
+                        && (semanticType.typeArgs[0] as { members: { kind: string; name?: string }[] }).members.some(member => member.kind === 'primitive' && member.name === 'number');
+                    if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
+                        element = coerceNumeric(element, f64Type, context) ?? element;
+                    emitArrayPush(context, result, [toSlot(context, element) ?? element], loweredElementType);
+                }
                 else
                     emitArrayPush(context, result, [coerceElement(context, emitted.output, loweredElementType)], loweredElementType);
             }
