@@ -179,7 +179,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
   - [ ] A getter or setter given to `defineProperty` gets no `this` (arrow functions and closures work).
   - [ ] `getOwnPropertyDescriptor(..).get` of a class accessor returns the internal wrapper, which cannot be called.
-  - [ ] `console.log` calls the getters of an object instead of printing `[Getter]`.
+  - [x] `console.log` prints `[Getter]` / `[Setter]` / `[Getter/Setter]` for an accessor instead of calling it (2026-12-15, `inspect.tsn`).
 - [ ] Phase C, language semantics (destructuring, classes, generators, TDZ, per-iteration bindings, async and a microtask queue, …).
 - [ ] Phase D, early errors as `SyntaxError` (can run in parallel with C).
 - [ ] Phase E, built-ins as dialect classes (Object → Error → Array → String → … → Temporal → Atomics). Map and Set become fully compliant; decide header or `JSNative` for them.

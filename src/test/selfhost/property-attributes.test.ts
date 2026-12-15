@@ -98,6 +98,27 @@ export function main(): i32
         ].join('\n'));
     });
 
+    it('console.log shows an accessor as [Getter], [Setter] or [Getter/Setter] and does not call it', () =>
+    {
+        const output = runProgram(`
+export function main(): i32
+{
+    const o: any = { a: 1 };
+    let calls = 0;
+    Object.defineProperty(o, "g", { get: () => { calls = calls + 1; return 7; }, enumerable: true });
+    Object.defineProperty(o, "s", { set: (v: number) => { calls = calls + 100; }, enumerable: true });
+    Object.defineProperty(o, "gs", { get: () => 1, set: (v: number) => { }, enumerable: true });
+    const literal = { get lit() { return 5; }, set lit(v: number) { }, plain: 2 };
+    console.log(o);
+    console.log(literal);
+    console.log({ inner: o });
+    console.log(calls);
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(output, '{ a: 1, g: [Getter], s: [Setter], gs: [Getter/Setter] }\n{ lit: [Getter/Setter], plain: 2 }\n{ inner: { a: 1, g: [Getter], s: [Setter], gs: [Getter/Setter] } }\n0\n');
+    });
+
     it('a write the cache remembered still sees a setter or a read-only property added to the prototype later', () =>
     {
         const output = runProgram(`

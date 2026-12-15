@@ -8,7 +8,7 @@ import { NumberRuntime } from './number-string.js';
 import { Math } from './number.js';
 import { Error } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { JSObject } from './js-object.js';
+import { JSObject, PropertyAccessor } from './js-object.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value, NativeMembers } from './value.js';
 
@@ -204,6 +204,15 @@ export class Inspector
             {
                 const name = ObjectRuntime.fromKey(names[i]) as unknown as string;
                 const label: string = isIdentifier(name) ? name : quoted(name, 39 as u32);
+                // an accessor is shown, not run (as Node does)
+                if ((JSObject.attributesOf(object, names[i]) & 8) !== 0)
+                {
+                    const pair = JSObject.ownSlot(object, names[i]) as ptr as PropertyAccessor;
+                    const hasGetter = (pair.getter as ptr) !== (0 as ptr);
+                    const hasSetter = (pair.setter as ptr) !== (0 as ptr);
+                    entries.push(label + ": " + (hasGetter && hasSetter ? "[Getter/Setter]" : hasGetter ? "[Getter]" : "[Setter]"));
+                    continue;
+                }
                 entries.push(label + ": " + this.format(object.get(names[i]) as Value, depth + 1, indent + 2));
             }
         }
