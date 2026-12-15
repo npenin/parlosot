@@ -21,8 +21,15 @@ export class ObjectRuntime
 {
     static fromKey(key: ptr): ECMAScriptString
     {
+        // (the name at `key` is a literal or a `keyCopy` and is never changed or freed while `JSObject.nameStrings` holds its address: see there)
+        const known = JSObject.nameString(key);
+        if (known)
+            return known as ECMAScriptString;
         const length = strlen(key) as u32;
-        return ECMAScriptString.fromBytes(key, length);
+        const text = ECMAScriptString.fromBytes(key, length);
+        // (`rawAddress`: a cast of the string to `ptr` gives its text, and one through `unknown` boxes it: both would store another value)
+        JSObject.rememberNameString(key, text.rawAddress());
+        return text;
     }
 
     // `Object.values(x)` where `x` was narrowed to an object may get an array (its elements, under their indices)

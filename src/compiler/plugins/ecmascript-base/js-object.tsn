@@ -202,6 +202,14 @@ const keyCopyCount = 4096;
 let keyCopies: ECMAScriptArray<ptr>;
 let keyCopyLengths: u32[];
 
+// The strings made from property names (`Object.keys`, `for in`, messages), by the address of the name (`ObjectRuntime.fromKey`): direct-mapped, one
+// entry per address, another name takes its place. A name is a literal of the program, or a copy of `keyCopy`, and neither is ever changed or freed
+// while it is remembered here: this array is scanned by the collector, so the name stays alive, and its address is not given to another text, as long
+// as its entry holds it (without the collector nothing is freed). A string that left the table stays alive wherever it was handed to.
+const nameStringCount = 4096;
+let nameKeys: ECMAScriptArray<ptr>;
+let nameStrings: ECMAScriptArray<ptr>;
+
 // What `PropertyShape.slotOf` and `PropertyShape.next` answered lately, by (shape, name) pair: a shape never changes (a new name makes another shape), and a
 // name read at one place of the program comes back as the same pointer, so that most reads cost a hash of two addresses and two compares.
 let cachedShapes: ECMAScriptArray<ptr>;
@@ -219,6 +227,13 @@ function startCaches(): void
     cachedNextShapes = zeroedSlots(lookupCacheSize as u32);
     cachedNextNames = zeroedSlots(lookupCacheSize as u32);
     cachedNextAnswers = zeroedSlots(lookupCacheSize as u32);
+}
+
+/** (names are literals packed one after the other, not 8 bytes apart: the whole address counts, its two halves mixed) */
+function nameStringEntry(key: ptr): u32
+{
+    const hash = addressOf(key) * (2654435761 as u32);
+    return (hash + hash / (65536 as u32)) % (nameStringCount as u32);
 }
 
 function cacheEntry(shape: ptr, name: ptr): u32
@@ -664,6 +679,30 @@ export class JSObject
         keyCopies[entry] = copy;
         keyCopyLengths[entry] = length;
         return copy;
+    }
+
+    /** the string remembered for the name at `key`, or nothing (see `nameStrings`) */
+    static nameString(key: ptr): ptr
+    {
+        if (!nameKeys)
+            return undefined as unknown as ptr;
+        const entry = nameStringEntry(key);
+        if (nameKeys[entry] === key)
+            return nameStrings[entry];
+        return undefined as unknown as ptr;
+    }
+
+    /** remembers `text` as the string of the name at `key` */
+    static rememberNameString(key: ptr, text: ptr): void
+    {
+        if (!nameKeys)
+        {
+            nameKeys = zeroedSlots(nameStringCount as u32);
+            nameStrings = zeroedSlots(nameStringCount as u32);
+        }
+        const entry = nameStringEntry(key);
+        nameKeys[entry] = key;
+        nameStrings[entry] = text;
     }
 
     static create(proto: JSObject): JSObject

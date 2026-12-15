@@ -66,6 +66,12 @@ export class ECMAScriptString
         return text;
     }
 
+    /** the address of this object itself, to keep it in a table of raw pointers (a cast of a string to `ptr` gives its text, one through `unknown` boxes it) */
+    rawAddress(): ptr
+    {
+        return this as unknown as ptr;
+    }
+
     /** writes byte `at` of a string made by `alloc` (not checked) */
     store(at: u32, value: u32): void
     {
