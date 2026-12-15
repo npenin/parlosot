@@ -36,6 +36,7 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { collectorFiles, useCollectorAllocator } from '../shared/gc.js';
 import { compileCached } from '../shared/object-cache.js';
@@ -1021,6 +1022,23 @@ function compilerArguments(options: CLIOptions): string
     return JSON.stringify([options.target, options.preset, options.configPath, options.extensions]);
 }
 
+/** the lines of a readline interface, one `await` at a time: undefined at the end of the input */
+function lineReader(input: readline.Interface): () => Promise<string | undefined>
+{
+    const waiting: ((line: string | undefined) => void)[] = [];
+    const lines: (string | undefined)[] = [];
+    const push = (line: string | undefined) => { const take = waiting.shift(); if (take) take(line); else lines.push(line); };
+    input.on('line', line => push(line));
+    input.on('close', () => push(undefined));
+    return () => lines.length ? Promise.resolve(lines.shift()) : new Promise<string | undefined>(resolve => waiting.push(resolve));
+}
+
+function fileLineReader(lines: string[]): () => Promise<string | undefined>
+{
+    let next = 0;
+    return () => Promise.resolve(lines[next++]);
+}
+
 /**
  * Compiles every program `options.batch` lists, in this process: the extensions are loaded and the runtime is compiled once,
  * then each program compiles against it (`CompileSession`). A line of the file is a JSON array of the arguments of one
@@ -1029,18 +1047,24 @@ function compilerArguments(options: CLIOptions): string
  */
 async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<boolean>
 {
-    const lines = (await fs.readFile(options.batch!, 'utf8')).split('\n').filter(line => line.trim() !== '');
-    const jobs = lines.map(line => parseArgs([...batchArgs, ...(JSON.parse(line) as string[])]));
-
+    // `--batch -` reads the lines from standard input as they come, so a caller can wait for a program's result
+    // before it sends the next one; a file is read whole
+    const readLine = options.batch === '-'
+        ? lineReader(readline.createInterface({ input: process.stdin })) // (listening at once: lines that come while the compiler loads are kept)
+        : fileLineReader((await fs.readFile(options.batch!, 'utf8')).split('\n'));
     const compiler = await setupCompiler(options, createLoader);
     // the runtime is the same for every program: compiled once
     const session = new CompileSession<any>(compiler.options, isRuntimeSource);
     const state = new BatchState(session);
 
     let allCompiled = true;
-    for (let index = 0; index < jobs.length; index++)
+    let index = -1;
+    for (let line = await readLine(); line !== undefined; line = await readLine())
     {
-        const job = jobs[index]!;
+        if (line.trim() === '')
+            continue;
+        index++;
+        const job = parseArgs([...batchArgs, ...(JSON.parse(line) as string[])]);
         const jobStarted = Date.now();
         let success = false;
         let error: string | undefined;

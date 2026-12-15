@@ -15,6 +15,7 @@
     "test": "node --enable-source-maps dist/test/support/run-tests.js",
     "conformance": "node --enable-source-maps dist/test/support/run-tests.js dist/test/conformance/conformance.test.js",
     "test262": "node --enable-source-maps dist/test/test262/run.js",
+    "test262:equivalence": "TSN_TEST262_EQUIVALENCE=1 node dist/test/support/run-tests.js dist/test/test262-runner.test.js",
     "test262:smoke": "node --enable-source-maps dist/test/test262/run.js --smoke --compare",
     "test:watch": "node --enable-source-maps --import ./dist/test/support/hang-guard.js --test-timeout=600000 --test --watch \"dist/**/*.test.js\""
   },

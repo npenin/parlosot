@@ -139,8 +139,19 @@ Encoding and memory:
 
 → `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Score on 2026-12-10, whole suite: 1,172 of 101,777 (1.2%). Smoke subset (every 25th file) on 2026-12-13, with
-`test262` and `shapes` merged: 231 of 4,073 (5.7%). The whole suite has not been measured again.
+Score on 2026-12-15, whole suite (strict and sloppy, no `staging/`, 101,775 tests): **5,349 (5.3%)**; run score 9.2% (58 K not skipped);
+2,719 fail, 48,697 compile errors, 1,093 crashes, 4 timeouts, 43,913 skipped. 57 min on 4 jobs (about 33 ms per test wall,
+59 ms per test that ran). Data: `docs/test262/results.jsonl.gz` (one line per test: path, mode, outcome, category, detail, ms),
+`docs/test262/summary.md`. Before: 1,172 of 101,777 (1.2%) on 2026-12-10.
+Biggest categories (tests): `Could not infer type` 24,975; skip `flag async` 10,739; skip harness `propertyHelper.js` 8,806; skip negative parse 8,720;
+skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot access prototype on Array` 2,829; skip `flag module` 1,658;
+`opt: global variable reference must have pointer type` 1,262; skip `isConstructor.js` 1,200; skip `regExpUtils.js` 1,148; crash `no result printed` 918;
+`Failed to find overload` 882; `Unable to infer return type for call expression String` 818; `Cannot resolve base class` 788;
+`Unable to infer return type for call expression C` 561; fail `hasOwnProperty is not a function` 525; parse `No plugin handled the input ([)` 476.
+- [x] Runner `--batch` (2026-12-15): `run.ts` compiles through one long-lived `cli --batch -` process per job (`compile-service.ts`; the CLI reads
+  program lines from stdin), so the runtime is compiled once per job. `built-ins/Math`: 28 s against 65 s, same outcomes. `--spawn` is the old
+  path; `--every N`, `--data`, `--deadline`, `--compile-timeout` added. `pnpm test262:equivalence` compares both paths on 216 files (identical).
+- [ ] Write the results page from `docs/test262/results.jsonl.gz`.
 
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).

@@ -9,6 +9,12 @@
  *     --smoke                                   run every 25th file only (~2 000 files): a quick check for a change
  *     --compare                                 list tests that left or joined src/test/test262/passing.txt; exit 1 on a regression
  *     --update-baseline                         write the passing tests to src/test/test262/passing.txt
+ *     --every 250                               run every 250th file only (--smoke is --every 25)
+ *     --spawn                                   one compiler process per batch (the runtime is compiled each time); the default is one
+ *                                               long-lived `cli --batch -` process per job, so the runtime is compiled once per job
+ *     --data <file>                             also write one JSON line per test (path, mode, outcome, category, detail, ms) to <file>
+ *     --deadline 600                            stop starting batches after this many minutes; tests not run are recorded as skip
+ *     --compile-timeout 600                     seconds a program may take to compile before it counts as hung (default 600)
  *
  * Paths are relative to vendor/test262/test (a git submodule); with none, the whole suite but staging/ is run. Each test body becomes a function in a batch
  * program with a stand-in harness (harness.tsn), so the runtime modules are compiled once per batch instead of
@@ -21,6 +27,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CompileService } from './compile-service.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const suiteRoot = path.join(repoRoot, 'vendor/test262/test');
@@ -46,6 +53,8 @@ interface Result
 {
     outcome: Outcome;
     detail: string;
+    /** milliseconds: the test's share of its batch's compile and run time (0 for a skipped test) */
+    ms?: number;
 }
 
 interface Metadata
@@ -64,7 +73,9 @@ function parseArgs(argv: string[])
 {
     const options = {
         batch: 25, jobs: Math.max(1, Math.min(4, os.availableParallelism() - 1)), out: path.join(repoRoot, 'build/test262'), paths: [] as string[],
-        modes: ['strict', 'sloppy'] as Mode[], shard: undefined as [number, number] | undefined, smoke: false, compare: false, updateBaseline: false,
+        modes: ['strict', 'sloppy'] as Mode[], shard: undefined as [number, number] | undefined, every: 1, spawn: false, data: undefined as string | undefined,
+        deadline: Infinity, compileTimeout: 600,
+        smoke: false, compare: false, updateBaseline: false,
     };
     for (let i = 0; i < argv.length; i++)
     {
@@ -85,7 +96,12 @@ function parseArgs(argv: string[])
                 throw new Error('--shard takes k/n with 1 <= k <= n');
             options.shard = [index, count];
         }
-        else if (arg === '--smoke') options.smoke = true;
+        else if (arg === '--smoke') options.every = 25;
+        else if (arg === '--every') options.every = Number(argv[++i]);
+        else if (arg === '--spawn') options.spawn = true;
+        else if (arg === '--data') options.data = path.resolve(argv[++i]!);
+        else if (arg === '--deadline') options.deadline = Number(argv[++i]) * 60_000;
+        else if (arg === '--compile-timeout') options.compileTimeout = Number(argv[++i]);
         else if (arg === '--compare') options.compare = true;
         else if (arg === '--update-baseline') options.updateBaseline = true;
         else if (arg.startsWith('--')) throw new Error(`unknown option ${arg}`);
@@ -247,12 +263,26 @@ class Runner
     results = new Map<string, Result>();
     compiles = 0;
 
-    constructor(private arch: string) { }
+    constructor(private arch: string, private service?: CompileService, private compileTimeout = 600) { }
 
-    record(test: TestFile, outcome: Outcome, detail = '') { this.results.set(test.id, { outcome, detail }); }
+    record(test: TestFile, outcome: Outcome, detail = '', ms = 0) { this.results.set(test.id, { outcome, detail, ms }); }
+
+    /** compile `source` to `executable` in `dir`: in the long-lived compiler process when there is one, else in a process of its own */
+    private async compile(source: string, executable: string, dir: string): Promise<{ ok: boolean; timedOut: boolean; log: string; ms: number }>
+    {
+        if (this.service)
+        {
+            const compiled = await this.service.compile(source, executable, this.compileTimeout * 1000);
+            return { ...compiled, ok: compiled.ok && fs.existsSync(executable) };
+        }
+        const began = Date.now();
+        const build = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '--arch', this.arch, '-o', executable,
+            '-c', path.join(repoRoot, 'compiler.config.json')], dir, this.compileTimeout * 1000);
+        return { ok: build.ok && fs.existsSync(executable), timedOut: build.timedOut, log: `${build.stdout}\n${build.stderr}`, ms: Date.now() - began };
+    }
 
     /** compile a batch; tests that break it are recorded and dropped. Returns the executable and the tests in it. */
-    async build(tests: TestFile[]): Promise<{ dir: string; executable: string; tests: TestFile[] }[]>
+    async build(tests: TestFile[]): Promise<{ dir: string; executable: string; tests: TestFile[]; compileMs: number }[]>
     {
         let remaining = tests;
         while (remaining.length)
@@ -264,26 +294,25 @@ class Runner
             for (const [name, text] of program.files)
                 fs.writeFileSync(path.join(dir, name), text);
             this.compiles++;
-            const build = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '--arch', this.arch, '-o', executable,
-                '-c', path.join(repoRoot, 'compiler.config.json')], dir, 600_000);
-            if (build.ok && fs.existsSync(executable))
-                return [{ dir, executable, tests: remaining }];
+            const build = await this.compile(source, executable, dir);
+            if (build.ok)
+                return [{ dir, executable, tests: remaining, compileMs: build.ms }];
 
             fs.rmSync(dir, { recursive: true, force: true });
-            const log = `${build.stdout}\n${build.stderr}`;
+            const log = build.log;
             const lines = errorLines(log, source);
             const culprits = remaining.filter((_, i) => lines.some(line => line >= program.spans[i]![0] && line <= program.spans[i]![1])
                 || errorLines(log, path.join(dir, `t${i}.js`)).length > 0);
             if (culprits.length)
             {
                 for (const test of culprits)
-                    this.record(test, 'compile-error', firstError(log));
+                    this.record(test, 'compile-error', firstError(log), build.ms / culprits.length);
                 remaining = remaining.filter(test => !culprits.includes(test));
                 continue;
             }
             if (remaining.length === 1)
             {
-                this.record(remaining[0]!, 'compile-error', build.timedOut ? 'compile timed out' : firstError(log));
+                this.record(remaining[0]!, 'compile-error', build.timedOut ? 'compile timed out' : firstError(log), build.ms);
                 return [];
             }
             const half = Math.ceil(remaining.length / 2);
@@ -292,8 +321,9 @@ class Runner
         return [];
     }
 
-    async run({ dir, executable, tests }: { dir: string; executable: string; tests: TestFile[] })
+    async run({ dir, executable, tests, compileMs }: { dir: string; executable: string; tests: TestFile[]; compileMs: number })
     {
+        const began = Date.now();
         try
         {
             let start = 0;
@@ -323,6 +353,9 @@ class Runner
         finally
         {
             fs.rmSync(dir, { recursive: true, force: true });
+            const share = (compileMs + Date.now() - began) / tests.length;
+            for (const test of tests)
+                this.results.get(test.id)!.ms = Math.round(share);
         }
     }
 }
@@ -333,6 +366,27 @@ function group(id: string): string
 {
     const parts = id.replace(/ \((strict|sloppy)\)$/, '').split(path.sep);
     return parts.slice(0, Math.min(2, parts.length - 1)).join('/');
+}
+
+/** what a failing or skipped test is grouped under: its outcome and the first error message, without paths, names and numbers */
+function category(result: Result): string
+{
+    if (result.outcome === 'pass')
+        return '';
+    const detail = result.detail.replace(/\s\/\S+:\d+:\d+/g, '').replace(/'[^']*'|"[^"]*"/g, '…').replace(/\d+/g, 'N').slice(0, 120);
+    return `${result.outcome}: ${detail}`.trim();
+}
+
+/** one JSON line per test: the data the results page is built from */
+function writeData(results: Map<string, Result>, file: string)
+{
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const lines = [...results].sort(([a], [b]) => a.localeCompare(b)).map(([id, result]) =>
+    {
+        const [, test, mode] = id.match(/^(.*) \((strict|sloppy)\)$/)!;
+        return JSON.stringify({ path: test, mode, outcome: result.outcome, category: category(result), detail: result.detail.slice(0, 300), ms: result.ms ?? 0 });
+    });
+    fs.writeFileSync(file, lines.join('\n') + '\n');
 }
 
 function report(results: Map<string, Result>, out: string, seconds: number, compiles: number)
@@ -355,9 +409,9 @@ function report(results: Map<string, Result>, out: string, seconds: number, comp
     const row = (name: string, counts: Record<Outcome, number>) => `| ${name} | ${percent(counts, true)} | ${percent(counts, false)} | ${outcomes.map(o => counts[o]).join(' | ')} |`;
     const reasons = new Map<string, number>();
     for (const result of results.values())
-        if (result.outcome === 'skip' || result.outcome === 'compile-error')
+        if (result.outcome !== 'pass')
         {
-            const key = `${result.outcome}: ${result.detail.replace(/\s\/\S+:\d+:\d+/g, '').replace(/'[^']*'|"[^"]*"/g, '…').slice(0, 120)}`;
+            const key = category(result);
             reasons.set(key, (reasons.get(key) ?? 0) + 1);
         }
 
@@ -372,7 +426,7 @@ function report(results: Map<string, Result>, out: string, seconds: number, comp
         ...[...groups].sort(([a], [b]) => a.localeCompare(b)).map(([name, counts]) => row(name, counts)),
         row('**total**', total),
         '',
-        '## Most common skip and compile-error reasons',
+        '## Most common failure and skip categories',
         '',
         ...[...reasons].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([reason, count]) => `- ${count} × ${reason}`),
         '',
@@ -427,11 +481,11 @@ async function main()
 {
     const options = parseArgs(process.argv.slice(2));
     const began = Date.now();
-    const runner = new Runner(process.arch);
+    const runner = new Runner(process.arch, undefined, options.compileTimeout);
     const runnable: TestFile[] = [];
     let files = [...new Set(options.paths.flatMap(collect))].sort();
-    if (options.smoke)
-        files = files.filter((_, i) => i % 25 === 0);
+    if (options.every > 1)
+        files = files.filter((_, i) => i % options.every === 0);
     if (options.shard)
     {
         const [index, count] = options.shard;
@@ -459,17 +513,31 @@ async function main()
     let next = 0, done = 0;
     await Promise.all(Array.from({ length: options.jobs }, async () =>
     {
+        // each job has a compiler process of its own (the compiler is not re-entrant), shared by the batches it takes
+        const own = !options.spawn ? new CompileService(path.join(repoRoot, 'dist/cli.js'), ['--arch', process.arch, '-c', path.join(repoRoot, 'compiler.config.json')], repoRoot) : undefined;
+        const worker = new Runner(process.arch, own, options.compileTimeout);
+        worker.results = runner.results;
         while (next < batches.length)
         {
             const batch = batches[next++]!;
-            for (const built of await runner.build(batch))
-                await runner.run(built);
+            if (Date.now() - began > options.deadline)
+            {
+                for (const test of batch)
+                    runner.record(test, 'skip', 'deadline reached');
+                continue;
+            }
+            for (const built of await worker.build(batch))
+                await worker.run(built);
             done++;
             const passed = [...runner.results.values()].filter(r => r.outcome === 'pass').length;
             console.log(`batch ${done}/${batches.length}, ${passed} passed so far, ${Math.round((Date.now() - began) / 1000)} s`);
         }
+        runner.compiles += worker.compiles;
+        await own?.close();
     }));
     report(runner.results, options.out, (Date.now() - began) / 1000, runner.compiles);
+    if (options.data)
+        writeData(runner.results, options.data);
     if (options.compare)
         compare(runner.results);
     if (options.updateBaseline)

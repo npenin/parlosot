@@ -53,6 +53,10 @@ What the files need, beyond "a JS engine":
 
 Note: no shipping engine passes 100 % of the full tree including `staging/`; engines keep a list of known failures.
 
+**Update 2026-12-15:** the whole suite was measured again: 5,349 of 101,775 (5.3%), 57 min. Results: `docs/test262/results.jsonl.gz` and
+`summary.md`; the runner compiles through one long-lived compiler process per job (`compile-service.ts`, `cli --batch -`). Details and the top
+categories are in ROADMAP section 4.
+
 ## 2. Decisions (all taken 2026-12-10)
 
 1. **What "100 %" means.** Every test in `test/` except `staging/`, each run in every mode its flags ask for (strict
