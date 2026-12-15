@@ -351,6 +351,9 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
 export function lazyExports<T extends Record<PropertyKey, Type<any>>>(exports: T, program: () => Program | undefined, imported?: ImportedDeclaration): T
 {
     const building = new Set<string>();
+    // what was declared for a name, by the program it was declared from: the same name is asked for again and again (every use of an imported
+    // class in a module asks the module that declares it), and declaring a class binds all its members each time
+    const declaredBefore = new Map<string, { program: Program; type: Type<any> | undefined }>();
     return new Proxy(exports, {
         get(target, key, receiver)
         {
@@ -367,12 +370,18 @@ export function lazyExports<T extends Record<PropertyKey, Type<any>>>(exports: T
                 const current = program();
                 if (current)
                 {
+                    const before = declaredBefore.get(key);
+                    if (before?.program === current && before.type)
+                        return before.type;
                     building.add(key);
                     try
                     {
                         const declared = declareExport(current, key, 0, imported);
                         if (declared)
+                        {
+                            declaredBefore.set(key, { program: current, type: declared });
                             return declared;
+                        }
                     }
                     finally
                     {
