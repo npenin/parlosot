@@ -36,7 +36,6 @@ import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import readline from 'node:readline';
 import { spawn } from 'node:child_process';
 import { collectorFiles, useCollectorAllocator } from '../shared/gc.js';
 import { compileCached } from '../shared/object-cache.js';
@@ -1022,15 +1021,86 @@ function compilerArguments(options: CLIOptions): string
     return JSON.stringify([options.target, options.preset, options.configPath, options.extensions]);
 }
 
-/** the lines of a readline interface, one `await` at a time: undefined at the end of the input */
-function lineReader(input: readline.Interface): () => Promise<string | undefined>
+/** the text of the UTF-8 bytes `bytes[start..end)` */
+function decodeUtf8(bytes: Uint8Array, start: number, end: number): string
 {
-    const waiting: ((line: string | undefined) => void)[] = [];
-    const lines: (string | undefined)[] = [];
-    const push = (line: string | undefined) => { const take = waiting.shift(); if (take) take(line); else lines.push(line); };
-    input.on('line', line => push(line));
-    input.on('close', () => push(undefined));
-    return () => lines.length ? Promise.resolve(lines.shift()) : new Promise<string | undefined>(resolve => waiting.push(resolve));
+    const parts: string[] = [];
+    for (let i = start; i < end;)
+    {
+        const first = bytes[i++]!;
+        let code = first;
+        const extra = first >= 0xf0 ? 3 : first >= 0xe0 ? 2 : first >= 0xc0 ? 1 : 0;
+        if (extra)
+            code = first & (0x3f >> extra);
+        for (let k = 0; k < extra && i < end; k++)
+            code = (code << 6) | (bytes[i++]! & 0x3f);
+        parts.push(String.fromCodePoint(code));
+    }
+    return parts.join('');
+}
+
+/**
+ * The lines of standard input, one `await` at a time: undefined at the end of the input. It reads with `fs.readSync` (blocking: the
+ * compiler has nothing else to do while it waits for its next program), which Node and the native compiler both have; the bytes
+ * that arrive while the compiler loads wait in the pipe. (The bytes are kept in a `Uint8Array`: a `number[]` of them does not
+ * work in native code.)
+ */
+function stdinLineReader(): () => Promise<string | undefined>
+{
+    const chunk = new Uint8Array(65536);
+    let pending = new Uint8Array(65536);
+    let used = 0;
+    let ended = false;
+    return async () =>
+    {
+        for (;;)
+        {
+            let newline = -1;
+            for (let i = 0; i < used && newline < 0; i++)
+                if (pending[i] === 10)
+                    newline = i;
+            if (newline >= 0 || (ended && used > 0))
+            {
+                const end = newline >= 0 ? newline : used;
+                const line = decodeUtf8(pending, 0, end);
+                const rest = newline >= 0 ? newline + 1 : used;
+                for (let i = rest; i < used; i++)
+                    pending[i - rest] = pending[i]!;
+                used -= rest;
+                return line;
+            }
+            if (ended)
+                return undefined;
+            let got = 0;
+            try
+            {
+                got = fsSync.readSync(0, chunk);
+            }
+            catch (error)
+            {
+                // a pipe that is not blocking has nothing yet: try again soon
+                if ((error as { code?: string }).code !== 'EAGAIN')
+                    throw error;
+                await new Promise(resolve => setTimeout(resolve, 5));
+                continue;
+            }
+            if (got === 0)
+            {
+                ended = true;
+                continue;
+            }
+            if (used + got > pending.length)
+            {
+                const bigger = new Uint8Array((used + got) * 2);
+                for (let i = 0; i < used; i++)
+                    bigger[i] = pending[i]!;
+                pending = bigger;
+            }
+            for (let i = 0; i < got; i++)
+                pending[used + i] = chunk[i]!;
+            used += got;
+        }
+    };
 }
 
 function fileLineReader(lines: string[]): () => Promise<string | undefined>
@@ -1049,9 +1119,14 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
 {
     // `--batch -` reads the lines from standard input as they come, so a caller can wait for a program's result
     // before it sends the next one; a file is read whole
-    const readLine = options.batch === '-'
-        ? lineReader(readline.createInterface({ input: process.stdin })) // (listening at once: lines that come while the compiler loads are kept)
-        : fileLineReader((await fs.readFile(options.batch!, 'utf8')).split('\n'));
+    let readLine: () => Promise<string | undefined>;
+    if (options.batch === '-')
+        readLine = stdinLineReader(); // (nothing is lost while the compiler loads: what is sent waits in the pipe)
+    else
+    {
+        const text = await fs.readFile(options.batch!, 'utf8');
+        readLine = fileLineReader(text.split('\n'));
+    }
     const compiler = await setupCompiler(options, createLoader);
     // the runtime is the same for every program: compiled once
     const session = new CompileSession<any>(compiler.options, isRuntimeSource);

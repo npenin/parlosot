@@ -91,6 +91,7 @@ native function stat(path: cstring, result: Uint32Array): i32;
 native function creat(path: cstring, mode: i32): i32;
 native function write(descriptor: i32, buffer: Uint8Array, count: u64): i64;
 native function close(descriptor: i32): i32;
+native function read(descriptor: i32, buffer: Uint8Array, count: u64): i64;
 
 /** the text of a buffer up to its first NUL, a copy: the buffer is written again */
 function terminated(bytes: Uint8Array): string
@@ -273,6 +274,17 @@ export function writeSync(descriptor: number, data: string): void
 {
     const bytes = (data as ECMAScriptString).buffer;
     write(descriptor as i32, bytes, bytes.length as u64);
+}
+
+/** reads up to `length` bytes (default: the rest of the buffer) into `buffer` at `offset` (default 0), blocking as `read(2)`: how many came, 0 at the end of the input (no `position`) */
+export function readSync(descriptor: number, buffer: Uint8Array, offset?: number, length?: number): number
+{
+    const start = offset === undefined ? 0 : offset;
+    const count = length === undefined ? buffer.length - start : length;
+    const got = read(descriptor as i32, buffer.subarray(start as u32, (start + count) as u32), count as u64) as number;
+    if (got < 0)
+        throw new Error("EIO: cannot read from descriptor " + descriptor);
+    return got;
 }
 
 export function closeSync(descriptor: number): void
