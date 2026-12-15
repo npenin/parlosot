@@ -1,0 +1,25 @@
+[
+  {
+    "date": "2026-12-10",
+    "kind": "full",
+    "total": 101777,
+    "passed": 1172
+  },
+  {
+    "date": "2026-12-13",
+    "kind": "subset",
+    "total": 4073,
+    "passed": 231
+  },
+  {
+    "date": "2026-12-15",
+    "kind": "full",
+    "total": 101775,
+    "passed": 5349,
+    "skipped": 43913,
+    "failed": 2719,
+    "compileErrors": 48697,
+    "crashed": 1093,
+    "timedOut": 4
+  }
+]

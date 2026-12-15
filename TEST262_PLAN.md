@@ -55,7 +55,7 @@ Note: no shipping engine passes 100 % of the full tree including `staging/`; eng
 
 **Update 2026-12-15:** the whole suite was measured again: 5,349 of 101,775 (5.3%), 57 min. Results: `docs/test262/results.jsonl.gz` and
 `summary.md`; the runner compiles through one long-lived compiler process per job (`compile-service.ts`, `cli --batch -`). Details and the top
-categories are in ROADMAP section 4.
+categories are in ROADMAP section 4. Results page: `docs/test262/index.html`, data rebuilt with `pnpm test262:page`.
 
 ## 2. Decisions (all taken 2026-12-10)
 

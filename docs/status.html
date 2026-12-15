@@ -5,7 +5,7 @@
 <meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
 <link rel="stylesheet" href="style.css"></head><body>
 <header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
-<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
@@ -24,16 +24,7 @@
 <tr><td>Porting C to TSN</td><td><span class="tag wip">started</span></td><td>First modules ported as a trial.</td></tr></table>
 
 <h2 id="test262">test262</h2>
-<p>Scores on a first subset of <a href="https://github.com/tc39/test262">test262</a>, the official ECMAScript conformance suite, run on 2026-12-10. The score is passed tests out of tests run; skipped tests do not count.</p>
-<table><tr><th>Area</th><th>Passed / run</th><th>Score</th><th>Skipped</th></tr>
-<tr><td><code>built-ins/Math</code></td><td>61 / 168</td><td>36.3%</td><td>159</td></tr>
-<tr><td><code>built-ins/Number</code></td><td>52 / 280</td><td>18.6%</td><td>60</td></tr>
-<tr><td><code>built-ins/JSON</code></td><td>15 / 143</td><td>10.5%</td><td>23</td></tr>
-<tr><td><code>language/expressions</code> (5 operators)</td><td>8 / 126</td><td>6.3%</td><td>8</td></tr>
-<tr><td><code>language/statements</code> (<code>if</code>, <code>while</code>, <code>switch</code>, <code>try</code>)</td><td>3 / 242</td><td>1.2%</td><td>177</td></tr>
-<tr><td><strong>Total</strong></td><td><strong>139 / 959</strong></td><td><strong>14.5%</strong></td><td>427</td></tr></table>
-<p>Most failures are compile errors, not wrong answers: 808 tests do not compile, 11 fail an assertion and 1 crashes. The main causes are untyped code the compiler cannot infer, a few parser gaps (<code>var a, b;</code>, <code>catch</code> without a binding, <code>$</code> in names), constructors used as values, and missing built-ins such as <code>Number.prototype</code> and BigInt.</p>
-<p class="note">Skipped: module, async and sloppy-mode-only tests, tests that must fail to parse, and tests that need harness files other than <code>assert.js</code>, <code>sta.js</code> and <code>compareArray.js</code>. The harness is a stand-in written in the dialect, and each test runs inside a function. Run it with <code>pnpm test262 built-ins/Math</code>.</p>
+<p>The whole suite ran on 2026-12-15: <strong>5,349 of 101,775 tests pass (5.3%)</strong>, up from 1.2% on 2026-12-10. Skipped tests (43,913) count as not passed. Most of the rest are compile errors (48,697), mainly untyped code the compiler cannot infer yet. The <a href="test262/index.html">test262 results page</a> has the history graph, the breakdown by directory, the failure categories and every test.</p>
 
 <h2 id="open">Known open</h2>
 <ul>

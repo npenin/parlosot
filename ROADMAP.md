@@ -152,7 +152,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [x] Runner `--batch` (2026-12-15): `run.ts` compiles through one long-lived `cli --batch -` process per job (`compile-service.ts`; the CLI reads
   program lines from stdin), so the runtime is compiled once per job. `built-ins/Math`: 28 s against 65 s, same outcomes. `--spawn` is the old
   path; `--every N`, `--data`, `--deadline`, `--compile-timeout` added. `pnpm test262:equivalence` compares both paths on 216 files (identical).
-- [ ] Write the results page from `docs/test262/results.jsonl.gz`.
+- [x] Results page (2026-12-15): `docs/test262/index.html` (score, history graph, directory table, failure categories, per-test browser; the list is read from `results.jsonl.gz` in the browser). `pnpm test262:page` (`tools/test262-page.mjs`) rebuilds `data.js` and appends to `history.json` after a `run.ts --data` run.
 
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).
@@ -349,7 +349,7 @@ Stages 0 to 6 are done.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
-  - [ ] It shows only the first test262 subset (`docs/status.html`, run of 2026-12-10).
+  - [x] It showed only the first test262 subset: `docs/status.html` now gives the whole-suite run of 2026-12-15 and links the results page.
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [x] The CLI `--help` says the default preset is `full`; it is `none`.
 - [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
