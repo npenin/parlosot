@@ -1,0 +1,13 @@
+// an array filled, mapped and summed
+export function main(): i32
+{
+    const values: number[] = [];
+    for (let i = 0; i < 1000000; i++)
+        values.push((i * 31) % 1009);
+    const doubled = values.map((v: number) => v * 2);
+    let sum = 0;
+    for (let i = 0; i < doubled.length; i++)
+        sum = (sum + doubled[i]) % 1000003;
+    console.log(sum, doubled.length);
+    return 0 as i32;
+}

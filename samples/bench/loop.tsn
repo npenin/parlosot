@@ -1,0 +1,9 @@
+// a numeric loop with integer arithmetic only (the checksum is the same on every engine)
+export function main(): i32
+{
+    let sum = 0;
+    for (let i = 0; i < 20000000; i++)
+        sum = (sum + (i % 7) * (i % 13)) % 1000003;
+    console.log(sum);
+    return 0 as i32;
+}

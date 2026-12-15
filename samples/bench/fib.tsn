@@ -1,0 +1,11 @@
+// recursive calls: fib(32)
+function fib(n: number): number
+{
+    return n < 2 ? n : fib(n - 1) + fib(n - 2);
+}
+
+export function main(): i32
+{
+    console.log(fib(32));
+    return 0 as i32;
+}

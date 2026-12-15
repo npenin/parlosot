@@ -1,0 +1,13 @@
+// many small object literals: allocation, property reads and writes
+export function main(): i32
+{
+    let sum = 0;
+    for (let i = 0; i < 2000000; i++)
+    {
+        const p = { x: i % 10, y: i % 7, z: 1 };
+        p.z = p.x + p.y;
+        sum = (sum + p.z * 3 + p.x) % 1000003;
+    }
+    console.log(sum);
+    return 0 as i32;
+}

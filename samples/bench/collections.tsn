@@ -1,0 +1,17 @@
+// Map and Set with string and number keys
+export function main(): i32
+{
+    const counts = new Map<string, number>();
+    for (let i = 0; i < 200000; i++)
+    {
+        const key = 'k' + (i % 1000);
+        counts.set(key, (counts.get(key) ?? 0) + i % 10);
+    }
+    const seen = new Set<number>();
+    for (let i = 0; i < 300000; i++)
+        seen.add((i * 7) % 50021);
+    let sum = 0;
+    counts.forEach((value: number) => { sum = (sum + value) % 1000003; });
+    console.log(sum, counts.size, seen.size);
+    return 0 as i32;
+}

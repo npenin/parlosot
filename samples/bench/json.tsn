@@ -1,0 +1,11 @@
+// JSON.stringify and JSON.parse of an array of objects
+export function main(): i32
+{
+    const items: { id: number; name: string }[] = [];
+    for (let i = 0; i < 20000; i++)
+        items.push({ id: i, name: 'n' + (i % 100) });
+    const text = JSON.stringify(items);
+    const back = JSON.parse(text) as { id: number; name: string }[];
+    console.log(text.length, back.length, back[19999].name);
+    return 0 as i32;
+}

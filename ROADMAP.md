@@ -350,6 +350,9 @@ Stages 0 to 6 are done.
   - [ ] Editors reject `inline` in `.tsn` files (it is not TypeScript).
   - [ ] Document `inline` and `bitcast` in `agent-guide/`.
 - [ ] More performance work. Property reads and writes are cached inline (4 inline slots per object).
+  - [x] A benchmark baseline, native tsn against Node (2026-12-15, `samples/bench/`, `pnpm bench`, `src/test/bench-runner.test.ts`): 11 workloads with the names of J8's `benchv8` (fib, loop, objects, array, sort, string, closures, classes, collections, json, regexp), one checksum on every engine, shortest of N runs. First numbers (macOS arm64, start-up taken off, tsn / tsn-O against Node): fib 1.1x / 1.1x, array 1.7x / 1.1x, collections 2.3x / 1.5x, string 2.8x / 1.8x, closures 3.0x / 2.3x, json 5.3x / 3.7x, regexp 7.1x / 4.2x, objects 14x / 12x, loop 15x / 9.4x, classes 15x / 9.7x, sort 83x / 32x.
+  - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
+  - [ ] A plain numeric loop (`loop` workload, 20M iterations of `%` and `*`) is 15x Node (9x with `-O`); `objects` and `classes` are 14x to 15x. Causes not looked into.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
 - [ ] Documentation website (`docs/*.html` exists; keep it current).

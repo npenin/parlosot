@@ -1,0 +1,14 @@
+// sorting numbers with a comparison function (20000 numbers: with 200000 native tsn takes 40 s, see ROADMAP)
+export function main(): i32
+{
+    const values: number[] = [];
+    let seed = 12345;
+    for (let i = 0; i < 20000; i++)
+    {
+        seed = (seed * 1103 + 12345) % 1000003;
+        values.push(seed);
+    }
+    values.sort((a: number, b: number) => a - b);
+    console.log(values[0], values[10000], values[19999]);
+    return 0 as i32;
+}

@@ -1,0 +1,15 @@
+// string building and comparison
+export function main(): i32
+{
+    let length = 0;
+    let equal = 0;
+    for (let i = 0; i < 300000; i++)
+    {
+        const s = 'item-' + i + '-' + (i % 10);
+        length += s.length;
+        if (s === 'item-' + i + '-' + (i % 10))
+            equal++;
+    }
+    console.log(length, equal);
+    return 0 as i32;
+}

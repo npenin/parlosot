@@ -10,6 +10,7 @@
     "build": "tsc",
     "build:native": "tsc && node tools/native/build.mjs",
     "bench:native": "node tools/native/bench.mjs",
+    "bench": "node samples/bench/run.mjs",
     "watch": "tsc --watch",
     "test-specific": "node --enable-source-maps dist/test/support/run-tests.js",
     "test": "node --enable-source-maps dist/test/support/run-tests.js",

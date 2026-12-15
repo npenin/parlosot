@@ -1,0 +1,21 @@
+// closures that capture and update a variable
+function counter(step: number): () => number
+{
+    let total = 0;
+    return () =>
+    {
+        total = (total + step) % 1000003;
+        return total;
+    };
+}
+
+export function main(): i32
+{
+    const a = counter(3);
+    const b = counter(5);
+    let sum = 0;
+    for (let i = 0; i < 3000000; i++)
+        sum = (sum + a() + b()) % 1000003;
+    console.log(sum);
+    return 0 as i32;
+}

@@ -1,0 +1,11 @@
+// regular expression tests on many strings
+export function main(): i32
+{
+    const pattern = /^item-(\d+)-[0-4]$/;
+    let matches = 0;
+    for (let i = 0; i < 100000; i++)
+        if (pattern.test('item-' + i + '-' + (i % 10)))
+            matches++;
+    console.log(matches);
+    return 0 as i32;
+}

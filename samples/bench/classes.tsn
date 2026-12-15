@@ -1,0 +1,43 @@
+// classes: constructors, methods, a subclass and an overridden method
+class Shape
+{
+    protected side: number;
+
+    constructor(side: number)
+    {
+        this.side = side;
+    }
+
+    area(): number
+    {
+        return this.side * this.side;
+    }
+}
+
+class Rect extends Shape
+{
+    private other: number;
+
+    constructor(side: number, other: number)
+    {
+        super(side);
+        this.other = other;
+    }
+
+    area(): number
+    {
+        return this.side * this.other;
+    }
+}
+
+export function main(): i32
+{
+    let sum = 0;
+    for (let i = 0; i < 2000000; i++)
+    {
+        const s: Shape = i % 2 === 0 ? new Shape(i % 10) : new Rect(i % 10, i % 3);
+        sum = (sum + s.area()) % 1000003;
+    }
+    console.log(sum);
+    return 0 as i32;
+}
