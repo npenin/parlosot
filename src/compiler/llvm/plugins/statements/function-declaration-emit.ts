@@ -4,7 +4,8 @@ import { foreignFunctions } from '../../../../shared/foreign-functions.js';
 import { isBufferType } from '../c-buffers.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import { enterParameterDrops, leaveParameterDrops } from '../ownership/drops.js';
-import { declareValueTypeIfUsed } from '../value-emit.js';
+import { boxValue, declareValueTypeIfUsed, isValuePointer, valuePointer } from '../value-emit.js';
+import { jsObjectPointer } from './plain-class.js';
 import { LLVMEmitPlugin, type CompilerResult, type LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { Expression } from '../../../../parser/expressions/expression.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -15,7 +16,7 @@ import type { NativeType, Type } from '../../../semantic/plugins/type-inference/
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { zeroValue } from '../erasure.js';
 import { assignedNames, declareParameter } from './parameters.js';
-import { bytePointer, capturedByLambdas, captureSlot, collectNames, emitClosure, loadCapture } from './closure.js';
+import { bytePointer, capturedByLambdas, captureSlot, collectNames, emitClosure, loadCapture, takeThis, ensureThisSlot } from './closure.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 
 /** whether a value of this type means something to C: no ECMAScript value (headered, boxed) crosses a `native function` */
@@ -98,6 +99,12 @@ export class FunctionDeclarationEmitPlugin
         if (statement.isExternalDeclaration)
         {
             foreignFunctions.add(statement.name);
+            // the closure ABI's own helper: this module defines it (the linker keeps one copy)
+            if (statement.name === 'tsn_set_this')
+            {
+                ensureThisSlot(context);
+                return context;
+            }
             // (a parameter written as a typed array is C's buffer: a byte pointer)
             const parameters = statement.parameters.map((param, index) => ({ name: param.name as string, type: isBufferType(parameterTypes[index]!) ? { kind: 'ptr' as const, to: { kind: 'i8' as const } } : parameterTypes[index]! }));
             const known = context.module.functions.findIndex(existing => existing.name === statement.name && existing.blocks.length === 0);
@@ -138,6 +145,7 @@ export class FunctionDeclarationEmitPlugin
             const param = statement.parameters[i]!;
             declareParameter(context, param.name as string, parameterTypes[i]!, assigned.has(param.name as string), { ...param, exported: statement.exported });
         }
+        declareThis(context, statement, context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined);
 
         const outerReturnType = context.currentReturnType;
         const outerTries = context.tryStack;
@@ -259,6 +267,7 @@ export class FunctionDeclarationEmitPlugin
                 const param = statement.parameters[parameterIndex]!;
                 declareParameter(context, String(param.name), parameterTypes[parameterIndex]!, assigned.has(String(param.name)), { ...param });
             }
+            declareThis(context, statement, typeContext);
             for (let i = 0; i < captures.length; i++)
             {
                 const capture = captures[i]!;
@@ -300,6 +309,39 @@ export class FunctionDeclarationEmitPlugin
         }
         if (!result.success)
             return result;
-        return context.pass(emitClosure(context, lifted, slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true) }));
+        return context.pass(emitClosure(context, lifted, slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true), usesThis: !!(statement as { thisType?: unknown }).thisType, explicitThis: statement.parameters[0]?.name === 'this' }));
     }
+}
+
+function bitcastTo(context: LLVMCodeGenContext, value: LLVMIRValue, toType: LLVMIRType): LLVMIRValue
+{
+    const result = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'cast', op: 'bitcast', result, value, toType });
+    return { kind: 'ssa', name: result, type: toType };
+}
+
+/** `this` of a function that reads it: what the call left in `thisSlot` (an object, or nothing when the function was called plainly) */
+function declareThis(context: LLVMCodeGenContext, statement: FunctionDeclaration<LLVMIRType>, typeContext: LLVMTypeInferenceContext | undefined): void
+{
+    const thisType = (statement as { thisType?: Type<LLVMIRType> }).thisType;
+    if (!thisType)
+        return;
+    const raw = takeThis(context);
+    const lowered = lowerSemanticType(thisType, typeContext);
+    const target = lowered?.kind === 'native' ? lowered.native : valuePointer;
+    let receiver: LLVMIRValue;
+    if (isValuePointer(target))
+    {
+        // `any`: a box around the object, or `undefined` for a call without receiver
+        const object = bitcastTo(context, raw, jsObjectPointer);
+        const boxed = boxValue(context, object)!;
+        const absent = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'icmp', result: absent, type: bytePointer, cond: 'eq', left: raw, right: { kind: 'const-null', type: bytePointer } });
+        const chosen = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'select', result: chosen, condition: { kind: 'ssa', name: absent, type: { kind: 'i1' } }, trueValue: { kind: 'const-null', type: valuePointer }, falseValue: boxed, type: valuePointer });
+        receiver = { kind: 'ssa', name: chosen, type: valuePointer };
+    }
+    else
+        receiver = bitcastTo(context, raw, target);
+    context.registerVariable({ name: 'this', type: { kind: 'native', native: receiver.type } as NativeType<LLVMIRType>, mutable: false, isParameter: true, ssa: (receiver as { name: string }).name, exported: false });
 }

@@ -166,7 +166,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
   - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
-  - [ ] `this` in an object-literal method (`{ f() { return this.n; } }`) cannot be typed.
+  - [x] `this` in an object-literal method (`{ f() { return this.n; } }`) is the literal, as in TypeScript; in a function expression it is the
+    literal when the function is a property value, else `any`; `function f(this: T)` types it (2026-12-15). A call as `o.f()` leaves the
+    receiver in the closure ABI's `__tsn_this` slot (closure flag 4 marks a function that reads it); a call without receiver sees `undefined`.
+    Not done: `ThisType<T>`; a declared function reading `this` with no `this:` annotation is still the error "Could not infer type for 'this'" in
+    `.tsn` (`any` in `.js`); constructor functions (`function G() { this.x = 1 }` with `new G()`); `this` through `bind`; a non-object `this`.
   - [x] `var`, dynamic `+`, function and class expressions, classes and functions declared inside functions.
   - [x] Class and object members (static blocks, computed and literal names), parameter pattern defaults, comma,
     unary `+`, `$` and `\u` escapes, every numeric literal form, `for` heads with existing targets, destructuring assignment.
@@ -177,8 +181,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
-  - [ ] A getter or setter given to `defineProperty` gets no `this` (arrow functions and closures work).
-  - [ ] `getOwnPropertyDescriptor(..).get` of a class accessor returns the internal wrapper, which cannot be called.
+  - [x] A getter or setter given to `defineProperty` gets `this` (`any`; 2026-12-15, `userGetter` / `userSetter` hand the receiver over with `tsn_set_this`).
+  - [x] `getOwnPropertyDescriptor(..).get` of a class accessor can be called with `.call` / `.apply` (2026-12-15: `call` / `apply` on a function known only at run time, `AnyMembers.onFunction`, at most three arguments; `bind` on an `any` function is still missing).
   - [x] `console.log` prints `[Getter]` / `[Setter]` / `[Getter/Setter]` for an accessor instead of calling it (2026-12-15, `inspect.tsn`).
 - [ ] Phase C, language semantics (destructuring, classes, generators, TDZ, per-iteration bindings, async and a microtask queue, …).
 - [ ] Phase D, early errors as `SyntaxError` (can run in parallel with C).

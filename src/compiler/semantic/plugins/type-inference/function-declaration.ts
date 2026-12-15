@@ -90,6 +90,21 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                 const enclosingClass = (statement as { enclosingClass?: unknown }).enclosingClass;
                 if (typeof enclosingClass === 'string')
                     context.registerVariable({ name: enclosingClassVariable, type: { kind: 'typeRef', name: enclosingClass, typeArgs: [] } as Type<any>, mutable: false, exported: false });
+                // `function () { this.x }`, `{ f() { this.x } }`: the receiver is an implicit first value of the call. `this` is the object
+                // literal the function is a member of (its type is filled in once the literal is inferred), else `any`
+                const thisType = thisTypeOf(statement, context);
+                if (thisType)
+                {
+                    (statement as { thisType?: Type<any> }).thisType = thisType;
+                    context.registerVariable({ name: 'this', type: thisType, mutable: false, exported: false });
+                    // the signature calls and function values read says the function takes the receiver
+                    const hoisted = (statement as { hoistedSignature?: Type<any> }).hoistedSignature;
+                    if (hoisted)
+                        (hoisted as { usesThis?: boolean }).usesThis = true;
+                    const bound = typeof statement.name === 'string' ? context.lookupVariable(statement.name)?.type : undefined;
+                    if (bound?.kind === 'function')
+                        (bound as { usesThis?: boolean }).usesThis = true;
+                }
                 for (const param of statement.parameters ?? [])
                 {
                     if (param?.name)
@@ -313,6 +328,47 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             return context;
         })
 {
+}
+
+/**
+ * The type of `this` in a function that is not an arrow or a class member, when it reads `this` (or declares `this: T`): the `this:`
+ * annotation; else, for an object-literal member, the literal; else `any` for a function expression and in plain JavaScript. A declared
+ * function without any of those has no `this` (the error for it stays).
+ */
+function thisTypeOf(statement: FunctionDeclaration<any>, context: TypeInferenceContext<any>): Type<any> | undefined
+{
+    const node = statement as unknown as { name?: unknown; isArrow?: boolean; genericOwnerIsClass?: boolean; parameters?: { name?: unknown }[]; body?: unknown; declaredThis?: Type<any>; contextualThis?: Type<any> };
+    if (typeof node.name !== 'string' || node.isArrow || node.genericOwnerIsClass || 'static' in node || 'visibility' in node)
+        return undefined;
+    if (node.parameters?.some(parameter => parameter.name === 'this'))
+        return undefined;
+    if (node.declaredThis)
+        return node.declaredThis;
+    if (!readsThis(node.body, new Set()))
+        return undefined;
+    if (node.name.startsWith('anonymous<'))
+        return node.contextualThis ?? anyType;
+    return isJavaScriptModule(context) ? anyType : undefined;
+}
+
+function readsThis(node: unknown, seen: Set<unknown>): boolean
+{
+    if (!node || typeof node !== 'object' || seen.has(node))
+        return false;
+    seen.add(node);
+    if (Array.isArray(node))
+        return node.some(item => readsThis(item, seen));
+    const record = node as Record<string, unknown>;
+    if (record['type'] === 'parameter' || record['name'] === 'this' && typeof record['type'] === 'string' && record['type'] !== 'function-declaration')
+        if (record['name'] === 'this')
+            return true;
+    // a nested function has a `this` of its own; an arrow shares ours
+    if (record['type'] === 'function-declaration' && !record['isArrow'])
+        return false;
+    for (const key of Object.keys(record))
+        if (key !== 'loc' && key !== 'declaredType' && key !== 'returnType' && key !== 'hoistedSignature' && readsThis(record[key], seen))
+            return true;
+    return false;
 }
 
 function admitsUndefined(type: Type<any> | undefined): boolean

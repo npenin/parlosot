@@ -85,10 +85,11 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
 
         source.skipWhitespaceAndComments(context.tokens);
 
-        const parametersResult = parseInModifierScope(parser, modifiers, () => FunctionDeclarationPlugin.parseParams<TNative>(source, context, parser));
-        if (!parametersResult.success)
-            return asFailure(parametersResult);
-        const parameters = parametersResult.output!;
+        const signatureResult = parseInModifierScope(parser, modifiers, () => FunctionDeclarationPlugin.parseFunctionSignature<TNative>(source, context, parser, { parseReturnType: false }));
+        if (!signatureResult.success)
+            return asFailure(signatureResult);
+        const parameters = signatureResult.output!.parameters;
+        const declaredThis = signatureResult.output!.declaredThis;
 
         source.skipWhitespaceAndComments(context.tokens);
 
@@ -166,6 +167,8 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
             ...(external ? { isExternalDeclaration: true } : {}),
             returnType: returnType,
             ...(returnBorrow ? { returnBorrow } : {}),
+            // `function f(this: T)`: the type of `this`, not a parameter
+            ...(declaredThis ? { declaredThis } : {}),
             body: body as Located & BlockStatement,
             exported: false,
             generic: gen?.output?.kind === 'generic' ? gen?.output?.typeParams : undefined,
@@ -186,7 +189,7 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         context: ParseContext,
         parser: Parser<TNative>,
         options?: { name?: string | undefined, allowReadonly?: boolean; allowMemberVisibility?: boolean; parent?: ClassDeclaration<TNative>; parseReturnType?: boolean }
-    ): PipelineRunResult<{ typeParams: TypeParam<TNative>[] | undefined, parameters: ParameterDeclaration<TNative>[]; returnType: Type<TNative> | undefined; returnBorrow?: BorrowSyntax | undefined }>
+    ): PipelineRunResult<{ typeParams: TypeParam<TNative>[] | undefined, parameters: ParameterDeclaration<TNative>[]; returnType: Type<TNative> | undefined; returnBorrow?: BorrowSyntax | undefined; declaredThis?: Type<TNative> | undefined }>
     {
         let gen: PipelineRunResult<MaybeLocated & Type<TNative>> | undefined;
         if (options?.name)
@@ -329,8 +332,9 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         source.skipWhitespaceAndComments(context.tokens);
 
         // TypeScript's `this: T` declares the type of `this`: it is not a parameter, no argument goes to it
+        let declaredThis: Type<TNative> | undefined;
         if (parameters[0]?.name === 'this')
-            parameters.shift();
+            declaredThis = parameters.shift()!.declaredType;
 
         let returnType: Type<TNative> | undefined;
         let returnBorrow: BorrowSyntax | undefined;
@@ -345,7 +349,7 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
         }
 
         source.skipWhitespaceAndComments(context.tokens);
-        return context.pass({ typeParams: gen?.output?.kind === 'generic' ? gen.output.typeParams : undefined, parameters, returnType, returnBorrow });
+        return context.pass({ typeParams: gen?.output?.kind === 'generic' ? gen.output.typeParams : undefined, parameters, declaredThis, returnType, returnBorrow });
     }
 
     public static parseParams<TNative>(source: StringCursor, context: ParseContext, parser: Parser<TNative>, parseGeneric?: boolean): PipelineRunResult<ParameterDeclaration<TNative>[]>

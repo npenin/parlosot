@@ -17,6 +17,9 @@ import { TypeError } from './error.js';
 import { Value } from './value.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 
+/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
+native function tsn_set_this(self: ptr): void;
+
 export class ObjectRuntime
 {
     static fromKey(key: ptr): ECMAScriptString
@@ -222,7 +225,12 @@ export class ObjectRuntime
         const call = closure as () => JSValue;
         // what the function hands back is a slot of the kind its flags say (`returnKindOf`): a property slot holds a box
         const kind = (((closure as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32);
-        return (self: JSValue): JSValue => Value.bitsAsSlot(Value.fromDynamic(kind as number, call(), 0, false));
+        return (self: JSValue): JSValue =>
+        {
+            // a function that reads `this` takes the object read from the receiver slot the call convention keeps
+            tsn_set_this(Value.toSlot(Value.fromBits(self)) as ptr);
+            return Value.bitsAsSlot(Value.fromDynamic(kind as number, call(), 0, false));
+        };
     }
 
     /** a function value given as `set`: a setter the object runtime calls with the object written and the value (a box) */
@@ -233,7 +241,11 @@ export class ObjectRuntime
         if (Value.tagOf(fn) !== 5)
             throw new TypeError("Setter must be a function");
         const call = Value.toPointer(fn) as (value: JSValue) => void;
-        return (self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(value))); };
+        return (self: JSValue, value: JSValue): void =>
+        {
+            tsn_set_this(Value.toSlot(Value.fromBits(self)) as ptr);
+            call(Value.toSlot(Value.fromBits(value)));
+        };
     }
 
     /** `get name() {}` of an object literal: `fn` takes the object read (`this`), and the property keeps the setter it has */

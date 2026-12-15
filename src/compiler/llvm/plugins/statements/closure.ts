@@ -22,6 +22,37 @@ export function ensureClosureType(context: LLVMCodeGenContext): void
         context.module.globals.push({ kind: 'global', name: closureStruct.name, type: closureStruct });
 }
 
+/** bit of the closure flags: the function reads `this`; a call as `receiver.f()` leaves the receiver in `thisSlot` for it (see `takeThis`) */
+export const thisFlag = 4;
+/** bit of the closure flags: the first parameter is the receiver (an accessor: `get x() {}` takes the object read) */
+export const explicitThisFlag = 8;
+export const thisSlot = '__tsn_this';
+
+/** the receiver of the call under way, for a function that reads `this`: the call stores it, the function takes it (and leaves null behind) */
+export function ensureThisSlot(context: LLVMCodeGenContext): void
+{
+    if (context.module.globals.some(global => global.name === thisSlot))
+        return;
+    context.module.globals.push({ kind: 'global', name: thisSlot, type: bytePointer, value: { kind: 'const-null', type: bytePointer }, linkage: 'linkonce_odr' });
+    // `tsn_set_this(self)`: what a call made by the runtime (a getter given to `Object.defineProperty`) uses
+    const block = { kind: 'block' as const, label: 'tsn_set_this_entry', instructions: [] as import('../../../../llvm-adapter/llvm-ir-ast.js').LLVMIRInstruction[] };
+    block.instructions.push(
+        { kind: 'store', value: { kind: 'ssa', name: 'self', type: bytePointer }, ptr: { kind: 'var', name: thisSlot, type: { kind: 'ptr', to: bytePointer } } },
+        { kind: 'ret' });
+    context.module.functions.push({ kind: 'function', name: 'tsn_set_this', returnType: { kind: 'void' }, parameters: [{ name: 'self', type: bytePointer }], blocks: [block], linkage: 'linkonce_odr' });
+}
+
+/** the receiver a call left for this function (null when it was called without one) */
+export function takeThis(context: LLVMCodeGenContext): LLVMIRValue
+{
+    ensureThisSlot(context);
+    const slot = { kind: 'var' as const, name: thisSlot, type: { kind: 'ptr' as const, to: bytePointer } };
+    const result = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'load', result, type: bytePointer, ptr: slot });
+    context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-null', type: bytePointer }, ptr: slot });
+    return { kind: 'ssa', name: result, type: bytePointer };
+}
+
 const cast = (context: LLVMCodeGenContext, op: 'bitcast', value: LLVMIRValue, toType: LLVMIRType): LLVMIRValue =>
 {
     const result = context.nextSSA();
@@ -100,7 +131,7 @@ function emitSlotEntry(context: LLVMCodeGenContext, concrete: { name: string; re
 }
 
 /** `{ fn, env }` for a lifted function and its captured slots (already converted to slots) */
-export function emitClosure(context: LLVMCodeGenContext, concrete: { name: string; returnType: LLVMIRType; parameters: { name: string; type: LLVMIRType }[] }, slots: LLVMIRValue[], asMethod = false, shape?: { arity: number; rest: boolean }): LLVMIRValue
+export function emitClosure(context: LLVMCodeGenContext, concrete: { name: string; returnType: LLVMIRType; parameters: { name: string; type: LLVMIRType }[] }, slots: LLVMIRValue[], asMethod = false, shape?: { arity: number; rest: boolean; usesThis?: boolean; explicitThis?: boolean }): LLVMIRValue
 {
     ensureClosureType(context);
     const fn = emitSlotEntry(context, concrete, asMethod);
@@ -132,7 +163,7 @@ export function emitClosure(context: LLVMCodeGenContext, concrete: { name: strin
     context.currentBlock!.instructions.push({ kind: 'store', value: env, ptr: fieldPointer(context, closure, 1, bytePointer) });
     // bit 0: a method closure; the upper bits: what it returns (see `returnKindOf`)
     // bit 1: the last parameter is a packed `...rest` array; bits 16..23: how many parameters the function declares (see `closureArity`)
-    const flags = (asMethod ? 1 : 0) + (shape?.rest ? 2 : 0) + returnKindOf(concrete.returnType) * 256 + (shape ? Math.min(shape.arity, 255) * 65536 : 0); // `returnKindShift` of closure-types.ts (an imported constant is not a number operand yet)
+    const flags = (asMethod ? 1 : 0) + (shape?.rest ? 2 : 0) + (shape?.usesThis ? thisFlag : 0) + (shape?.explicitThis ? explicitThisFlag : 0) + returnKindOf(concrete.returnType) * 256 + (shape ? Math.min(shape.arity, 255) * 65536 : 0); // `returnKindShift` of closure-types.ts (an imported constant is not a number operand yet)
     if (flags)
         context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: flags, type: i32Type }, ptr: fieldPointer(context, closure, 2, i32Type) });
     const takes = parameterKindsOf(concrete.parameters.slice(1), !!shape?.rest);
@@ -182,6 +213,18 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
         const isMethod = context.nextSSA();
         context.currentBlock!.instructions.push({ kind: 'icmp', result: isMethod, type: i32Type, cond: 'ne', left: { kind: 'ssa', name: methodBit, type: i32Type }, right: { kind: 'const-int', value: 0, type: i32Type } });
         const receiverBytes = isSlotType(receiver.type) ? receiver : cast(context, 'bitcast', receiver, bytePointer);
+        // a function that reads `this` takes the receiver from `thisSlot`; any other call leaves it empty
+        ensureThisSlot(context);
+        const thisBit = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'binop', op: 'and', result: thisBit, type: i32Type, left: { kind: 'ssa', name: flags, type: i32Type }, right: { kind: 'const-int', value: thisFlag, type: i32Type } });
+        const readsThis = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'icmp', result: readsThis, type: i32Type, cond: 'ne', left: { kind: 'ssa', name: thisBit, type: i32Type }, right: { kind: 'const-int', value: 0, type: i32Type } });
+        const handed = context.nextSSA();
+        context.currentBlock!.instructions.push({
+            kind: 'select', result: handed, condition: { kind: 'ssa', name: readsThis, type: { kind: 'i1' } },
+            trueValue: receiverBytes, falseValue: { kind: 'const-null', type: bytePointer }, type: bytePointer,
+        });
+        context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'ssa', name: handed, type: bytePointer }, ptr: { kind: 'var', name: thisSlot, type: { kind: 'ptr', to: bytePointer } } });
         const chosen = context.nextSSA();
         context.currentBlock!.instructions.push({
             kind: 'select', result: chosen, condition: { kind: 'ssa', name: isMethod, type: { kind: 'i1' } },
@@ -306,7 +349,7 @@ export function capturedByLambdas(node: unknown, seen = new Set<object>()): Set<
  * A named function used as a value (`const f = twice`, `apply(twice, 3)`): a closure around a thunk
  * `name.__thunk(env, params...)` that forwards to the function.
  */
-export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean }): LLVMIRValue
+export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean; usesThis?: boolean }): LLVMIRValue
 {
     const thunkName = `${name}.__thunk`;
     const thunkParameters = parameters.map((parameter, i) => ({ name: slotName(i), type: parameter.type }));

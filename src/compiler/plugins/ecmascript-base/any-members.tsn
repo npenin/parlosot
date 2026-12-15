@@ -12,6 +12,9 @@ import { ObjectRuntime } from './object-runtime.js';
 import { Value, Symbol, SlotValues } from './value.js';
 import { FunctionObject } from './js-object.js';
 
+/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
+native function tsn_set_this(self: ptr): void;
+
 // `x.name` and `x.name(..)` where `x` is `any`: only the value knows what it is. A plain object has its own properties
 // (the compiler calls those itself); everything else gets its built-in members here.
 
@@ -225,6 +228,8 @@ export class AnyMembers
         if (method === "toString" && tag !== 8)
             return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);
+        if (tag === 5 && (method === "call" || method === "apply"))
+            return AnyMembers.onFunction(value, method, args);
         if (tag === 8)
             return AnyMembers.onArray(pointer as ECMAScriptArray<JSValue>, method, args);
         if (tag === 3)
@@ -233,6 +238,40 @@ export class AnyMembers
         if (members && members.hasMethod(method))
             return members.call(value, method, args);
         throw notAFunction(method);
+    }
+
+    /** `fn.call(receiver, ...args)` / `fn.apply(receiver, list)` where `fn` is only known at run time */
+    private static onFunction(fn: any, method: string, args: any[]): any
+    {
+        const closure = Value.toPointer(fn as Value) as FunctionObject;
+        const flags = closure.flags as u32;
+        const receiver = argument(args, 0);
+        let list: any[] = [];
+        if (method === "call")
+        {
+            for (let i = 1; i < args.length; i++)
+                list.push(args[i]);
+        }
+        else if (args.length > 1 && Value.tagOf(argument(args, 1)) === 8)
+            list = Value.toPointer(argument(args, 1)) as ECMAScriptArray<JSValue> as ptr as any[];
+        // a function that takes the receiver as its first parameter (an accessor) is handed it there, one that reads `this` through the call convention
+        if (((flags / (8 as u32)) % (2 as u32)) !== (0 as u32))
+        {
+            const given: any[] = [receiver as any];
+            for (let i = 0; i < list.length; i++)
+                given.push(list[i]);
+            list = given;
+        }
+        const a = argument(list, 0) as any;
+        const b = argument(list, 1) as any;
+        const c = argument(list, 2) as any;
+        if (((flags / (4 as u32)) % (2 as u32)) !== (0 as u32))
+            tsn_set_this(Value.toSlot(receiver) as ptr);
+        if (list.length <= 1)
+            return fn(a);
+        if (list.length === 2)
+            return fn(a, b);
+        return fn(a, b, c);
     }
 
     private static onArray(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
