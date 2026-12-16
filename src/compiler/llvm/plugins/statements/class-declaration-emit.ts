@@ -513,7 +513,14 @@ export class ClassDeclarationEmitPlugin
                     return emitted?.success && emitted.output && isValue(emitted.output) ? emitted.output : undefined;
                 },
             }));
-            emitPlainClassSupport(context, classDecl.name, semantic, classDecl.methods.filter(method => !method.static && method.body).map(method => method.name), staticInitializers,
+            emitPlainClassSupport(context, classDecl.name, semantic, classDecl.methods.filter(method => !method.static && method.body).map(method => method.name),
+                classDecl.methods.filter(method => method.static && method.body && !(method as { kind?: string }).kind).map(method => ({
+                    name: method.name,
+                    symbol: `${classDecl.name}.${method.name}${clashSuffix(classDecl, method)}`,
+                    arity: method.parameters.length,
+                    rest: method.parameters.some(parameter => (parameter as { rest?: boolean }).rest),
+                })),
+                staticInitializers,
                 (semantic.superClass as { constructorValueBase?: boolean } | undefined)?.constructorValueBase
                     ? () =>
                     {

@@ -10,7 +10,7 @@ import type { Statement } from '../../../../parser/statements/index.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { isNativeClassAlias, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
+import { isClassValue, classValueOf, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
 import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
@@ -298,7 +298,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         ? sourceType.name
                         : undefined;
                     const isStaticAccess = sourceName !== undefined
-                        && (sourceName === className || sourceName === `#${className}` || isNativeClassAlias(sourceType));
+                        && (sourceName === className || sourceName === `#${className}` || isClassValue(sourceType));
                     const expMemberType = memberTypeOf(
                         sourceType,
                         (expression.member as ConstantExpression<string>).value,
@@ -719,6 +719,14 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                             if (found)
                                 return found.type;
                         }
+                    // what every class value has, besides the statics it declares
+                    if (sourceType.classValue && !sourceType.classValue.native)
+                    {
+                        if (member === 'name')
+                            return stringType;
+                        if (member === 'prototype')
+                            return anyType;
+                    }
                     // every object inherits `toString()` (Object.prototype)
                     if (member === 'toString')
                         return { kind: 'function', parameters: [], returnType: stringType };
@@ -946,6 +954,9 @@ export function resolveTypeQuery(type: unknown, context: TypeInferenceContext<an
     for (; name.endsWith('[]'); indexes++)
         name = name.slice(0, -2);
     let found = TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(name, context);
+    // `typeof A` for a class `A`: the class itself, not an instance of it
+    if (!indexes && found?.kind === 'class' && !found.valueType && found.name === name)
+        return classValueOf(found);
     for (let index = 0; index < indexes; index++)
     {
         // (an optional property is indexed where it is there)

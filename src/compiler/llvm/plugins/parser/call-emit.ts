@@ -12,7 +12,7 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
-import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey } from '../statements/plain-class.js';
+import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps } from '../statements/plain-class.js';
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { emitVirtualCall, semanticClass } from '../statements/vtable.js';
@@ -588,7 +588,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return this.emitObjectEnumeration(expression, 'keys', context, walker);
 
         let sourceValue: LLVMIRValue | undefined;
-        const staticClassName = sourceSemanticType?.kind === 'class'
+        // (a variable that holds a class calls what that class has under the name, found at run time)
+        const heldClass = sourceSemanticType?.kind === 'class' && !!sourceSemanticType.classValue && !sourceSemanticType.classValue.native
+            && !(expression.source as { classValue?: string } | undefined)?.classValue;
+        const staticClassName = sourceSemanticType?.kind === 'class' && !heldClass
             && (sourceName === sourceSemanticType.name
                 || sourceName === `#${sourceSemanticType.name}`
                 || sourceSemanticType.staticType.kind === 'object'
@@ -643,6 +646,11 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         // `x.m()` on a union of plain classes that all declare `m` (`TypedExpression<T>`): looked up on the object's prototype chain at run time
         const unionMethod = sourceValue && expression.source && !staticClassName && !plainClass && sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject'
             ? unionPlainMethod(context, expression.source, methodName) : undefined;
+        // the static method of a class the variable holds: found on that class's properties, or its base classes'
+        const heldStatic = heldClass && sourceSemanticType?.kind === 'class' && sourceSemanticType.staticType.kind === 'object'
+            ? sourceSemanticType.staticType.properties.get(methodName) : undefined;
+        if (heldStatic && sourceValue)
+            return this.emitPlainMethodCall(expression, methodName, heldStatic.type, functionProps(context, sourceValue), context, walker);
         if (unionMethod && sourceValue)
             return this.emitPlainMethodCall(expression, methodName, unionMethod, sourceValue, context, walker);
         // `x.toString()` on a value nothing declares `toString` for: an `any` box asks its tag, a plain object is `[object Object]`

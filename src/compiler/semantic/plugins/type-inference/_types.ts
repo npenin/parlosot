@@ -244,6 +244,7 @@ export interface ClassType<TNative>
     native?: boolean;
     /** a value type (`struct`): held by value, copied on assignment and when passed or returned */
     valueType?: boolean;
+    owned?: boolean;
     /** set on the type of the class itself used as a value (`typeof Foo`), naming the class: without it the type is an instance of the class */
     classValue?: ClassType<TNative>;
 }
@@ -261,10 +262,10 @@ export function classValueOf<TNative>(cls: ClassType<TNative>): ClassType<TNativ
     return value;
 }
 
-/** a native class named by a value (`const E = N`): a name for the class, through which its statics are reached */
-export function isNativeClassAlias(type: { kind: string; classValue?: { native?: boolean } }): boolean
+/** the class itself (`typeof A`, a constant naming it): its members are the statics */
+export function isClassValue(type: { kind: string; classValue?: unknown }): boolean
 {
-    return type.kind === 'class' && !!type.classValue?.native;
+    return type.kind === 'class' && !!type.classValue;
 }
 
 /** the type of an instance, given the type of a class value or of an instance */

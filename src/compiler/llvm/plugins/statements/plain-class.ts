@@ -12,7 +12,7 @@ import { ensureArrayType } from '../parser/array-emit.js';
 import { ensureFunctionDeclared } from './vtable.js';
 import { emitECMAScriptStringLiteral } from '../parser/string-emit.js';
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
-import { callClosure, closurePointer, emitClosure, emitMethodClosure } from './closure.js';
+import { callClosure, closurePointer, emitClosure, emitFunctionValue, emitMethodClosure } from './closure.js';
 import { emitECMAScriptStringToCString } from '../operators/ecmascript-string-cstring.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
@@ -621,10 +621,12 @@ const attrConfigurable = 4;
  * receiver (and the value, for a setter) as property slots, which calls the typed method `Foo.__get_name` / `Foo.__set_name` and hands back a
  * property slot. A null closure when the class has no such half.
  */
-function emitAccessorHalf(context: LLVMCodeGenContext, className: string, name: string, half: '__get_' | '__set_'): LLVMIRValue
+function emitAccessorHalf(context: LLVMCodeGenContext, className: string, name: string, half: '__get_' | '__set_', isStatic = false): LLVMIRValue
 {
     const method = context.module.functions.find(func => func.name === `${className}.${half}${name}`);
-    if (!method || !method.parameters[0])
+    // (the method of a static accessor takes no receiver)
+    const receivers = isStatic ? 0 : 1;
+    if (!method || method.parameters.length < receivers)
         return { kind: 'const-null', type: closurePointer };
     const thunkName = `${method.name}.accessor`;
     const getter = half === '__get_';
@@ -638,10 +640,9 @@ function emitAccessorHalf(context: LLVMCodeGenContext, className: string, name: 
         context.currentBlock = entry;
         try
         {
-            const self = convertResult(context, { kind: 'ssa', name: 'self', type: slotType }, method.parameters[0].type);
-            const args = [self];
-            if (!getter && method.parameters[1])
-                args.push(fromPropertySlot(context, { kind: 'ssa', name: 'value', type: slotType }, method.parameters[1].type));
+            const args = isStatic ? [] : [convertResult(context, { kind: 'ssa', name: 'self', type: slotType }, method.parameters[0]!.type)];
+            if (!getter && method.parameters[receivers])
+                args.push(fromPropertySlot(context, { kind: 'ssa', name: 'value', type: slotType }, method.parameters[receivers]!.type));
             const result = method.returnType.kind === 'void' ? undefined : context.nextSSA();
             entry.instructions.push({
                 kind: 'call', ...(result ? { result } : {}),
@@ -669,6 +670,7 @@ export function emitPlainClassSupport(
     className: string,
     cls: ClassType<any>,
     methodNames: string[],
+    staticMethods: { name: string; symbol: string; arity: number; rest: boolean }[],
     staticInitializers: { name: string; emit: () => LLVMIRValue | undefined; semantic: Type<any> | undefined }[],
     baseConstructor?: () => LLVMIRValue | undefined,
 ): void
@@ -714,6 +716,23 @@ export function emitPlainClassSupport(
     defineSingleton(context, className, '__ctor', () => createClassObject(context, className, '__ctor', base), constructorObject =>
     {
         writeProperty(context, constructorObject, 'name', emitECMAScriptStringLiteral(new ConstantExpression(className), context), stringSemantic);
+        // the static methods and accessors, for what only holds the class (`c: typeof Foo`)
+        for (const method of staticMethods)
+        {
+            const fn = context.module.functions.find(func => func.name === method.symbol);
+            if (!fn)
+                continue;
+            const closure = emitFunctionValue(context, fn.name, fn.returnType, fn.parameters, { arity: method.arity, rest: method.rest });
+            call(context, 'JSObject.defineOwn', [constructorObject, emitKey(context, method.name), toPropertySlot(context, closure), { kind: 'const-int', value: attrWritable + attrConfigurable, type: i32Type }]);
+        }
+        for (const [name, accessor] of cls.accessors ?? [])
+        {
+            if (!accessor.static)
+                continue;
+            const getter = accessor.get ? emitAccessorHalf(context, className, name, '__get_', true) : { kind: 'const-null' as const, type: closurePointer };
+            const setter = accessor.set ? emitAccessorHalf(context, className, name, '__set_', true) : { kind: 'const-null' as const, type: closurePointer };
+            call(context, 'JSObject.defineAccessor', [constructorObject, emitKey(context, name), getter, setter, { kind: 'const-int', value: attrConfigurable, type: i32Type }]);
+        }
         for (const initializer of staticInitializers)
         {
             const value = initializer.emit();

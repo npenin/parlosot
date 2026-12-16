@@ -1,6 +1,14 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { runProgram } from './run-program.js';
+import { anyType, classValueOf, type ClassType } from '../../compiler/semantic/plugins/type-inference/_types.js';
+import { isAssignableTo } from '../../compiler/semantic/plugins/type-inference/_type-match.js';
+
+function cls(name: string): ClassType<unknown>
+{
+    const object = () => ({ kind: 'object' as const, properties: new Map(), callSignatures: [], indexSignature: undefined });
+    return { kind: 'class', name, superClass: undefined, interfaces: [], constructors: [], instanceType: object(), staticType: object() } as unknown as ClassType<unknown>;
+}
 
 describe('a native class used as a value', () =>
 {
@@ -146,5 +154,66 @@ export function main(): i32
 }
 `);
         assert.equal(output, '4\n10\n');
+    });
+});
+
+describe('`typeof A`, the type of a class', () =>
+{
+    const classes = `
+class A
+{
+    static count: i32 = 3;
+    x: i32 = 1;
+    static make(): A { return new A(); }
+    static get doubled(): i32 { return A.count + A.count; }
+}
+class B extends A
+{
+    y: i32 = 2;
+    static override make(): A { const made = new B(); made.x = 7 as i32; return made; }
+}
+`;
+
+    it('reaches the statics of the class it holds', () =>
+    {
+        const output = runProgram(`${classes}
+function use(c: typeof A): void
+{
+    console.log(c.name);
+    console.log(c.count);
+    console.log(c.make().x);
+    console.log(c.doubled);
+    console.log(c.prototype.constructor === c);
+}
+export function main(): i32
+{
+    use(A);
+    use(B);
+    const held: typeof A = B;
+    console.log(held.make().x);
+    held.count = 10 as i32;
+    console.log(held.count);
+    console.log(A.count);
+    const other = A;
+    other.count = 4 as i32;
+    console.log(A.count);
+    console.log(A.name);
+    console.log(typeof A.prototype);
+    return 0 as i32;
+}
+`);
+        assert.equal(output, 'A\n3\n1\n6\ntrue\nB\n3\n7\n6\ntrue\n7\n10\n3\n4\nA\nobject\n');
+    });
+
+    // (the compiler checks no assignment: the relation is what overloads and conditional types ask)
+    it('is not the type of an instance', () =>
+    {
+        const base = cls('A');
+        const derived = { ...cls('B'), superClass: base };
+        assert.equal(isAssignableTo(classValueOf(base), base), false);
+        assert.equal(isAssignableTo(base, classValueOf(base)), false);
+        assert.equal(isAssignableTo(classValueOf(derived), classValueOf(base)), true);
+        assert.equal(isAssignableTo(classValueOf(base), classValueOf(derived)), false);
+        assert.equal(isAssignableTo(classValueOf(base), anyType), true);
     });
 });

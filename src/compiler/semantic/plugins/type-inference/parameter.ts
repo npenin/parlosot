@@ -51,7 +51,7 @@ export class TypeInferenceParameterExpressionWalkerPlugin
             if (inferredType && typeArgs && typeArgs.length)
                 inferredType = context.resolveGenericOf!(inferredType, typeArgs);
             // the name of a plain class, where a value is expected, is the class itself and not an instance of it
-            if (inferredType?.kind === 'class' && !inferredType.valueType && !typeArgs?.length
+            if (inferredType?.kind === 'class' && !inferredType.valueType && !inferredType.owned && !typeArgs?.length
                 // (a runtime class like `Error` has no binding marked so: a constant that has its class's name is the class)
                 && (namesClass || inferredType.name === expression.name && !variable?.mutable && !(variable as { isParameter?: boolean } | undefined)?.isParameter))
             {

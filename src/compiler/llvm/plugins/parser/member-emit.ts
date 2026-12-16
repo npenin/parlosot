@@ -148,6 +148,9 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // a built-in class is not registered: its type is what the name was inferred as
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const inferred = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
+        // a variable that holds a class (`c: typeof A`): which one is only known at run time, so the property is looked up there
+        if (inferred?.kind === 'class' && inferred.classValue && !inferred.classValue.native && !(source as { classValue?: string }).classValue)
+            return undefined;
         const cls = lookupRegisteredClass(String(source.name).replace(/^#/, '')) ?? (inferred?.kind === 'class' ? inferred : undefined);
         const descriptor = cls?.staticType.kind === 'object' ? cls.staticType.properties.get(fieldName) : undefined;
         // `static get x()`: a call of the static method `Class.__get_x`

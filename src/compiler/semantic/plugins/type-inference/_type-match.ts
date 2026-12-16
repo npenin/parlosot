@@ -602,6 +602,10 @@ export function isAssignableTo<Kind>(
         }
     }
 
+    // ── The class itself (`typeof A`) is no instance of it ────────
+    if (source.kind === "class" && target.kind === "class" && (source.classValue || target.classValue))
+        return !!source.classValue && !!target.classValue && isAssignableTo(source.classValue, target.classValue, env, seen);
+
     // ── Class → Class (nominal + inheritance) ─────────────────────
     if (source.kind === "class" && target.kind === "class")
     {

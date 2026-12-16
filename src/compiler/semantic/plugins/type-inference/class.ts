@@ -104,6 +104,8 @@ export class TypeInferenceClassDeclarationPlugin
                 superClass: base?.type,
                 native: isNative,
                 valueType: !!(classDecl.modifiers as { isValue?: boolean } | undefined)?.isValue,
+                // an owned object is kept out of places no destructor knows of: its class is no value either
+                owned: !!(classDecl.modifiers as { isOwned?: boolean } | undefined)?.isOwned,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
                 privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
