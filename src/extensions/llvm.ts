@@ -146,7 +146,8 @@ registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('Error', runtimeSource('error.tsn'));
-registerErrorClass('TypeError');
+for (const name of ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError', 'SuppressedError'])
+    registerErrorClass(name);
 registerRuntimeModule('ObjectRuntime', runtimeSource('object-runtime.tsn'));
 registerRuntimeModule('RegExp', runtimeSource('regexp.tsn'));
 registerRuntimeModule('ECMAScriptString', runtimeSource('string.ts'));
