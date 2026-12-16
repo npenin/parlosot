@@ -184,6 +184,9 @@ export class OperatorRegistry<Kind>
                 const typed = replaceHook && context.getType(value);
                 if (typed)
                     context.setType(assignment as never, typed);
+                // what the assignment assigns is `a op b`, an expression no walker has seen yet
+                if (!replaceHook)
+                    (assignment as { computes?: boolean }).computes = true;
                 return heldReference(left, assignment);
             }
         } as unknown as Operator<Kind>);

@@ -184,6 +184,20 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                         context.setType(rewritten, context.getType(body as never)!);
                         return context.pass(rewritten);
                     }
+                    // `a op= b` with a value only known at run time: `a op b` is typed like the expression it is in `a = a op b`
+                    if ((newExp as { computes?: boolean }).computes
+                        && [expression.left, expression.right].some(operand => isDynamic(context.getType(operand))))
+                    {
+                        const assignment = newExp as unknown as { right: LocatedASTNode };
+                        const walked = walker.inferType(assignment.right, context, walker);
+                        augmentResults(context, walked);
+                        if (!context.success)
+                            return context;
+                        assignment.right = walked.output ?? assignment.right;
+                        const computed = context.getType(assignment.right as never);
+                        if (computed)
+                            context.setType(newExp, computed);
+                    }
                     if (!context.getType(newExp))
                         context.setType(newExp, wrapNarrow(inferredType.returnType ?? inferredType, allFacts) ?? inferredType.returnType);
                     // the receiver of a synthesized `ECMAScriptString.concat(a, b)` is typed with it (the call is not always walked again)
@@ -206,6 +220,11 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 return context;
             })
 {
+}
+
+function isDynamic(type: Type<any> | undefined): boolean
+{
+    return type?.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown');
 }
 
 /**
