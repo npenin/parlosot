@@ -156,6 +156,20 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   path; `--every N`, `--data`, `--deadline`, `--compile-timeout` added. `pnpm test262:equivalence` compares both paths on 216 files (identical).
 - [x] Results page (2026-12-15): `docs/test262/index.html` (score, history graph, directory table, failure categories, per-test browser; the list is read from `results.jsonl.gz` in the browser). `pnpm test262:page` (`tools/test262-page.mjs`) rebuilds `data.js` and appends to `history.json` after a `run.ts --data` run.
 
+- [x] "Could not infer type", first round (2026-12-16). Re-run one test at a time, many of the 24,975 were another test's error: `run.ts` gave every
+  culprit of a batch the batch's first message (fixed). Fixed gaps: a nested or named function sees its own name (`.js`); every declaration of a `for`
+  initializer is in the loop's scope; `new TypeError()` is typed; the other standard error classes exist; `a op= b` with a value only known at run
+  time is typed like `a = a op b`; `this` in a static member is the declaring class. On the 25,379 test runs that had
+  been recorded with that error: "Could not infer type" 18,792 → 15,467, pass 173 → 288, run and fail 146 → 222, crash 19 → 23, no pass lost.
+  Most of the rest that moved now stop on classes as values (1,286 `llc` "global variable reference must have pointer type"). Whole suite not re-run.
+  Left on purpose: names that are declared nowhere or are meant not to resolve (about 250 tests). Still missing: built-ins (Temporal, `eval`, Intl,
+  `DataView`, `Function`, `$262`, `SharedArrayBuffer`, `Iterator`), `arguments`, `with`, dynamic `import`, `super` in object literals, `using`.
+- [ ] Classes and constructors as values: `assert.throws(TypeError, f)` accounted for 2,275 of the 2,695 `TypeError` tests; `var E = A` with
+  `class A {}` fails in `llc` ("global variable reference must have pointer type"). A task of its own.
+- [ ] Inherited static members: `Derived.describe()`, declared on the base class, does not link. `super` in a static method is an error.
+  Once they work: `this` in a static member is the *declaring* class, where JavaScript gives the class the call went through
+  (accepted 2026-12-16; `src/test/selfhost/static-this.test.ts` fails when this becomes observable).
+- [ ] `var list = [1]; list[0] = 5` in `.js`: "Indexed assignment is not supported on this value".
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).
 - [ ] Re-check the `built-ins/Array` subset run (before 2026-12-13): 22 of 2,676 passed. The main compile errors were untyped JS inference, `function` as an
@@ -163,7 +177,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
   parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
-  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`, `RangeError`, `ReferenceError`);
+  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
   a `.js` catch
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
