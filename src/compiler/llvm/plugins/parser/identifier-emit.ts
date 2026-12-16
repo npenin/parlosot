@@ -15,6 +15,7 @@ import { declareRuntimeFunction } from '../runtime-declare.js';
 import { emitOwnershipUse } from '../ownership/drops.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import type { NativeType, Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 
 export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & ParameterExpression<any>>,
     TypeInference<Located & ParameterExpression<any>, LLVMIRType, 'llvmInferType'>
@@ -169,6 +170,11 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             if (returnType && parameters.every(parameter => parameter.type))
                 return context.pass(emitFunctionValue(context, expression.name.toString(), returnType, parameters as { name: string; type: LLVMIRType }[], { arity: resolved.parameters.length, rest: resolved.parameters.some(parameter => parameter.rest === true), usesThis: (resolved as { usesThis?: boolean }).usesThis === true }));
         }
-        return context.pass({ kind: 'var', name: expression.name.toString(), type: i32Type });
+        // nothing here has a value: the name of a declaration that only exists at compile time
+        const name = expression.name.toString();
+        const cls = lookupRegisteredClass(name);
+        return context.reportRecoverableError(cls?.native
+            ? `'${name}' is a native class: it exists only at compile time and cannot be used as a value`
+            : `'${name}' cannot be used as a value`, (expression as unknown as Located).loc);
     }
 }
