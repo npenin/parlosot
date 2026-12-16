@@ -124,6 +124,19 @@ export function definingRegisteredClass(cls: ClassType<any> | undefined, name: s
 }
 
 
+/** the class that declares the static member `name` of `cls`: `cls` itself, or the base it inherits it from */
+export function definingStaticClass(cls: ClassType<any>, name: string): ClassType<any>
+{
+    for (let current: ClassType<any> | undefined = cls; current; )
+    {
+        if (current.ownStatics?.has(name))
+            return current;
+        const base: ClassType<any>['superClass'] = current.superClass;
+        current = base?.kind === 'class' && base.ownStatics ? base : base?.name ? lookupRegisteredClass(base.name) : undefined;
+    }
+    return cls;
+}
+
 /**
  * Names of every type parameter declared so far (`class Box<T>`, `function id<T>`, `method<U>`).
  * Generics are erased in the backend: an unresolved reference to one of these names lowers to a

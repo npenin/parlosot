@@ -378,3 +378,59 @@ export function run()
         assert.equal(output, 'true\nfalse\ntrue\n');
     });
 });
+
+describe('a static member a class inherits', () =>
+{
+    const main = `
+export function main(): i32
+{
+    console.log(D.describe());
+    console.log(E.describe());
+    console.log(D.size);
+    D.count = 4;
+    console.log(Base.count);
+    console.log(E.count);
+    const describe = E.describe;
+    console.log(describe());
+    return 0 as i32;
+}
+`;
+    const members = `
+    static count: number = 1;
+    static describe(): string { return "base"; }
+    static get size(): number { return 3; }
+`;
+
+    for (const [kind, modifier] of [['plain', ''], ['native', 'native ']] as const)
+    {
+        it(`is the one of the ${kind} class that declares it`, () =>
+        {
+            const output = runProgram(`
+${modifier}class Base
+{
+    x: i32 = 0;${members}}
+${modifier}class D extends Base { }
+${modifier}class E extends D { }
+${main}`);
+            // (a write through a subclass of a plain class gives that subclass a property of its own, as in JavaScript)
+            assert.equal(output, kind === 'plain' ? 'base\nbase\n3\n1\n4\nbase\n' : 'base\nbase\n3\n4\n4\nbase\n');
+        });
+    }
+
+    it('is found through a base class of another module', () =>
+    {
+        const output = runProgram(`
+import { Base } from './base.js';
+class D extends Base { }
+export function main(): i32
+{
+    console.log(D.describe());
+    console.log(D.size);
+    return 0 as i32;
+}
+`, { 'base.ts': `export class Base
+{${members}}
+` });
+        assert.equal(output, 'base\n3\n');
+    });
+});

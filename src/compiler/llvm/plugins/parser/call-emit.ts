@@ -16,7 +16,7 @@ import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProp
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { emitVirtualCall, semanticClass } from '../statements/vtable.js';
-import { definingRegisteredClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { definingRegisteredClass, definingStaticClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { CallExpression } from '../../../../parser/expressions/call-expression.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -769,9 +769,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (staticClassName)
         {
             // a static method that shares its name with an instance method of the same class is emitted as `Class.name$static`
-            const staticOwner = lookupRegisteredClass(staticClassName);
+            const named = lookupRegisteredClass(staticClassName);
+            const staticOwner = named && definingStaticClass(named, methodName);
             const clashes = staticOwner?.native === false && staticOwner.instanceType.kind === 'object' && staticOwner.instanceType.properties.has(methodName) && staticOwner.staticType.kind === 'object' && staticOwner.staticType.properties.has(methodName);
-            emittedMethodName = `${staticClassName}.${methodName}${clashes ? '$static' : ''}`;
+            emittedMethodName = `${staticOwner?.name ?? staticClassName}.${methodName}${clashes ? '$static' : ''}`;
         }
         if (sourceValue && expression.source)
         {

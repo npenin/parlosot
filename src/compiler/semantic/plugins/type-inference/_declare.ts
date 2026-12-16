@@ -275,6 +275,7 @@ function declareClass(program: Program, declaration: ClassDeclaration<any>, dept
         ownMethods: new Set<string>([...declaration.methods.filter(method => !method.static).map(method => method.name),
             ...(declaration.accessors ?? []).filter(accessor => !accessor.static).map(accessor => `__${accessor.kind}_${accessor.name}`)]),
         staticFields: new Set(declaration.properties.filter(property => property.static).map(property => property.name)),
+        ownStatics: new Set([...declaration.methods, ...declaration.properties, ...declaration.accessors ?? []].filter(member => member.static).map(member => member.name)),
         privateMembers: memberNamesWithVisibility('private', [declaration.properties, declaration.methods, declaration.accessors ?? []] as never, declaration.constructor?.parameters as never),
         protectedMembers: memberNamesWithVisibility('protected', [declaration.properties, declaration.methods, declaration.accessors ?? []] as never, declaration.constructor?.parameters as never),
     };

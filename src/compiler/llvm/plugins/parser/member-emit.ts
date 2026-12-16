@@ -20,7 +20,7 @@ import { boxingEnabled, callBoxRuntime, callValueFunction, dynamicMembersEnabled
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { erasedSlotType, getActiveSemanticVariableType, getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared, emitMethodCallOn } from '../statements/vtable.js';
-import { isBoxedTypeParamName, lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { definingStaticClass, isBoxedTypeParamName, lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { closurePointer, emitFunctionValue } from '../statements/closure.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
@@ -153,11 +153,13 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return undefined;
         const cls = lookupRegisteredClass(String(source.name).replace(/^#/, '')) ?? (inferred?.kind === 'class' ? inferred : undefined);
         const descriptor = cls?.staticType.kind === 'object' ? cls.staticType.properties.get(fieldName) : undefined;
+        // the symbol of an inherited static member is the one of the class that declares it
+        const definer = cls && definingStaticClass(cls, fieldName);
         // `static get x()`: a call of the static method `Class.__get_x`
-        const accessor = cls?.accessors?.get(fieldName);
+        const accessor = definer?.accessors?.get(fieldName);
         if (cls && accessor?.static && accessor.get)
         {
-            const getter = ensureFunctionDeclared(context, `${cls.name}.__get_${fieldName}`);
+            const getter = ensureFunctionDeclared(context, `${definer!.name}.__get_${fieldName}`);
             if (!getter)
                 return context.reportRecoverableError(`Unable to find the static getter '${cls.name}.${fieldName}'`, expression.loc);
             const result = context.nextSSA();
@@ -173,13 +175,13 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return undefined;
         // (a static method is its function, also in a plain class: the closure on the constructor object expects a receiver)
         if (descriptor.type.kind === 'function' && !cls.staticFields?.has(fieldName))
-            return this.emitStaticMethodValue(expression, context, cls.name, fieldName, descriptor.type);
+            return this.emitStaticMethodValue(expression, context, definer!.name, fieldName, descriptor.type);
         const type = context.getType(expression);
         if (!type)
             return context.reportRecoverableError(`Unable to determine type of static '${cls.name}.${fieldName}'`, expression.loc);
         if (cls.native === false)
             return context.pass(readProperty(context, emitSingletonAccessor(context, cls.name, '__ctor'), fieldName, type));
-        const globalName = `${cls.name}.${fieldName}`;
+        const globalName = `${definer!.name}.${fieldName}`;
         if (!context.module.globals.some(global => global.name === globalName))
             context.module.globals.push({ kind: 'global', name: globalName, type, external: true });
         const result = context.nextSSA();

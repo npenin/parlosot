@@ -108,6 +108,7 @@ export class TypeInferenceClassDeclarationPlugin
                 owned: !!(classDecl.modifiers as { isOwned?: boolean } | undefined)?.isOwned,
                 ownMethods: new Set<string>(classDecl.methods.filter(m => !m.static).map(m => m.name)),
                 staticFields: new Set(classDecl.properties.filter(property => property.static).map(property => property.name)),
+                ownStatics: new Set([...classDecl.methods, ...classDecl.properties, ...classDecl.accessors ?? []].filter(member => member.static).map(member => member.name)),
                 privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 protectedMembers: memberNamesWithVisibility('protected', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 typeParams: (classDecl.types ?? []) as any,

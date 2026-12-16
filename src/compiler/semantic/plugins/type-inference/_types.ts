@@ -226,6 +226,8 @@ export interface ClassType<TNative>
     ownMethods?: Set<string>;
     /** names of the static fields: read from their storage, even when they hold a function (unlike a static method) */
     staticFields?: Set<string>;
+    /** the static members this class declares itself: an inherited one is the base's */
+    ownStatics?: Set<string>;
     /** names of the members this class declares `private` (fields, methods, accessors, constructor parameter properties, static ones too): only the class itself uses them */
     privateMembers?: Set<string>;
     /** names of the members this class declares `protected`: only the class and the classes derived from it use them */

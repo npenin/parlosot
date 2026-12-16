@@ -30,11 +30,10 @@ export function main(): i32
         assert.equal(out, '2 8 true\n');
     });
 
-    // `this` stays the declaring class where JavaScript gives the subclass. It cannot be observed yet: calling an inherited
-    // static through a subclass does not link, with or without `this`. When it does, this test fails: decide what `this` is then.
-    it('cannot yet be seen through a subclass, whose inherited statics do not link', () =>
+    // `this` stays the declaring class where JavaScript gives the subclass (accepted for inherited statics)
+    it('is the declaring class in a static called through a subclass', () =>
     {
-        assert.throws(() => runProgram(`
+        const out = runProgram(`
 class Base {
     static label(): string { return "Base"; }
     static describe(): string { return this.label(); }
@@ -47,6 +46,7 @@ export function main(): i32
     console.log(Derived.describe());
     return 0 as i32;
 }
-`), /Command failed/);
+`);
+        assert.equal(out, 'Base\n');
     });
 });

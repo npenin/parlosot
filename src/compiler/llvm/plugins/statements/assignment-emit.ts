@@ -15,7 +15,7 @@ import { functionProps, isFunctionValue, asPlainObject, callMethod, classOf, cal
 import { concreteForSlot, convertArgument, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
 import { erasedSlotType } from '../type-inference/inferred-type.js';
 import { emitMethodCallOn } from './vtable.js';
-import { definingRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { definingRegisteredClass, definingStaticClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { elementAddress, inlineArrayTypeOf } from '../parser/inline-array-emit.js';
 import { MemberExpression } from '../../../../parser/expressions/member-expression.js';
@@ -111,7 +111,7 @@ export class AssignmentEmitter
         if (!cls || typeof field !== 'string' || cls.staticType.kind !== 'object')
             return undefined;
         const descriptor = cls.staticType.properties.get(field);
-        return descriptor && (descriptor.type.kind !== 'function' || cls.staticFields?.has(field)) ? `${cls.name}.${field}` : undefined;
+        return descriptor && (descriptor.type.kind !== 'function' || cls.staticFields?.has(field)) ? `${definingStaticClass(cls, field).name}.${field}` : undefined;
     }
 
     /** the plain class of `left.source` when it defines `__set` and does not declare the assigned name */
