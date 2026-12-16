@@ -166,11 +166,20 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   Most of the rest that moved now stop on classes as values (1,286 `llc` "global variable reference must have pointer type"). Whole suite not re-run.
   Left on purpose: names that are declared nowhere or are meant not to resolve (about 250 tests). Still missing: built-ins (Temporal, `eval`, Intl,
   `DataView`, `Function`, `$262`, `SharedArrayBuffer`, `Iterator`), `arguments`, `with`, dynamic `import`, `super` in object literals, `using`.
-- [ ] Classes and constructors as values: `assert.throws(TypeError, f)` accounted for 2,275 of the 2,695 `TypeError` tests; `var E = A` with
-  `class A {}` fails in `llc` ("global variable reference must have pointer type"). A task of its own.
-- [ ] Inherited static members: `Derived.describe()`, declared on the base class, does not link. `super` in a static method is an error.
-  Once they work: `this` in a static member is the *declaring* class, where JavaScript gives the class the call went through
-  (accepted 2026-12-16; `src/test/selfhost/static-this.test.ts` fails when this becomes observable).
+- [x] Classes and constructors as values (2026-12-16). A plain class is a value: a function whose properties are the statics and the prototype, typed
+  `typeof A`. `new` and `instanceof` work on values; calling a class value without `new` is a `TypeError` (the class closure only throws, so no
+  dynamic call pays a test). A native class used as a value is a compile error. Functions and classes have `name` and `length`; a named function has
+  one value per module. `src/test/selfhost/class-values.test.ts`.
+- [x] Inherited static members (2026-12-16): `Derived.describe()` resolves to the declaring class. `this` there is the *declaring* class, where
+  JavaScript gives the class the call went through (accepted; `src/test/selfhost/static-this.test.ts` shows it).
+- [ ] `super` in a static method is an error.
+- [ ] Built-ins as values (`var E = TypeError`, `assert.throws(TypeError, f)` with a built-in): they are not plain classes. Each needs a function
+  value in front of it.
+- [ ] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
+  2026-12-16, not fixed).
+- [ ] Smaller gaps seen 2026-12-16: a function value with native integer parameters does not work through an `any` call (`const g: any = (y: i32) => y;
+  g(7)` gives 0); `x instanceof obj.C` reads `obj.C` as a type; methods named `ctor` or `prototype` may collide with the class's globals; nothing
+  checks the type of an assigned value (`const c: string = 5` compiles), so `typeof A` against `A` is only checked where types are otherwise checked.
 - [ ] `var list = [1]; list[0] = 5` in `.js`: "Indexed assignment is not supported on this value".
 - [x] Merge `shapes` into `test262` (descriptors, accessors, `TypeError`, `inline` functions).
 - [x] Merge `test262` back into `shapes` (2026-12-13).
