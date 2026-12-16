@@ -5,6 +5,7 @@
 import { strcmp, free, calloc, printf, exit, memcpy } from 'std:libc';
 import { TypedArray } from './typed-array.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
+import { RuntimeFailure } from './failure.js';
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
@@ -713,6 +714,18 @@ export class JSObject
     static getPrototypeOf(object: JSObject): JSObject
     {
         return object.proto;
+    }
+
+    /** makes the function `closure` the value of a class: `statics` are its properties */
+    static classValue(closure: ptr, statics: JSObject): void
+    {
+        (closure as FunctionObject).props = statics as ptr;
+    }
+
+    /** the value of a class was called without `new` */
+    static classCalled(message: string): void
+    {
+        RuntimeFailure.typeError(message);
     }
 
     /** the property bag of a function value (`f.prototype = x`): created on first use, `closure` is a `class.Closure` pointer */

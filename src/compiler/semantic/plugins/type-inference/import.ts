@@ -46,7 +46,9 @@ export class TypeInferenceImportStatementPlugin
                     mutable: false,
                     isExternal: true,
                     type: exportType,
-                });
+                    // the name of a class (under any alias) stands for the class itself
+                    classBinding: exportType.kind === 'class' && exportType.name === x.name,
+                } as Parameters<typeof context.registerVariable>[0]);
             }
 
             return context.pass(expression);

@@ -7,7 +7,7 @@ import type { InstantiateExpression } from '../../../../parser/expressions/insta
 import { extendWalker } from '../../../../pipeline/types.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, unknownType, type ClassType, type Type, type TypeReference } from './_types.js';
+import { anyType, instanceOfClassValue, unknownType, type ClassType, type Type, type TypeReference } from './_types.js';
 import { memberTypeOf } from './member.js';
 import { bindTypeParams } from './call.js';
 import { needsClassSpecialization, specializeInstantiatedClass } from './_generic-calls.js';
@@ -219,6 +219,8 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                 }
                 if (type?.kind === 'function')
                     returnType = type.returnType;
+                // `new Foo()` is an instance, not the class `Foo` names
+                type = instanceOfClassValue(type);
                 if (type?.kind === 'class')
                 {
                     // `new Map<string, X>()`: bind the class's type parameters to the explicit type arguments

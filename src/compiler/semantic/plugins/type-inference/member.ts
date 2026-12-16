@@ -10,7 +10,7 @@ import type { Statement } from '../../../../parser/statements/index.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
+import { isNativeClassAlias, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
 import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
@@ -219,6 +219,9 @@ function isPlainToString(type: Type<any> | undefined): boolean
         || (result?.kind === 'class' || result?.kind === 'typeRef') && result.name === 'String';
 }
 
+/** what `x.constructor` is: a function value (the class that made `x`), which has its class's `name` */
+const constructorType: Type<any> = { kind: 'function', parameters: [], returnType: anyType };
+
 export class TypeInferenceMemberExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<Type<any>>, LocatedASTNode, Located & MemberExpression<any, any, any>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
         function (expression: ExpressionLite | Statement): expression is Located & MemberExpression<any, any, any>
@@ -295,7 +298,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         ? sourceType.name
                         : undefined;
                     const isStaticAccess = sourceName !== undefined
-                        && (sourceName === className || sourceName === `#${className}`);
+                        && (sourceName === className || sourceName === `#${className}` || isNativeClassAlias(sourceType));
                     const expMemberType = memberTypeOf(
                         sourceType,
                         (expression.member as ConstantExpression<string>).value,
@@ -719,8 +722,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     // every object inherits `toString()` (Object.prototype)
                     if (member === 'toString')
                         return { kind: 'function', parameters: [], returnType: stringType };
+                    // the class that made the object
                     if (member === 'constructor')
-                        return { kind: 'object', properties: new Map([['name', { type: stringType, optional: false, readonly: true }]]), callSignatures: [], indexSignature: undefined } as Type<any>;
+                        return constructorType;
                     // a native array (`u32[]`, a `TypedArray<T>`) has a fixed length: what grows is asked for by name
                     if (typedArrayElement(sourceType) && ['push', 'pop', 'shift', 'unshift', 'splice'].includes(String(member)))
                     {
@@ -875,6 +879,8 @@ export class TypeInferenceMemberExpressionWalkerPlugin
 
         if (result)
             return result;
+        if (sourceType === constructorType && member === 'name')
+            return stringType;
         // a function is an object: `f.prototype = x` and other properties live in its property bag (read as `any`)
         if (sourceType.kind === 'function')
             return anyType;
@@ -883,9 +889,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
             return typeof member === 'number'
                 ? stringType
                 : TypeInferenceMemberExpressionWalkerPlugin.getMember(StringClassType, member, context, loc);
-        // `x.constructor` is the constructor object, whose `name` is the class name
+        // `x.constructor` is the function that made the object
         if (member === 'constructor' && sourceType.kind === 'object')
-            return { kind: 'object', properties: new Map([['name', { type: stringType, optional: false, readonly: true }]]), callSignatures: [], indexSignature: undefined } as Type<any>;
+            return constructorType;
         // every object has the members of `Object.prototype`
         if (member === 'toString' && sourceType.kind === 'object')
             return { kind: 'function', parameters: [], returnType: { kind: 'primitive', name: 'string' } } as Type<any>;

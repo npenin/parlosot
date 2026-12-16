@@ -11,11 +11,22 @@ import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineConte
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { resolvePendingDeclaration } from '../../../semantic/plugins/type-inference/_pending.js';
 import { emitFunctionValue } from '../statements/closure.js';
+import { closurePointer } from '../statements/closure-types.js';
+import { emitSingletonAccessor, isPlainClass } from '../statements/plain-class.js';
+import { registeredErrorClasses } from '../../../runtime-classes.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { emitOwnershipUse } from '../ownership/drops.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import type { NativeType, Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
+
+/** the class an identifier stands for, where it names the class itself and that class has a value at run time */
+function classValueName(expression: ParameterExpression<any>): string | undefined
+{
+    const name = (expression as { classValue?: string }).classValue;
+    // a built-in typing surface (`String`, `Map`) has no class of its own behind it
+    return name && (registeredErrorClasses().has(name) || isPlainClass(lookupRegisteredClass(name))) ? name : undefined;
+}
 
 export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & ParameterExpression<any>>,
     TypeInference<Located & ParameterExpression<any>, LLVMIRType, 'llvmInferType'>
@@ -59,6 +70,9 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             context.setType(expression, variable.type);
             return context.pass((variable.type as NativeType<LLVMIRType>).native);
         }
+        // the name of a plain class is the function value of the class
+        if (classValueName(expression))
+            return context.pass(closurePointer);
         return context.pass(i32Type);
     }
     emit<T>(expression: ParameterExpression<T>, context: LLVMCodeGenContext): CompilerResult
@@ -154,6 +168,10 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
 
             return context.pass({ kind: 'ssa', name: variable.ssa, type });
         }
+        // the name of a plain class: the function value of the class
+        const className = classValueName(expression);
+        if (className)
+            return context.pass(emitSingletonAccessor(context, className, '__value'));
         // a function name used as a value: a closure around the function
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const semantic = typeContext ? getSemanticType(typeContext, expression) ?? getActiveSemanticVariableType(typeContext, expression.name.toString()) : undefined;

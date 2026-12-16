@@ -162,8 +162,9 @@ export class TypeInferenceClassDeclarationPlugin
                 name: classDecl.name,
                 type: self,
                 mutable: false,
-                exported: classDecl.modifiers?.visibility === 'public'
-            });
+                exported: classDecl.modifiers?.visibility === 'public',
+                classBinding: true,
+            } as Parameters<typeof context.registerVariable>[0]);
 
             // a static field initialized from the class itself (`static y = A.m()`, a `static {}` block) needs the methods: inferred after them
             const deferredStatics: typeof classDecl.properties = [];

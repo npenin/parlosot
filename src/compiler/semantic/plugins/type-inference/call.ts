@@ -28,7 +28,7 @@ import { declareFromAnyModule } from './_declare.js';
 import { resolveDeclared } from './interface.js';
 import { resolveImportedFunction } from './class.js';
 import { rewriteCallAndBind } from './_function-methods.js';
-import { arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType, i32 as nativeI32 } from './_types.js';
+import { isNativeClassAlias, arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType, i32 as nativeI32 } from './_types.js';
 import type { ClassDeclaration } from '../../../../parser/statements/index.js';
 
 
@@ -805,7 +805,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     ? sourceType.name
                     : undefined;
                 const isStaticAccess = (sourceName !== undefined
-                    && (sourceName === className || sourceName === `#${className}`))
+                    && (sourceName === className || sourceName === `#${className}` || isNativeClassAlias(sourceType)))
                     || (expression.source as ExpressionLite & { value?: unknown }).value === NumberRuntimeMarker;
                 // `o[key](args)`: the callee is looked up at run time by a computed name, the result is whatever it returns
                 const methodKind = (expression.method as { type?: string }).type;
@@ -1159,7 +1159,7 @@ function calleeSignature(expression: CallExpression<any, any>, context: TypeInfe
         return undefined;
     // `Class.method(x => ..)`: the receiver is named like its class (a static method), as in the call itself
     const sourceName = (expression.source as { name?: unknown }).name;
-    const isStaticAccess = typeof sourceName === 'string' && (sourceType.kind === 'class' || sourceType.kind === 'typeRef') && (sourceName === sourceType.name || sourceName === `#${sourceType.name}`);
+    const isStaticAccess = typeof sourceName === 'string' && (sourceType.kind === 'class' || sourceType.kind === 'typeRef') && (sourceName === sourceType.name || sourceName === `#${sourceType.name}` || isNativeClassAlias(sourceType));
     const member = memberTypeOf(sourceType, method, context, expression.loc!, isStaticAccess);
     return member?.kind === 'function' ? member : undefined;
 }

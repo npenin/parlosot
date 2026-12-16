@@ -244,6 +244,33 @@ export interface ClassType<TNative>
     native?: boolean;
     /** a value type (`struct`): held by value, copied on assignment and when passed or returned */
     valueType?: boolean;
+    /** set on the type of the class itself used as a value (`typeof Foo`), naming the class: without it the type is an instance of the class */
+    classValue?: ClassType<TNative>;
+}
+
+const classValues = new WeakMap<object, unknown>();
+
+/** the type of the plain class `cls` itself, as a value: a function whose properties are the statics (`typeof Foo`) */
+export function classValueOf<TNative>(cls: ClassType<TNative>): ClassType<TNative>
+{
+    if (cls.classValue)
+        return cls;
+    let value = classValues.get(cls) as ClassType<TNative> | undefined;
+    if (!value)
+        classValues.set(cls, value = { ...cls, classValue: cls });
+    return value;
+}
+
+/** a native class named by a value (`const E = N`): a name for the class, through which its statics are reached */
+export function isNativeClassAlias(type: { kind: string; classValue?: { native?: boolean } }): boolean
+{
+    return type.kind === 'class' && !!type.classValue?.native;
+}
+
+/** the type of an instance, given the type of a class value or of an instance */
+export function instanceOfClassValue<T>(type: T): T
+{
+    return (type as { classValue?: T } | undefined)?.classValue ?? type;
 }
 
 export const ArrayClassType = {

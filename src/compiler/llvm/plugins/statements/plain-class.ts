@@ -482,13 +482,23 @@ export function callMethod(context: LLVMCodeGenContext, receiver: LLVMIRValue, n
     return callClosure(context, closure, returnType, parameters, args, asPointer(context, receiver, jsObjectPointer));
 }
 
-/** `Foo.__proto()` / `Foo.__ctor()` (declared when the class lives in another module) */
-export function emitSingletonAccessor(context: LLVMCodeGenContext, className: string, which: '__proto' | '__ctor'): LLVMIRValue
+type Singleton = '__proto' | '__ctor' | '__value';
+
+/** the global that keeps each lazily created object of a class */
+// (a dot in the last one: no member of a class can have that name)
+const singletonGlobals: Record<Singleton, string> = { __proto: 'prototype', __ctor: 'ctor', __value: 'value.class' };
+
+/** the prototype and the statics are objects, the class itself is a function value */
+const singletonType = (which: Singleton): LLVMIRType => which === '__value' ? closurePointer : jsObjectPointer;
+
+/** `Foo.__proto()` / `Foo.__ctor()` / `Foo.__value()` (declared when the class lives in another module) */
+export function emitSingletonAccessor(context: LLVMCodeGenContext, className: string, which: Singleton): LLVMIRValue
 {
+    const type = singletonType(which);
     const name = `${className}.${which}`;
     if (!ensureFunctionDeclared(context, name))
-        context.module.functions.unshift({ kind: 'function', name, returnType: jsObjectPointer, parameters: [], blocks: [], linkage: 'external' });
-    return call(context, name, [], jsObjectPointer)!;
+        context.module.functions.unshift({ kind: 'function', name, returnType: type, parameters: [], blocks: [], linkage: 'external' });
+    return call(context, name, [], type)!;
 }
 
 /** `value instanceof Foo` (false for null) */
@@ -514,19 +524,19 @@ export function emitNewObject(context: LLVMCodeGenContext, className: string): L
 function defineSingleton(
     context: LLVMCodeGenContext,
     className: string,
-    which: '__proto' | '__ctor',
-    base: ClassType<any> | undefined,
+    which: Singleton,
+    create: () => LLVMIRValue,
     fill: (object: LLVMIRValue) => void,
-    baseConstructor?: () => LLVMIRValue | undefined,
 ): void
 {
-    const globalName = `${className}.${which === '__proto' ? 'prototype' : 'ctor'}`;
-    context.module.globals.push({ kind: 'global', name: globalName, type: jsObjectPointer, value: { kind: 'const-null', type: jsObjectPointer } } as never);
+    const type = singletonType(which);
+    const globalName = `${className}.${singletonGlobals[which]}`;
+    context.module.globals.push({ kind: 'global', name: globalName, type, value: { kind: 'const-null', type } } as never);
     const name = `${className}.${which}`;
     const entry: LLVMIRBasicBlock = { kind: 'block', label: `${name}_entry`, instructions: [] };
     const init: LLVMIRBasicBlock = { kind: 'block', label: context.nextLabel(`${which}_init`), instructions: [] };
     const done: LLVMIRBasicBlock = { kind: 'block', label: context.nextLabel(`${which}_done`), instructions: [] };
-    const fn: LLVMIRFunction = { kind: 'function', name, returnType: jsObjectPointer, parameters: [], blocks: [entry, init, done] };
+    const fn: LLVMIRFunction = { kind: 'function', name, returnType: type, parameters: [], blocks: [entry, init, done] };
     const earlier = context.module.functions.findIndex(func => func.name === name);
     if (earlier >= 0)
         context.module.functions[earlier] = fn;
@@ -536,41 +546,67 @@ function defineSingleton(
         context.module.functions.push(fn);
     }
 
-    const slot: LLVMIRValue = { kind: 'var', name: globalName, type: { kind: 'ptr', to: jsObjectPointer } };
+    const slot: LLVMIRValue = { kind: 'var', name: globalName, type: { kind: 'ptr', to: type } };
     const outer = context.currentBlock;
     try
     {
         context.currentBlock = entry;
         const current = context.nextSSA();
-        entry.instructions.push({ kind: 'load', result: current, type: jsObjectPointer, ptr: slot });
+        entry.instructions.push({ kind: 'load', result: current, type, ptr: slot });
         const exists = context.nextSSA();
-        entry.instructions.push({ kind: 'icmp', result: exists, type: jsObjectPointer, cond: 'ne', left: { kind: 'ssa', name: current, type: jsObjectPointer }, right: { kind: 'const-null', type: jsObjectPointer } });
+        entry.instructions.push({ kind: 'icmp', result: exists, type, cond: 'ne', left: { kind: 'ssa', name: current, type }, right: { kind: 'const-null', type } });
         entry.instructions.push({ kind: 'condbr', condition: { kind: 'ssa', name: exists, type: { kind: 'i1' } }, thenLabel: done.label, elseLabel: init.label });
 
         context.currentBlock = init;
-        // `extends f(..)`: the parent prototype is the `prototype` of the constructor function the call returns
-        const constructorFunction = which === '__proto' ? baseConstructor?.() : undefined;
-        const parent: LLVMIRValue = constructorFunction
-            ? readProperty(context, functionProps(context, constructorFunction), 'prototype', jsObjectPointer)
-            : base && !(base.name === className) && !(base as { constructorValueBase?: boolean }).constructorValueBase
-                ? emitSingletonAccessor(context, base.name, which)
-                : { kind: 'const-null', type: jsObjectPointer };
-        const object = call(context, 'JSObject.create', [parent])!;
+        const object = create();
         init.instructions.push({ kind: 'store', value: object, ptr: slot });
-        if (which === '__proto')
-            call(context, 'JSObject.nameClass', [object, emitKey(context, className)]);
         fill(object);
         context.currentBlock!.instructions.push({ kind: 'br', label: done.label });
 
         context.currentBlock = done;
         const result = context.nextSSA();
-        done.instructions.push({ kind: 'load', result, type: jsObjectPointer, ptr: slot });
-        done.instructions.push({ kind: 'ret', value: { kind: 'ssa', name: result, type: jsObjectPointer } });
+        done.instructions.push({ kind: 'load', result, type, ptr: slot });
+        done.instructions.push({ kind: 'ret', value: { kind: 'ssa', name: result, type } });
     }
     finally
     {
         context.currentBlock = outer;
     }
+}
+
+/** the object `which` of the class `className`: its prototype is that of the base class */
+function createClassObject(context: LLVMCodeGenContext, className: string, which: '__proto' | '__ctor', base: ClassType<any> | undefined, baseConstructor?: () => LLVMIRValue | undefined): LLVMIRValue
+{
+    // `extends f(..)`: the parent prototype is the `prototype` of the constructor function the call returns
+    const constructorFunction = which === '__proto' ? baseConstructor?.() : undefined;
+    const parent: LLVMIRValue = constructorFunction
+        ? readProperty(context, functionProps(context, constructorFunction), 'prototype', jsObjectPointer)
+        : base && !(base.name === className) && !(base as { constructorValueBase?: boolean }).constructorValueBase
+            ? emitSingletonAccessor(context, base.name, which)
+            : { kind: 'const-null', type: jsObjectPointer };
+    return call(context, 'JSObject.create', [parent])!;
+}
+
+/** the function value of a class: called without `new`, it only throws */
+function createClassFunction(context: LLVMCodeGenContext, className: string): LLVMIRValue
+{
+    const name = `${className}.value.call`;
+    const parameters = [{ name: '__env', type: bytePointer }];
+    const entry: LLVMIRBasicBlock = { kind: 'block', label: `${name}_entry`, instructions: [] };
+    context.module.functions.push({ kind: 'function', name, returnType: llvmVoidType, parameters, blocks: [entry], linkage: 'internal' });
+    const outer = context.currentBlock;
+    context.currentBlock = entry;
+    try
+    {
+        const message = `Class constructor ${className} cannot be invoked without 'new'`;
+        call(context, 'JSObject.classCalled', [emitECMAScriptStringLiteral(new ConstantExpression(message), context)]);
+        context.currentBlock!.instructions.push({ kind: 'ret' });
+    }
+    finally
+    {
+        context.currentBlock = outer;
+    }
+    return emitClosure(context, { name, returnType: llvmVoidType, parameters }, [], false, { arity: 0, rest: false });
 }
 
 /** Emits `Foo.__proto()` (method table) and `Foo.__ctor()` (static properties) for a plain class. */
@@ -640,8 +676,9 @@ export function emitPlainClassSupport(
     ensureJSObjectRuntime(context);
     const base = cls.superClass?.kind === 'class' ? cls.superClass : cls.superClass?.name ? lookupRegisteredClass(cls.superClass.name) : undefined;
 
-    defineSingleton(context, className, '__proto', base, prototype =>
+    defineSingleton(context, className, '__proto', () => createClassObject(context, className, '__proto', base, baseConstructor), prototype =>
     {
+        call(context, 'JSObject.nameClass', [prototype, emitKey(context, className)]);
         const methodAttributes: LLVMIRValue = { kind: 'const-int', value: attrWritable + attrConfigurable, type: i32Type };
         for (const method of methodNames)
         {
@@ -662,11 +699,19 @@ export function emitPlainClassSupport(
             const setter = accessor.set ? emitAccessorHalf(context, className, name, '__set_') : { kind: 'const-null' as const, type: closurePointer };
             call(context, 'JSObject.defineAccessor', [prototype, emitKey(context, name), getter, setter, { kind: 'const-int', value: attrConfigurable, type: i32Type }]);
         }
-        // `x.constructor` is the constructor object (`x.constructor.name` is the class name)
-        call(context, 'JSObject.defineOwn', [prototype, emitKey(context, 'constructor'), toPropertySlot(context, emitSingletonAccessor(context, className, '__ctor')), methodAttributes]);
-    }, baseConstructor);
+        // `x.constructor` is the class
+        call(context, 'JSObject.defineOwn', [prototype, emitKey(context, 'constructor'), toPropertySlot(context, emitSingletonAccessor(context, className, '__value')), methodAttributes]);
+    });
 
-    defineSingleton(context, className, '__ctor', base, constructorObject =>
+    defineSingleton(context, className, '__value', () => createClassFunction(context, className), value =>
+    {
+        const statics = emitSingletonAccessor(context, className, '__ctor');
+        call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), statics]);
+        const prototype = toPropertySlot(context, emitSingletonAccessor(context, className, '__proto'));
+        call(context, 'JSObject.defineOwn', [statics, emitKey(context, 'prototype'), prototype, { kind: 'const-int', value: 0, type: i32Type }]);
+    });
+
+    defineSingleton(context, className, '__ctor', () => createClassObject(context, className, '__ctor', base), constructorObject =>
     {
         writeProperty(context, constructorObject, 'name', emitECMAScriptStringLiteral(new ConstantExpression(className), context), stringSemantic);
         for (const initializer of staticInitializers)
@@ -720,7 +765,8 @@ export function classOf(context: LLVMCodeGenContext, node: unknown): ClassType<a
         else
             break;
     }
-    if (type?.kind !== 'class')
+    // the class itself (`typeof Foo`) is a function value, not an instance of the class
+    if (type?.kind !== 'class' || type.classValue && !type.classValue.native)
         return undefined;
     return lookupRegisteredClass(type.name) ?? type;
 }
