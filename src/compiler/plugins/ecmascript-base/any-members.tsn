@@ -57,7 +57,7 @@ function boxArray(items: any[]): Value
 
 function notAFunction(name: string): Error
 {
-    return new Error(name + " is not a function");
+    return new TypeError(name + " is not a function");
 }
 
 /** `value` as a slot of an array whose header says `shape`: a typed array cannot hold anything else */

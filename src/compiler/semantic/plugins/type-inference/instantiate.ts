@@ -14,8 +14,33 @@ import { needsClassSpecialization, specializeInstantiatedClass } from './_generi
 import { resolveTypeReference, collectionAsArray } from './_implicit-casts.js';
 import { substituteTypeParams } from './_type-match.js';
 import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
-import { ConstantExpression, MemberExpression } from '../../../../parser/expressions/index.js';
+import { ConstantExpression, MemberExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { widen } from './_narrowing.js';
+
+/**
+ * `new v(..)` where `v` is a value, not the name of a class: which function is constructed is only known at run time.
+ * Gives the type of the new object; undefined when what `v` is declared as names a class, which is constructed directly.
+ */
+function constructedByValue(held: Type<any> | undefined): Type<any> | undefined
+{
+    switch (held?.kind)
+    {
+        // `c: typeof A`: an `A`, or an instance of a subclass
+        case 'class':
+            return held.classValue && !held.classValue.native ? held.classValue : undefined;
+        case 'primitive':
+            return held.name === 'any' || held.name === 'unknown' ? anyType : undefined;
+        // a constructor function (`function Point(x) { this.x = x }`); a built-in one names its runtime function
+        case 'function':
+            return (held as { implementation?: string }).implementation ? undefined : anyType;
+        default:
+        {
+            // `new () => T`
+            const signatures = held as unknown as { statementKind?: string; constructors?: { returnType?: Type<any> }[] } | undefined;
+            return signatures?.statementKind === 'interface-declaration' ? signatures.constructors?.[0]?.returnType : undefined;
+        }
+    }
+}
 
 export class TypeInferenceInstantiateExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & InstantiateExpression, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
@@ -219,6 +244,20 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                 }
                 if (type?.kind === 'function')
                     returnType = type.returnType;
+                // `new v()` where `v` holds the function to construct
+                const classBound = !!(f as { classBinding?: boolean } | undefined)?.classBinding;
+                const constructed = f && !classBound && !findClassDeclaration(context, functionName, importedFrom) ? constructedByValue(type) : undefined;
+                if (constructed)
+                {
+                    returnType = constructed;
+                    type = undefined;
+                    (expression as { dynamicNew?: boolean }).dynamicNew = true;
+                    // the callee is read as a value
+                    const read = Object.assign(new ParameterExpression(functionName), { loc: expression.loc }) as unknown as LocatedASTNode;
+                    const inferred = walker.inferType(read, context, walker);
+                    augmentResults(context, inferred);
+                    expression.callExpression.method = (inferred.output ?? read) as never;
+                }
                 // `new Foo()` is an instance, not the class `Foo` names
                 type = instanceOfClassValue(type);
                 if (type?.kind === 'class')

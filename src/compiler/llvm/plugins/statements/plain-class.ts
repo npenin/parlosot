@@ -7,12 +7,13 @@ import { slotType, cast } from '../slots.js';
 import { i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { coerceNumeric } from '../../numeric-coerce.js';
 import { concreteForSlot, convertArgument, convertResult, isSlotType } from '../erasure.js';
 import { ensureArrayType } from '../parser/array-emit.js';
 import { ensureFunctionDeclared } from './vtable.js';
 import { emitECMAScriptStringLiteral } from '../parser/string-emit.js';
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
-import { callClosure, closurePointer, emitClosure, emitFunctionValue, emitMethodClosure } from './closure.js';
+import { callClosure, closurePointer, emitClosure, emitFunctionValue, emitMethodClosure, slotName } from './closure.js';
 import { emitECMAScriptStringToCString } from '../operators/ecmascript-string-cstring.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
@@ -385,7 +386,7 @@ function fromPropertySlot(context: LLVMCodeGenContext, slot: LLVMIRValue, expect
 }
 
 /** `value` as the contents of a property slot: boxed */
-function toPropertySlot(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMIRValue
+export function toPropertySlot(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMIRValue
 {
     const boxed = boxingEnabled(context) ? boxValue(context, value) : undefined;
     return boxed ? cast(context, 'bitcast', boxed, slotType) : convertArgument(context, value, slotType);
@@ -609,6 +610,60 @@ function createClassFunction(context: LLVMCodeGenContext, className: string): LL
     return emitClosure(context, { name, returnType: llvmVoidType, parameters }, [], false, { arity: 0, rest: false });
 }
 
+/**
+ * What `new` calls for a class value: the constructor, as a method of the object being made. Its arguments come from code
+ * that does not know their types, so a native integer arrives boxed and is converted here (absent: -1, what the
+ * constructor's default test looks for).
+ */
+function createConstructClosure(context: LLVMCodeGenContext, className: string): LLVMIRValue
+{
+    const target = context.module.functions.find(func => func.name === `${className}.constructor`);
+    const name = `${className}.construct`;
+    const parameters = (target?.parameters ?? [{ name: 'this', type: jsObjectPointer }])
+        .map((parameter, i) => ({ name: i ? slotName(i - 1) : 'this', type: i && isNativeInteger(parameter.type) ? valuePointer : parameter.type }));
+    if (!context.module.functions.some(func => func.name === name))
+    {
+        const entry = { kind: 'block' as const, label: `${name}_entry`, instructions: [] as import('../../../../llvm-adapter/llvm-ir-ast.js').LLVMIRInstruction[] };
+        context.module.functions.push({ kind: 'function', name, returnType: llvmVoidType, parameters, blocks: [entry], linkage: 'internal' });
+        const outer = context.currentBlock;
+        context.currentBlock = entry;
+        try
+        {
+            if (target)
+            {
+                const args: LLVMIRValue[] = parameters.map((parameter, i) =>
+                {
+                    const given: LLVMIRValue = { kind: 'ssa', name: parameter.name, type: parameter.type };
+                    const wanted = target.parameters[i]!.type;
+                    if (parameter.type === wanted)
+                        return given;
+                    const read = call(context, 'JSObject.integerArgument', [given])!;
+                    return coerceNumeric(read, wanted, context) ?? read;
+                });
+                entry.instructions.push({ kind: 'call', func: { kind: 'var', name: target.name, type: { kind: 'function', returnType: target.returnType, parameters: target.parameters } }, args, type: target.returnType });
+            }
+            entry.instructions.push({ kind: 'ret' });
+        }
+        finally
+        {
+            context.currentBlock = outer;
+        }
+    }
+    return emitClosure(context, { name, returnType: llvmVoidType, parameters }, [], true, { arity: parameters.length - 1, rest: false });
+}
+
+function isNativeInteger(type: LLVMIRType): boolean
+{
+    return type.kind === 'i8' || type.kind === 'i16' || type.kind === 'i32' || type.kind === 'i64';
+}
+
+/** gives the function `closure` its `prototype` object, whose `constructor` it is, unless it has one */
+export function emitFunctionPrototype(context: LLVMCodeGenContext, closure: LLVMIRValue): void
+{
+    ensureJSObjectRuntime(context);
+    call(context, 'JSObject.ensurePrototype', [asPointer(context, closure, bytePointer), toPropertySlot(context, closure), emitKey(context, 'prototype'), emitKey(context, 'constructor')]);
+}
+
 /** Emits `Foo.__proto()` (method table) and `Foo.__ctor()` (static properties) for a plain class. */
 const stringSemantic: Type<any> = { kind: 'primitive', name: 'string' };
 
@@ -708,7 +763,7 @@ export function emitPlainClassSupport(
     defineSingleton(context, className, '__value', () => createClassFunction(context, className), value =>
     {
         const statics = emitSingletonAccessor(context, className, '__ctor');
-        call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), statics]);
+        call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), asPointer(context, createConstructClosure(context, className), bytePointer), statics]);
         const prototype = toPropertySlot(context, emitSingletonAccessor(context, className, '__proto'));
         call(context, 'JSObject.defineOwn', [statics, emitKey(context, 'prototype'), prototype, { kind: 'const-int', value: 0, type: i32Type }]);
     });

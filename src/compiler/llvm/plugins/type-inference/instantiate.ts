@@ -11,7 +11,8 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { BuiltInTypes, type Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { getInferredLLVMType, getSemanticType, registerSemanticIndexType } from './inferred-type.js';
+import { valuePointer } from '../value-emit.js';
+import { getInferredLLVMType, getSemanticType, lowerSemanticType, registerSemanticIndexType } from './inferred-type.js';
 
 export class LLVMTypeInferenceInstantiateExpressionWalkerPlugin
     extends extendWalker<'llvmInferType', LLVMTypeInferenceContext, LocatedASTNode, Located & InstantiateExpression, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMTypeInferenceAnalyzer>('llvmInferType',
@@ -26,6 +27,17 @@ export class LLVMTypeInferenceInstantiateExpressionWalkerPlugin
             walker: LLVMTypeInferenceAnalyzer
         )
         {
+            // `new v(..)`: no call of a function or class the program names, only values
+            if ((expression as { dynamicNew?: boolean }).dynamicNew)
+            {
+                for (const read of [expression.callExpression.method, ...expression.callExpression.arguments])
+                    augmentResults(context, walker.llvmInferType(read as ExpressionLite as Located & ExpressionLite, context, walker));
+                const made = getSemanticType(context, expression);
+                registerSemanticIndexType(context, made);
+                const lowered = lowerSemanticType(made, context);
+                context.setType(expression, { kind: 'native', native: lowered?.kind === 'native' ? lowered.native : valuePointer });
+                return context;
+            }
             augmentResults(context, walker.llvmInferType(expression.callExpression as ExpressionLite as Located & ExpressionLite, context, walker));
 
             const method = expression.callExpression.method;

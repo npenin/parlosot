@@ -217,3 +217,98 @@ export function main(): i32
         assert.equal(isAssignableTo(classValueOf(base), anyType), true);
     });
 });
+
+describe('`new` on a value', () =>
+{
+    const classes = `
+class A
+{
+    x: i32 = 1;
+    constructor(public y: i32 = 5 as i32) { }
+}
+class B extends A
+{
+    z: i32 = 2;
+}
+class Empty
+{
+    hello(): string { return "hello"; }
+}
+`;
+
+    it('constructs the class a value holds', () =>
+    {
+        const output = runProgram(`${classes}
+function typed(c: typeof A): A { return new c(9 as i32); }
+function untyped(c: any): any { return new c(8 as i32); }
+export function main(): i32
+{
+    console.log(typed(A).y);
+    console.log(typed(B).x);
+    const b = untyped(B);
+    console.log(b.y + b.z);
+    console.log(b.constructor === B);
+    const held: any = A;
+    console.log(new held().y);
+    console.log(untyped(Empty).hello());
+    return 0 as i32;
+}
+`);
+        assert.equal(output, '9\n1\n10\ntrue\n5\nhello\n');
+    });
+
+    it('is a TypeError for what is no function', () =>
+    {
+        const output = runProgram(`
+export function main(): i32
+{
+    const value: any = 4;
+    try
+    {
+        new value();
+    }
+    catch (error)
+    {
+        console.log(error instanceof TypeError);
+    }
+    return 0 as i32;
+}
+`);
+        assert.equal(output, 'true\n');
+    });
+
+    it('constructs with a function in a .js module', () =>
+    {
+        const output = runProgram(`
+import { run } from './lib.js';
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, { 'lib.js': `
+function Point(x) { this.x = x; }
+Point.prototype.twice = function () { return this.x + this.x; };
+function Boxed() { return { x: 12 }; }
+export function run()
+{
+    const p = new Point(3);
+    console.log(p.x);
+    console.log(p.twice());
+    console.log(new Boxed().x);
+}
+` });
+        assert.equal(output, '3\n6\n12\n');
+    });
+
+    it('is the only way to call a class in .tsn', () =>
+    {
+        assert.throws(() => runProgram(`${classes}
+export function main(): i32
+{
+    A();
+    return 0 as i32;
+}
+`), /cannot be invoked without 'new'/);
+    });
+});

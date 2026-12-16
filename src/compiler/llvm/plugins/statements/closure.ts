@@ -1,4 +1,5 @@
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
+import { emitFunctionPrototype } from './plain-class.js';
 import { f64Type, i1Type, i32Type, i64Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { emitCall, castArrayValue } from '../parser/array-emit.js';
 import { fromSlot, slotType, toSlot } from '../slots.js';
@@ -383,7 +384,42 @@ export function emitFunctionValue(context: LLVMCodeGenContext, name: string, ret
             context.currentBlock = outer;
         }
     }
-    return emitClosure(context, { name: thunkName, returnType, parameters: [{ name: '__env', type: bytePointer }, ...thunkParameters] }, [], false, shape);
+    const create = () => emitClosure(context, { name: thunkName, returnType, parameters: [{ name: '__env', type: bytePointer }, ...thunkParameters] }, [], false, shape);
+    return shape ? emitOneFunctionValue(context, context.resolveName(name), shape.usesThis === true, create) : create();
+}
+
+/**
+ * The one value of a named function, made on first use: `f === f`, and what is put on `f` (`F.prototype.m`) is found again.
+ * A function of a `.js` module that reads `this` may be constructed: it gets its `prototype` with it.
+ */
+function emitOneFunctionValue(context: LLVMCodeGenContext, symbol: string, usesThis: boolean, create: () => LLVMIRValue): LLVMIRValue
+{
+    const globalName = `${symbol}.__fnvalue`;
+    if (!context.module.globals.some(global => (global as { name?: string }).name === globalName))
+    {
+        const definition = context.module.functions.find(func => func.name === symbol);
+        // what other modules name too is merged by the linker; a module's own function stays its own
+        const shared = context.resolveName(symbol) !== symbol || !!definition?.blocks.length && definition.linkage !== 'internal';
+        context.module.globals.push({ kind: 'global', name: globalName, type: closurePointer, value: { kind: 'const-null', type: closurePointer }, linkage: shared ? 'linkonce_odr' : 'internal' } as never);
+    }
+    const slot: LLVMIRValue = { kind: 'var', name: globalName, type: { kind: 'ptr', to: closurePointer } };
+    const load = (): LLVMIRValue =>
+    {
+        const result = context.nextSSA();
+        context.currentBlock!.instructions.push({ kind: 'load', result, type: closurePointer, ptr: slot });
+        return { kind: 'ssa', name: result, type: closurePointer };
+    };
+    const current = load();
+    const missing = context.nextSSA();
+    context.currentBlock!.instructions.push({ kind: 'icmp', result: missing, type: closurePointer, cond: 'eq', left: current, right: { kind: 'const-null', type: closurePointer } });
+    const makeLabel = context.nextLabel('fnvalue_make'), madeLabel = context.nextLabel('fnvalue_made');
+    context.currentBlock!.instructions.push({ kind: 'condbr', condition: { kind: 'ssa', name: missing, type: { kind: 'i1' } }, thenLabel: makeLabel, elseLabel: madeLabel }, { kind: 'label', text: makeLabel });
+    const created = create();
+    context.currentBlock!.instructions.push({ kind: 'store', value: created, ptr: slot });
+    if (usesThis && context.options.source?.endsWith('.js'))
+        emitFunctionPrototype(context, created);
+    context.currentBlock!.instructions.push({ kind: 'br', label: madeLabel }, { kind: 'label', text: madeLabel });
+    return load();
 }
 
 /** a method (`Foo.m(this, ...)`) as a closure object for a class prototype: called through a property it receives the receiver as `this` */

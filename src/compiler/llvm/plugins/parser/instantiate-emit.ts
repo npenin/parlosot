@@ -11,12 +11,14 @@ import { f64Type, i32Type, i8Type, isValue, type LLVMIRType, type LLVMIRValue, l
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { castArrayValue, emitCall, ensureArrayType } from './array-emit.js';
 import type { ASTNode } from '../../../../shared/extensions.js';
-import { emitNewObject, isPlainClass } from '../statements/plain-class.js';
+import { asPointer, call as callRuntime, emitKey, emitNewObject, ensureJSObjectRuntime, isPlainClass, jsObjectPointer, toPropertySlot } from '../statements/plain-class.js';
+import { bytePointer, closurePointer } from '../statements/closure-types.js';
+import { emitAnyFunctionCall } from './call-emit.js';
 import { slotCodeOf } from '../../array-kinds.js';
-import { concreteForSlot, convertArgument, isSlotType, padArguments } from '../erasure.js';
-import { isValuePointer } from '../value-emit.js';
+import { concreteForSlot, convertArgument, convertResult, isSlotType, padArguments } from '../erasure.js';
+import { callBoxRuntime, isValuePointer, valuePointer } from '../value-emit.js';
 import { ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
-import { getSemanticType } from '../type-inference/inferred-type.js';
+import { getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import type { ASTNoPhaseSupport, Located, LocatedASTNode, PipelineContext } from '../../../../index.js';
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
@@ -114,9 +116,54 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
     }
 
 
+    /**
+     * `new v(args)` where `v` is a value: an object whose prototype is `v.prototype` is handed to `v` (a class value: to its
+     * constructor) as `this`; an object it returns replaces it.
+     */
+    private emitDynamicNew(expression: InstantiateExpression, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
+    {
+        ensureJSObjectRuntime(context);
+        const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext;
+        const callExpr = expression.callExpression;
+        const emitted = walker.emit(callExpr.method as ASTNode as LocatedASTNode, context, walker);
+        if (!emitted?.success || !emitted.output || !isValue(emitted.output))
+            return emitted ?? context.reportRecoverableError('Failed to emit the constructor', (expression as unknown as Located).loc);
+        let closure = emitted.output;
+        if (isValuePointer(closure.type))
+        {
+            const name = String((callExpr.method as { name?: unknown }).name);
+            closure = callBoxRuntime(context, 'AnyMembers.callable', [closure, emitKey(context, name)], bytePointer);
+        }
+        closure = asPointer(context, closure, closurePointer);
+
+        const args: LLVMIRValue[] = [];
+        for (const argument of callExpr.arguments as ASTNode[])
+        {
+            const value = walker.emit(argument as LocatedASTNode, context, walker);
+            if (!value?.success || !value.output || !isValue(value.output))
+                return value ?? context.reportRecoverableError('Constructor arguments must produce a value', (expression as unknown as Located).loc);
+            args.push(isValuePointer(value.output.type) ? value.output
+                : convertArgument(context, concreteForSlot(context, value.output, getSemanticType(typeContext, argument as LocatedASTNode)), valuePointer));
+        }
+
+        const bytes = asPointer(context, closure, bytePointer);
+        const object = callRuntime(context, 'JSObject.createFrom',
+            [bytes, toPropertySlot(context, closure), emitKey(context, 'prototype'), emitKey(context, 'constructor')], jsObjectPointer)!;
+        const entry = asPointer(context, callRuntime(context, 'JSObject.constructEntry', [bytes], bytePointer)!, closurePointer);
+        const result = emitAnyFunctionCall(context, entry, valuePointer, args, object);
+        const boxedObject = convertArgument(context, object, valuePointer);
+        const made = result ? callBoxRuntime(context, 'JSObject.constructed', [result, boxedObject], valuePointer) : boxedObject;
+        const semantic = getSemanticType(typeContext, expression as unknown as LocatedASTNode);
+        const lowered = lowerSemanticType(semantic, typeContext);
+        const expected = lowered?.kind === 'native' ? lowered.native : valuePointer;
+        return context.pass(isValuePointer(expected) ? made : convertResult(context, made, expected));
+    }
+
     emit(expression: InstantiateExpression, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
     {
         const callExpr = expression.callExpression;
+        if ((expression as { dynamicNew?: boolean }).dynamicNew)
+            return this.emitDynamicNew(expression, context, walker);
         if (callExpr.source)
         {
             return context.reportRecoverableError('Only simple class instantiation is supported: new ClassName(...)')

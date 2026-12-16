@@ -716,10 +716,55 @@ export class JSObject
         return object.proto;
     }
 
-    /** makes the function `closure` the value of a class: `statics` are its properties */
-    static classValue(closure: ptr, statics: JSObject): void
+    /** makes the function `closure` the value of a class: `statics` are its properties, `construct` is what `new` calls */
+    static classValue(closure: ptr, construct: ptr, statics: JSObject): void
     {
-        (closure as FunctionObject).props = statics as ptr;
+        const fn = closure as FunctionObject;
+        fn.props = statics as ptr;
+        fn.env = construct;
+        fn.flags = fn.flags + (16 as i32);
+    }
+
+    /** what `new` calls for the function `closure`: a class value keeps its constructor aside, any other function is it */
+    static constructEntry(closure: ptr): ptr
+    {
+        const fn = closure as FunctionObject;
+        return (fn.flags / (16 as i32)) % (2 as i32) === (1 as i32) ? fn.env : closure;
+    }
+
+    /** the `prototype` of the function `closure`, made on first use; `self` is the function, as a property holds it */
+    static ensurePrototype(closure: ptr, self: JSValue, prototypeKey: ptr, constructorKey: ptr): JSObject
+    {
+        const props = JSObject.functionProps(closure);
+        const held = props.get(prototypeKey) as any;
+        if (held !== null && typeof held === 'object')
+            return held as JSObject;
+        const created = new JSObject(undefined as JSObject);
+        JSObject.defineOwn(created, constructorKey, self, 6 as u32);
+        JSObject.defineOwn(props, prototypeKey, created as ptr as JSValue, 2 as u32);
+        return created;
+    }
+
+    /** the object `new` makes for the function `closure`: its prototype is the function's `prototype` */
+    static createFrom(closure: ptr, self: JSValue, prototypeKey: ptr, constructorKey: ptr): JSObject
+    {
+        return new JSObject(JSObject.ensurePrototype(closure, self, prototypeKey, constructorKey));
+    }
+
+    /** an argument for a native integer parameter: -1 when absent, which is what a default test looks for */
+    static integerArgument(value: any): number
+    {
+        if (value === undefined || value === null)
+            return -1;
+        return value as number;
+    }
+
+    /** the result of `new`: what the constructor returned if that is an object, else the object it was given */
+    static constructed(result: any, object: any): any
+    {
+        if (result !== null && (typeof result === 'object' || typeof result === 'function'))
+            return result;
+        return object;
     }
 
     /** the value of a class was called without `new` */

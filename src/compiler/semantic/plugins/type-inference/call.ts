@@ -719,6 +719,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 }
                 const f = context.lookupVariable(functionName);
                 let type = f?.type;
+                if ((f as { classBinding?: boolean } | undefined)?.classBinding && type?.kind === 'class' && !type.native)
+                    return context.reportRecoverableError(`Class constructor ${functionName} cannot be invoked without 'new'`, expression.loc);
                 // a lambda called where it is written (`((a) => ...)(x)`): its own inferred type
                 // the same for the function another call gives (`make(1)()`) or an array holds (`fs[0]()`)
                 if (isComputedCallee(expression.method))
