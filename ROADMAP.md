@@ -144,6 +144,14 @@ Encoding and memory:
 
 → `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
+Re-run on 2026-12-16 (3bf0eacd): **6,202 (6.1%)**, run score 10.7%; 4,628 fail, 44,757 compile errors, 2,270 crashes, 5 timeouts; 27 min.
+One test per program for the crashed ones gives **6,614 pass** and 1,354 crashes: a program that dies between tests marks the rest of its batch crashed.
+Against 12-15, two tests stopped passing (`Math` as a value is now a compile error), so `passing.txt` was not updated.
+- [ ] Runner: finish a batch one test at a time after a death outside a test; parse result lines that hold `\r` or `\u2028`.
+- [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
+- [ ] An omitted or `undefined` string argument of a `String` / `RegExp` built-in is a null pointer (`new RegExp()`, `''.indexOf()`); 204 crashes are in `ECMAScriptString` code (not all of them checked).
+- [ ] A class named inside its own method breaks `new C()` (`var v; class C { m() { v = C; } }`); 642 tests stop on the same message, not all checked to be this cause.
+
 Score on 2026-12-15, whole suite (strict and sloppy, no `staging/`, 101,775 tests): **5,349 (5.3%)**; run score 9.2% (58 K not skipped);
 2,719 fail, 48,697 compile errors, 1,093 crashes, 4 timeouts, 43,913 skipped. 57 min on 4 jobs (about 33 ms per test wall,
 59 ms per test that ran). Data: `docs/test262/results.jsonl.gz` (one line per test: path, mode, outcome, category, detail, ms),
