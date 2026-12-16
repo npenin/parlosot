@@ -34,6 +34,9 @@ export const BaseFactory = function <TNative>()
                 return context;
             // `const f = (x: A): R => ... f(..)`: the signature is written out, so the body can call `f` before the declaration is complete
             const arrow = statement.initializer as unknown as { type?: string; parameters?: { declaredType?: Type<TNative> }[]; returnType?: Type<TNative>; body?: unknown } | undefined;
+            // plain JavaScript, a function that names itself (function-hoisting.ts): what is not written is `any`, known before the body
+            if ((statement as { selfReferencing?: boolean }).selfReferencing && arrow?.type === 'function-declaration' && isJavaScriptModule(context))
+                writeAnySignature(arrow as never);
             // (no written return type: a body that never returns a value returns `void`, which is enough for a recursive call such as `xs.forEach(visit)`)
             const earlyReturnType = arrow?.returnType ?? (arrow?.type === 'function-declaration' && returnsNoValue(arrow.body) ? voidType as Type<TNative> : undefined);
             if (typeof statement.name === 'string' && arrow?.type === 'function-declaration' && earlyReturnType && arrow.parameters?.every(parameter => parameter.declaredType))
@@ -161,6 +164,16 @@ function rememberArrayType(node: object, type: Type<any> | undefined): void
 {
     if (type && arrayElementOf(type))
         (node as { ownArrayType?: Type<any> }).ownArrayType ??= type;
+}
+
+/** `any` for every unwritten parameter type and return type (`void` for a body that returns no value) */
+function writeAnySignature(fn: { parameters?: { declaredType?: Type<any> }[]; returnType?: Type<any>; body?: unknown; isAsync?: boolean; isGenerator?: boolean }): void
+{
+    if (fn.isAsync || fn.isGenerator)
+        return;
+    for (const parameter of fn.parameters ?? [])
+        parameter.declaredType ??= anyType as Type<any>;
+    fn.returnType ??= (returnsNoValue(fn.body) ? voidType : anyType) as Type<any>;
 }
 
 /** whether a function body has no `return <value>` (nested functions have their own returns) */

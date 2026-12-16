@@ -8,6 +8,8 @@
  * A function that calls a sibling declared further down is put after it (it captures the sibling's binding);
  * siblings that call each other keep the order they were written in.
  */
+import { CallExpression } from '../../../parser/expressions/call-expression.js';
+import { ParameterExpression } from '../../../parser/expressions/parameter-expression.js';
 import type { Statement } from '../../../parser/statements/index.js';
 
 type Node = Record<string, unknown>;
@@ -108,7 +110,11 @@ function hoistIn(statements: unknown[]): void
     // siblings that call each other: the one bound later needs its storage before the earlier closure captures it
     for (let i = 0; i < bindings.length; i++)
     {
-        const used = referencedNames((bindings[i] as unknown as Node).initializer, new Set());
+        const binding = bindings[i] as unknown as Node;
+        const used = referencedNames(binding.initializer, new Set());
+        // a function that names itself: the inference needs its signature before the body (see variable-declaration.ts)
+        if (used.has(binding.name as string))
+            binding.selfReferencing = true;
         for (const later of bindings.slice(i + 1) as unknown as Node[])
             if (used.has(later.name as string))
                 later.forwardReferenced = true;
@@ -160,7 +166,26 @@ function bindingPositions(statements: unknown[], bindings: Statement[], start: n
     return positions;
 }
 
-function visit(node: unknown, topLevel: unknown[] | undefined, seen: Set<object>): void
+/**
+ * A function expression that names itself (`var f = function g() { return g; }`): only its body sees the name, so it becomes
+ * `(() => { function g() { return g; } return g; })()`, whose declaration is hoisted like any other
+ */
+function declareOwnName(value: unknown): unknown
+{
+    const fn = declaredFunction(value);
+    if (!fn || fn !== value || 'static' in fn || 'visibility' in fn || !referencedNames(fn.body, new Set()).has(fn.name as string))
+        return value;
+    const loc = fn.loc;
+    const statements: unknown[] = [fn, { statementKind: 'return', value: Object.assign(new ParameterExpression(fn.name as string), { loc }), loc }];
+    hoistIn(statements);
+    const wrapper = {
+        type: 'function-declaration', name: `anonymous<named ${fn.name as string} ${nextFunctionValue++}>`, isArrow: true, isAsync: false,
+        parameters: [], returnType: undefined, exported: false, body: { statementKind: 'block', statements, loc }, loc,
+    };
+    return Object.assign(new CallExpression(undefined as never, wrapper as never, [], false), { loc });
+}
+
+function visit(node: unknown, topLevel: unknown[] | undefined, seen: Set<object>, javaScript: boolean): void
 {
     if (!isNode(node) || seen.has(node))
         return;
@@ -168,7 +193,7 @@ function visit(node: unknown, topLevel: unknown[] | undefined, seen: Set<object>
     if (Array.isArray(node))
     {
         for (const item of [...node])
-            visit(item, topLevel, seen);
+            visit(item, topLevel, seen, javaScript);
         return;
     }
     for (const key of Object.keys(node))
@@ -177,14 +202,17 @@ function visit(node: unknown, topLevel: unknown[] | undefined, seen: Set<object>
             continue;
         const value = node[key];
         // inner lists first: a nested function's own declarations are hoisted inside it
-        visit(value, topLevel, seen);
+        visit(value, topLevel, seen, javaScript);
+        // (where an expression is held: an initial value or the right of an assignment)
+        if (javaScript && (key === 'initializer' || key === 'right'))
+            node[key] = declareOwnName(value);
         if (key === 'statements' && Array.isArray(value) && value !== topLevel)
             hoistIn(value);
     }
 }
 
 /** hoists the function declarations nested in the functions and blocks of a parsed program */
-export function hoistNestedFunctions(program: { statements: Statement[] }): void
+export function hoistNestedFunctions(program: { statements: Statement[] }, javaScript = false): void
 {
-    visit(program, program.statements as unknown[], new Set());
+    visit(program, program.statements as unknown[], new Set(), javaScript);
 }

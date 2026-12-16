@@ -67,4 +67,4 @@ export const CoreStatementsExtension: Extension<any> = {
 // `var` is function-scoped and hoisted: see var-hoisting.ts
 ModuleScheduler.registerParsedHook((modulePath, program) => hoistVarDeclarations(program));
 // (after the `var`s: a hoisted function captures them)
-ModuleScheduler.registerParsedHook((modulePath, program) => hoistNestedFunctions(program));
+ModuleScheduler.registerParsedHook((modulePath, program) => hoistNestedFunctions(program, /\.[cm]?js$/.test(modulePath)));

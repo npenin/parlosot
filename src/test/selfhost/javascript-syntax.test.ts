@@ -401,4 +401,27 @@ export function run() {
 `});
         assert.equal(out, 'k km 1 2\n3\n4\n2 1\n');
     });
+
+    it('a function declared in a function, or a named function expression, sees its own name', () =>
+    {
+        const out = runProgram(`
+import { run } from './lib.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'lib.js': `
+export function run() {
+    function fact(n) { return n <= 1 ? 1 : n * fact(n - 1); }
+    var fib = function fibonacci(n) { return n < 2 ? n : fibonacci(n - 1) + fibonacci(n - 2); };
+    var self = function me() { return me; };
+    function tag() { tag.seen = 1; return tag.seen; }
+    console.log(fact(5), fib(10), self() === self, tag());
+}
+`});
+        assert.equal(out, '120 55 true 1\n');
+    });
 });
