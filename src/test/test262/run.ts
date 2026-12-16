@@ -28,6 +28,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CompileService } from './compile-service.js';
+import { errorLines, ownError, withoutPosition } from './errors.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const suiteRoot = path.join(repoRoot, 'vendor/test262/test');
@@ -245,17 +246,10 @@ function execute(command: string, args: string[], cwd: string, timeout: number):
         (error, stdout, stderr) => resolve({ ok: !error, timedOut: !!error?.killed, stdout, stderr })));
 }
 
-/** compile errors that point into the program, as the line numbers they name */
-function errorLines(log: string, file: string): number[]
-{
-    const escaped = file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return [...log.matchAll(new RegExp(`${escaped}:(\\d+):\\d+`, 'g'))].map(m => Number(m[1]));
-}
-
 function firstError(log: string): string
 {
     const line = log.split('\n').find(l => /error|could not|unable|cannot|expected|failed|no plugin/i.test(l) && !l.startsWith('starting phase'));
-    return (line ?? log.trim().split('\n').pop() ?? '').replace(/\s*\S*tmp-test262-\w+\/(?:main\.tsn|t\d+\.js|harness\.tsn):\d+:\d+/g, '').trim().slice(0, 300);
+    return withoutPosition(line ?? log.trim().split('\n').pop() ?? '');
 }
 
 class Runner
@@ -306,7 +300,10 @@ class Runner
             if (culprits.length)
             {
                 for (const test of culprits)
-                    this.record(test, 'compile-error', firstError(log), build.ms / culprits.length);
+                {
+                    const i = remaining.indexOf(test);
+                    this.record(test, 'compile-error', ownError(log, source, path.join(dir, `t${i}.js`), program.spans[i]!) ?? firstError(log), build.ms / culprits.length);
+                }
                 remaining = remaining.filter(test => !culprits.includes(test));
                 continue;
             }
