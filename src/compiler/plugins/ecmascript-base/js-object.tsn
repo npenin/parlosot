@@ -1361,6 +1361,17 @@ export class JSObject
         return value.inherits(prototype);
     }
 
+    /** `value instanceof f`, for the function `closure`: false while `f` has no `prototype`, nothing having been constructed */
+    static instanceOfValue(value: any, closure: ptr, prototypeKey: ptr): boolean
+    {
+        if (value === null || typeof value !== 'object')
+            return false;
+        const prototype = JSObject.functionProps(closure).get(prototypeKey) as any;
+        if (prototype === null || typeof prototype !== 'object')
+            return false;
+        return JSObject.instanceOf(value as JSObject, prototype as JSObject);
+    }
+
     /** `value instanceof C` where `prototype` is `C.prototype` */
     inherits(prototype: JSObject): boolean
     {

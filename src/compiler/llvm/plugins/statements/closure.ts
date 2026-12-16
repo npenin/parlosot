@@ -299,6 +299,9 @@ export function collectNames(node: unknown, declared: Set<string>, referenced: S
     const candidate = node as { type?: string; statementKind?: string; name?: unknown; parameters?: { name?: unknown }[] };
     if (candidate.type === 'param' && typeof candidate.name === 'string')
         referenced.add(candidate.name);
+    // a name written where a type is expected can be a value's (`x instanceof c`); one that is no local is never captured
+    if ((candidate as { kind?: string }).kind === 'typeRef' && typeof candidate.name === 'string')
+        referenced.add(candidate.name);
     if (candidate.statementKind === 'variable-declaration' && typeof candidate.name === 'string')
         declared.add(candidate.name);
     // a nested function has names of its own: of what it uses, only what it does not declare is used from outside it

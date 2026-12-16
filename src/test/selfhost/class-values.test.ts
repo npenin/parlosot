@@ -312,3 +312,69 @@ export function main(): i32
 `), /cannot be invoked without 'new'/);
     });
 });
+
+describe('`instanceof` a value', () =>
+{
+    it('asks the function a value holds', () =>
+    {
+        const output = runProgram(`
+class A { x: i32 = 1; }
+class B extends A { }
+class C { }
+function typed(value: any, c: typeof A): boolean { return value instanceof c; }
+function untyped(value: any, c: any): boolean { return value instanceof c; }
+export function main(): i32
+{
+    const b = new B();
+    console.log(typed(b, A));
+    console.log(typed(new C(), A));
+    console.log(untyped(b, B));
+    console.log(untyped(new A(), B));
+    console.log(untyped(4, A));
+    console.log(untyped(undefined, A));
+    console.log(untyped([1], A));
+    console.log(untyped("text", A));
+    console.log(untyped(new A(), new A().constructor));
+    const held: any = B;
+    const test = (value: any): boolean => value instanceof held;
+    console.log(test(b));
+    if (b instanceof held)
+        console.log(b.x);
+    try
+    {
+        untyped(b, 4);
+    }
+    catch (error)
+    {
+        console.log(error instanceof TypeError);
+    }
+    return 0 as i32;
+}
+`);
+        assert.equal(output, 'true\nfalse\ntrue\nfalse\nfalse\nfalse\nfalse\nfalse\ntrue\ntrue\n1\ntrue\n');
+    });
+
+    it('asks a constructor function of a .js module', () =>
+    {
+        const output = runProgram(`
+import { run } from './lib.js';
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, { 'lib.js': `
+function Point(x) { this.x = x; }
+function Other() { }
+export function run()
+{
+    const p = new Point(1);
+    console.log(p instanceof Point);
+    console.log(p instanceof Other);
+    const c = Point;
+    console.log(p instanceof c);
+}
+` });
+        assert.equal(output, 'true\nfalse\ntrue\n');
+    });
+});

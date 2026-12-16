@@ -1,8 +1,9 @@
+import { ParameterExpression } from '../../../parser/expressions/parameter-expression.js';
 import { declareRuntimeFunction } from '../../llvm/plugins/runtime-declare.js';
 import { callValueFunction, isValuePointer } from '../../llvm/plugins/value-emit.js';
 import type { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
-import { emitInstanceOf, asPlainObject, emitHasProperty, callMethod, emitDynamicKey, plainClassOf } from '../../llvm/plugins/statements/plain-class.js';
+import { emitInstanceOf, emitInstanceOfValue, asPlainObject, emitHasProperty, callMethod, emitDynamicKey, plainClassOf } from '../../llvm/plugins/statements/plain-class.js';
 import { lookupRegisteredClass } from '../../semantic/plugins/type-inference/_inheritance.js';
 import { i1Type, isValue, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import { type CompilerResult } from '../../llvm/emit-plugin.js';
@@ -15,6 +16,19 @@ export function emitInstanceofOperator(context: LLVMCodeGenContext, operands: Bi
         // `x instanceof Foo`: is `Foo.prototype` on x's prototype chain (plain classes)
         const className = (expression.right as unknown as { name?: unknown }).name;
         const cls = typeof className === 'string' ? lookupRegisteredClass(className) : undefined;
+        // `x instanceof v`, where `v` is a value: the function it holds says at run time
+        if (typeof className !== 'string' || !cls && !declareRuntimeFunction(context, `Value.is${className}`))
+        {
+            const tested = operands.left();
+            if (!tested.success || !isValue((tested.output as LLVMIRValue)))
+                return tested.success ? context.reportRecoverableError("Left operand of 'instanceof' did not produce a value", expression.loc) : tested;
+            // the operator takes a type on its right: the name is read here as the value it is
+            const read = typeof className === 'string' ? Object.assign(new ParameterExpression(className), { loc: expression.loc }) as unknown as ExpressionLite : expression.right;
+            const target = operands.walker.emit(read as unknown as Parameters<typeof operands.walker.emit>[0], context, operands.walker);
+            if (!target.success || !isValue((target.output as LLVMIRValue)))
+                return target.success ? context.reportRecoverableError(`'${String(className)}' is not a value`, expression.loc) : target;
+            return context.pass(emitInstanceOfValue(context, tested.output as LLVMIRValue, target.output as LLVMIRValue, String(className ?? 'value')));
+        }
         // a native class has no prototype: a value (`any`) may still tell, when the runtime has a test for it (`Value.isMap`)
         if (cls?.native !== false && typeof className === 'string' && declareRuntimeFunction(context, `Value.is${className}`))
         {

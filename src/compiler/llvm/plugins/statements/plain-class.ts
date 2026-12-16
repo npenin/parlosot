@@ -2,7 +2,7 @@ import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { utf8Bytes } from '../../../../shared/utf8.js';
 import { llvmTypesEqual } from '../type-inference/_type-match.js';
-import { boxingEnabled, boxValue, callValueFunction, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
 import { slotType, cast } from '../slots.js';
 import { i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -508,6 +508,14 @@ export function emitInstanceOf(context: LLVMCodeGenContext, value: LLVMIRValue, 
     ensureJSObjectRuntime(context);
     const prototype = emitSingletonAccessor(context, className, '__proto');
     return call(context, 'JSObject.instanceOf', [asPointer(context, value, jsObjectPointer), prototype])!;
+}
+
+/** `value instanceof target`, where `target` is a value: a TypeError when it is no function */
+export function emitInstanceOfValue(context: LLVMCodeGenContext, value: LLVMIRValue, target: LLVMIRValue, name: string): LLVMIRValue
+{
+    ensureJSObjectRuntime(context);
+    const held = isValuePointer(target.type) ? callBoxRuntime(context, 'AnyMembers.callable', [target, emitKey(context, name)], bytePointer) : target;
+    return call(context, 'JSObject.instanceOfValue', [toPropertySlot(context, value), asPointer(context, held, bytePointer), emitKey(context, 'prototype')])!;
 }
 
 /** `new Foo(...)`: a fresh object whose prototype is `Foo.prototype` (the constructor is called by the caller) */
