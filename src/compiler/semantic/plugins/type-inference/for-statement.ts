@@ -13,6 +13,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { memberTypeOf } from './member.js';
 import { ArrayClassType, type ClassType, stringType, undefinedType, unknownType, type Type, type UnionType } from './_types.js';
 import { excludeFromUnion, isAssignableTo, isImplicitlyConvertible, typesEqual } from './_type-match.js';
+import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
 import { CallExpression, ConstantExpression, type ParameterExpression } from '../../../../parser/expressions/index.js';
 
 export class TypeInferenceForStatementWalkerPlugin
@@ -176,10 +177,18 @@ export class TypeInferenceForStatementWalkerPlugin
 
                         if (statement.initializer)
                         {
-                            const initResult = walker.inferType(statement.initializer, context, walker);
-                            augmentResults(context, initResult);
-                            if (initResult.success && initResult.output)
-                                statement.initializer = initResult.output as Located & Statement | undefined;
+                            const declarations = declarationsOf(statement.initializer);
+                            for (let i = 0; i < declarations.length; i++)
+                            {
+                                const initResult = walker.inferType(declarations[i]!, context, walker);
+                                augmentResults(context, initResult);
+                                if (!initResult.success || !initResult.output)
+                                    continue;
+                                if (declarations[i] === statement.initializer)
+                                    statement.initializer = initResult.output as Located & Statement | undefined;
+                                else
+                                    declarations[i] = initResult.output as Located & Statement;
+                            }
                         }
                         if (statement.condition)
                         {

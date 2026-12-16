@@ -36,6 +36,7 @@
  *  - `ownershipUse` on an identifier: `move` (null the slot, so the release is a no-op: the drop flag), `copy` or `drop`;
  *  - `ownershipRelease` on an assignment: release the previous value of that local.
  */
+import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
 import type { SourcePosition } from '../../../../parser/types.js';
 
 import { childrenOf, isIdentifier, memberName, typeName, type Node, type Report } from './ast.js';
@@ -2237,7 +2238,8 @@ class FunctionAnalysis
             case 'for': {
                 const initializer = statement['initializer'];
                 if (initializer?.statementKind)
-                    this.statement(initializer);
+                    for (const declaration of declarationsOf(initializer as never))
+                        this.statement(declaration as never);
                 else
                     this.read(initializer);
                 if (statement['loopType'] === 'for-of' && this.elementsLoop(statement))
