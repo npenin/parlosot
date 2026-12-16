@@ -243,11 +243,15 @@ class StateMachine
         const node = holder[key];
         if (!node || typeof node !== 'object' || node.type === 'function-declaration' || !yields(node))
             return;
-        // what these evaluate depends on a value only known once the `await` before them is over: only their first operand, which is
-        // always evaluated, may hold one (`a ?? b` and `a || b` are written as `a ? a : b`, with one node in both places)
+        // an `await` in an operand that only runs sometimes: written as an `if`, so the states follow the choice
+        // (`a ?? b` is written as `a ? a : b`, with one node in both places)
         const shared = node.type === 'ternary' && node.second === node.first;
-        if (node.type === 'ternary' && (!shared && yields(node.second) || yields(node.third)) || node.type === 'binary' && ['&&', '||', '??'].includes(node.operator) && yields(node.right))
-            throw new GeneratorLoweringError(`'await' inside '&&', '||', '??' or '?:' is not supported yet`, node);
+        const logical = node.type === 'binary' && ['&&', '||', '??'].includes(node.operator);
+        if (node.type === 'ternary' && (!shared && yields(node.second) || yields(node.third)) || logical && yields(node.right))
+        {
+            holder[key] = this.choose(node, shared);
+            return;
+        }
         for (const child of Object.keys(node))
             if (child !== 'loc' && child !== 'awaitedType' && child !== 'castType' && !(shared && child === 'second'))
                 this.extract(node, child);
@@ -271,6 +275,42 @@ class StateMachine
         }
         this.add(received);
         holder[key] = statement(this.options, `${local};`)['expression'];
+    }
+
+    /** `c ? a : b`, `a && b`, `a || b` or `a ?? b` with an `await` in an operand that may not run: the chosen one goes into a local, under an `if` */
+    private choose(node: Node, shared: boolean): unknown
+    {
+        const id = this.temporaries++;
+        const widened = (type: any) => type?.kind === 'literal' ? type.parent : type;
+        const type = widened(this.types.getType(node));
+        const nothing = type?.kind === 'primitive' && type.name === 'void';
+        const result = `__chosen${id}`;
+        if (!nothing)
+            this.hoist(result, type, node);
+        const into = (operand: unknown) => nothing ? statement(this.options, '__E;', operand) : this.assign(result, operand);
+        const read = (name: string) => statement(this.options, `${name};`)['expression'];
+        if (node.type === 'ternary' && !shared)
+        {
+            const choice = statement(this.options, 'if (__E) { } else { }', node.first);
+            choice.thenBranch = into(node.second);
+            choice.elseBranch = into(node.third);
+            this.write(choice);
+        }
+        else
+        {
+            const first = shared ? node.first : node.left;
+            const left = `__left${id}`;
+            this.hoist(left, widened(this.types.getType(first)), node);
+            this.write(this.assign(left, first));
+            if (!nothing)
+                this.write(into(read(left)));
+            const operator = shared ? '??' : node.operator;
+            const choice = statement(this.options, operator === '&&' ? `if (${left}) { }`
+                : operator === '||' ? `if (!${left}) { }` : `if (${left} === undefined || ${left} === null) { }`);
+            choice.thenBranch = into(shared ? node.third : node.right);
+            this.write(choice);
+        }
+        return nothing ? statement(this.options, 'undefined;')['expression'] : read(result);
     }
 
     private add(...statements: Node[]): void

@@ -65,7 +65,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Errors of a module that is imported only for types are no longer reported.
 - [ ] `import.ts` inference turns load exceptions into warnings.
 - [x] `async` works only at module top level (2026-12-14: arrows and nested functions too, and `await` inside `switch`).
-- [ ] `await` inside `&&`, `||`, `??`, `?:` or a `case` value is refused.
+- [x] `await` in the operand of `&&`, `||`, `??` or `?:` that may not run (2026-12-16: written as an `if` around a local, `generator-lowering.ts` `choose`; `src/test/selfhost/await-in-choice.test.ts`). `driver.ts` uses the plain `?:` again.
+- [ ] `await` in a `case` value is refused.
 - [ ] The value awaited from an `async` class method is `any` (annotate it), and so is a `then` callback's parameter; an `any` then meets the `cstring` bug above.
 - [ ] A class cannot extend a runtime array: `extends Array` does not resolve, and in `extends ECMAScriptArray<T>`, `this[i]` fails "Cannot set type".
 - [ ] `A.prototype` is unsupported.

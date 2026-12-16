@@ -1106,14 +1106,9 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
 {
     // `--batch -` reads the lines from standard input as they come, so a caller can wait for a program's result
     // before it sends the next one; a file is read whole
-    let readLine: () => Promise<string | undefined>;
-    if (options.batch === '-')
-        readLine = stdinLineReader(); // (nothing is lost while the compiler loads: what is sent waits in the pipe)
-    else
-    {
-        const text = await fs.readFile(options.batch!, 'utf8');
-        readLine = fileLineReader(text.split('\n'));
-    }
+    const readLine = options.batch === '-'
+        ? stdinLineReader() // (nothing is lost while the compiler loads: what is sent waits in the pipe)
+        : fileLineReader((await fs.readFile(options.batch!, 'utf8')).split('\n'));
     const compiler = await setupCompiler(options, createLoader);
     // the runtime is the same for every program: compiled once
     const session = new CompileSession<any>(compiler.options, isRuntimeSource);
