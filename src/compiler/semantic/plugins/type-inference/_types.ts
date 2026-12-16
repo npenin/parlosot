@@ -214,6 +214,8 @@ export interface ClassType<TNative>
     instanceType: ObjectType<TNative>;   // the shape of `new C()`
     staticType: ObjectType<TNative>;     // the shape of `C` itself
     constructors: FunctionType<TNative>[];
+    /** the `length` of the class as a function: what its declared constructor takes */
+    constructorLength?: number;
     /** a specialization (`Array<number>`): the type arguments it was made with, in the order of the declaration's type parameters */
     appliedTypeArgs?: Type<TNative>[];
     /** a specialization: the generic declaration it was made from (so free parameters in `appliedTypeArgs` can be bound later) */
@@ -1116,4 +1118,11 @@ export function memberNamesWithVisibility(visibility: string, groups: { name: un
             if (parameter.propertyModifiers?.visibility === visibility && typeof parameter.name === 'string')
                 names.add(parameter.name as string);
     return names;
+}
+
+/** `length` of a function: the parameters before the first that may be left out */
+export function declaredLength(parameters: readonly { optional?: boolean | undefined; rest?: boolean | undefined; initializer?: unknown }[]): number
+{
+    const first = parameters.findIndex(parameter => parameter.optional === true || parameter.rest === true || parameter.initializer !== undefined);
+    return first < 0 ? parameters.length : first;
 }

@@ -4,7 +4,7 @@ import { utf8Bytes } from '../../../../shared/utf8.js';
 import { llvmTypesEqual } from '../type-inference/_type-match.js';
 import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
 import { slotType, cast } from '../slots.js';
-import { i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { f64Type, i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
@@ -665,6 +665,20 @@ function isNativeInteger(type: LLVMIRType): boolean
     return type.kind === 'i8' || type.kind === 'i16' || type.kind === 'i32' || type.kind === 'i64';
 }
 
+/** `name` and `length`, as every function has them: not enumerable, not writable */
+export function emitFunctionDescription(context: LLVMCodeGenContext, closure: LLVMIRValue, name: string, length: number): void
+{
+    ensureJSObjectRuntime(context);
+    const props = functionProps(context, closure);
+    defineHidden(context, props, 'name', emitECMAScriptStringLiteral(new ConstantExpression(name), context));
+    defineHidden(context, props, 'length', { kind: 'const-float', value: length, type: f64Type });
+}
+
+function defineHidden(context: LLVMCodeGenContext, object: LLVMIRValue, key: string, value: LLVMIRValue): void
+{
+    call(context, 'JSObject.defineOwn', [object, emitKey(context, key), toPropertySlot(context, value), { kind: 'const-int', value: 4, type: i32Type }]);
+}
+
 /** gives the function `closure` its `prototype` object, whose `constructor` it is, unless it has one */
 export function emitFunctionPrototype(context: LLVMCodeGenContext, closure: LLVMIRValue): void
 {
@@ -779,6 +793,8 @@ export function emitPlainClassSupport(
     defineSingleton(context, className, '__ctor', () => createClassObject(context, className, '__ctor', base), constructorObject =>
     {
         writeProperty(context, constructorObject, 'name', emitECMAScriptStringLiteral(new ConstantExpression(className), context), stringSemantic);
+        if (cls.staticType.kind !== 'object' || !cls.staticType.properties.has('length'))
+            defineHidden(context, constructorObject, 'length', { kind: 'const-float', value: cls.constructorLength ?? 0, type: f64Type });
         // the static methods and accessors, for what only holds the class (`c: typeof Foo`)
         for (const method of staticMethods)
         {

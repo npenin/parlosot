@@ -434,3 +434,50 @@ export function main(): i32
         assert.equal(output, 'base\n3\n');
     });
 });
+
+describe('`name` and `length` of a function', () =>
+{
+    it('are what it is declared with', () =>
+    {
+        const output = runProgram(`
+function add(a: number, b: number = 2): number { return a + b; }
+function none(): void { }
+class A { constructor(a: number, b: number) { } }
+class B extends A { }
+export function main(): i32
+{
+    console.log(add.name, add.length);
+    const g: any = add;
+    console.log(g.name, g.length);
+    const s: string = none.name;
+    console.log(s, none.length);
+    console.log(A.name, A.length, B.length);
+    const c: any = A;
+    console.log(c.name, c.length);
+    return 0 as i32;
+}
+`);
+        assert.equal(output, 'add 1\nadd 1\nnone 0\nA 2 0\nA 2\n');
+    });
+
+    it('are read in a .js module', () =>
+    {
+        const output = runProgram(`
+import { run } from './lib.js';
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, { 'lib.js': `
+function pair(a, b) { return a; }
+export function run()
+{
+    console.log(pair.name, pair.length);
+    const f = pair;
+    console.log(f.name, f.length);
+}
+` });
+        assert.equal(output, 'pair 2\npair 2\n');
+    });
+});

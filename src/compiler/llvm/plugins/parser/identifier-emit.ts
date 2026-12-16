@@ -1,3 +1,4 @@
+import { declaredLength } from '../../../semantic/plugins/type-inference/_types.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMEmitPlugin, LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { Expression, ExpressionLite } from '../../../../parser/expressions/expression.js';
 
@@ -175,7 +176,15 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         // a function name used as a value: a closure around the function
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const semantic = typeContext ? getSemanticType(typeContext, expression) ?? getActiveSemanticVariableType(typeContext, expression.name.toString()) : undefined;
-        const resolved = semantic && typeContext ? resolveLLVMTypeReference(typeContext, semantic) : undefined;
+        let resolved = semantic && typeContext ? resolveLLVMTypeReference(typeContext, semantic) : undefined;
+        // where an `any` is expected the expression is typed `any`: the function is what its name declares
+        if (resolved?.kind !== 'function' && typeContext)
+        {
+            const declared = getActiveSemanticVariableType(typeContext, expression.name.toString());
+            const candidate = declared ? resolveLLVMTypeReference(typeContext, declared) : undefined;
+            if (candidate?.kind === 'function')
+                resolved = candidate;
+        }
         if (resolved?.kind === 'function' && typeContext)
         {
             const lowerPart = (type: Type<any>): LLVMIRType | undefined =>
@@ -186,7 +195,7 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             const returnType = lowerPart(resolved.returnType);
             const parameters = resolved.parameters.map(parameter => ({ name: String(parameter.name), type: lowerPart(parameter.type) }));
             if (returnType && parameters.every(parameter => parameter.type))
-                return context.pass(emitFunctionValue(context, expression.name.toString(), returnType, parameters as { name: string; type: LLVMIRType }[], { arity: resolved.parameters.length, rest: resolved.parameters.some(parameter => parameter.rest === true), usesThis: (resolved as { usesThis?: boolean }).usesThis === true }));
+                return context.pass(emitFunctionValue(context, expression.name.toString(), returnType, parameters as { name: string; type: LLVMIRType }[], { arity: resolved.parameters.length, length: declaredLength(resolved.parameters), rest: resolved.parameters.some(parameter => parameter.rest === true), usesThis: (resolved as { usesThis?: boolean }).usesThis === true }));
         }
         // nothing here has a value: the name of a declaration that only exists at compile time
         const name = expression.name.toString();

@@ -1,5 +1,5 @@
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
-import { emitFunctionPrototype } from './plain-class.js';
+import { emitFunctionDescription, emitFunctionPrototype } from './plain-class.js';
 import { f64Type, i1Type, i32Type, i64Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { emitCall, castArrayValue } from '../parser/array-emit.js';
 import { fromSlot, slotType, toSlot } from '../slots.js';
@@ -353,7 +353,7 @@ export function capturedByLambdas(node: unknown, seen = new Set<object>()): Set<
  * A named function used as a value (`const f = twice`, `apply(twice, 3)`): a closure around a thunk
  * `name.__thunk(env, params...)` that forwards to the function.
  */
-export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean; usesThis?: boolean }): LLVMIRValue
+export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean; usesThis?: boolean; length?: number }): LLVMIRValue
 {
     const thunkName = `${name}.__thunk`;
     const thunkParameters = parameters.map((parameter, i) => ({ name: slotName(i), type: parameter.type }));
@@ -388,14 +388,22 @@ export function emitFunctionValue(context: LLVMCodeGenContext, name: string, ret
         }
     }
     const create = () => emitClosure(context, { name: thunkName, returnType, parameters: [{ name: '__env', type: bytePointer }, ...thunkParameters] }, [], false, shape);
-    return shape ? emitOneFunctionValue(context, context.resolveName(name), shape.usesThis === true, create) : create();
+    if (!shape)
+        return create();
+    // (`Class.method` and its `$static` spelling are the function `method`)
+    const declared = name.slice(name.lastIndexOf('.') + 1).replace('$static', '');
+    return emitOneFunctionValue(context, context.resolveName(name), shape.usesThis === true, created =>
+    {
+        if (boxingEnabled(context))
+            emitFunctionDescription(context, created, declared, shape.length ?? shape.arity);
+    }, create);
 }
 
 /**
  * The one value of a named function, made on first use: `f === f`, and what is put on `f` (`F.prototype.m`) is found again.
  * A function of a `.js` module that reads `this` may be constructed: it gets its `prototype` with it.
  */
-function emitOneFunctionValue(context: LLVMCodeGenContext, symbol: string, usesThis: boolean, create: () => LLVMIRValue): LLVMIRValue
+function emitOneFunctionValue(context: LLVMCodeGenContext, symbol: string, usesThis: boolean, describe: (created: LLVMIRValue) => void, create: () => LLVMIRValue): LLVMIRValue
 {
     const globalName = `${symbol}.__fnvalue`;
     if (!context.module.globals.some(global => (global as { name?: string }).name === globalName))
@@ -419,6 +427,7 @@ function emitOneFunctionValue(context: LLVMCodeGenContext, symbol: string, usesT
     context.currentBlock!.instructions.push({ kind: 'condbr', condition: { kind: 'ssa', name: missing, type: { kind: 'i1' } }, thenLabel: makeLabel, elseLabel: madeLabel }, { kind: 'label', text: makeLabel });
     const created = create();
     context.currentBlock!.instructions.push({ kind: 'store', value: created, ptr: slot });
+    describe(created);
     if (usesThis && context.options.source?.endsWith('.js'))
         emitFunctionPrototype(context, created);
     context.currentBlock!.instructions.push({ kind: 'br', label: madeLabel }, { kind: 'label', text: madeLabel });

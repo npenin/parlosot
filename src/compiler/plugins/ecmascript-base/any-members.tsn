@@ -163,6 +163,14 @@ export class AnyMembers
         throw new Error("argument " + NumberRuntime.toString(index + 1) + " must be " + wanted + " (value tag " + NumberRuntime.toString(tag) + ")");
     }
 
+    /** `value.length`, `name` being that key: a function's is its own property */
+    static lengthOf(value: any, name: ptr): any
+    {
+        if (Value.tagOf(value as Value) === 5)
+            return Value.fromBits(JSObject.functionProps(Value.toPointer(value as Value)).get(name));
+        return Value.lengthOf(value as Value);
+    }
+
     /** `value.name` */
     static read(value: any, name: ptr): any
     {

@@ -366,14 +366,19 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // `.length` of a tagged `any` / `unknown` value: the runtime looks at the tag (array, string)
         if (!isIndexAccess && hookName === 'length' && boxingEnabled(context) && plainSource && isValuePointer(plainSource.type))
         {
-            const lengthOf = ensureFunctionDeclared(context, 'Value.lengthOf');
+            // (the runtime of dynamic members also knows functions, whose `length` is a property)
+            const members = ensureFunctionDeclared(context, 'AnyMembers.lengthOf');
+            const callee = members ? 'AnyMembers.lengthOf' : 'Value.lengthOf';
+            const lengthOf = members ?? ensureFunctionDeclared(context, callee);
             if (lengthOf)
             {
+                // (the key first: SSA numbers follow the order of the instructions)
+                const args = members ? [plainSource, emitKey(context, 'length')] : [plainSource];
                 const result = context.nextSSA();
                 context.currentBlock!.instructions.push({
                     kind: 'call', result,
-                    func: { kind: 'var', name: 'Value.lengthOf', type: { kind: 'function', returnType: lengthOf.returnType, parameters: lengthOf.parameters } },
-                    args: [plainSource], type: lengthOf.returnType,
+                    func: { kind: 'var', name: callee, type: { kind: 'function', returnType: lengthOf.returnType, parameters: lengthOf.parameters } },
+                    args, type: lengthOf.returnType,
                 });
                 return context.pass(convertResult(context, { kind: 'ssa', name: result, type: lengthOf.returnType }, context.getType(expression) ?? valuePointer));
             }

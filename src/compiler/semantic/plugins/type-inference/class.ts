@@ -17,7 +17,7 @@ import type { ClassAccessor, ClassDeclaration, ClassMethod, ClassProperty, State
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
+import { declaredLength, enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
@@ -87,6 +87,8 @@ export class TypeInferenceClassDeclarationPlugin
             const self: ClassType<any> = {
                 kind: 'class',
                 constructors: [],
+                // (the forwarding constructor of a subclass that declares none takes nothing, as in JavaScript)
+                constructorLength: (classDecl.constructor as { implicit?: boolean }).implicit ? 0 : declaredLength(classDecl.constructor!.parameters ?? []),
                 instanceType: {
                     kind: 'object',
                     callSignatures: [],
@@ -544,10 +546,10 @@ function inheritFromBase(classDecl: Located & ClassDeclaration<Type<any>>, conte
         void own;
 
         if ((!classDecl.constructor || isSynthesizedForInitializers(classDecl)) && baseDecl.constructor)
-            (classDecl as { constructor: unknown }).constructor = forwardingConstructor(classDecl, baseDecl);
+            (classDecl as { constructor: unknown }).constructor = { ...(forwardingConstructor(classDecl, baseDecl) as object), implicit: true };
     }
     if (baseDecl && !isNative && (!classDecl.constructor || isSynthesizedForInitializers(classDecl)) && baseDecl.constructor)
-        (classDecl as { constructor: unknown }).constructor = forwardingConstructor(classDecl, baseDecl);
+        (classDecl as { constructor: unknown }).constructor = { ...(forwardingConstructor(classDecl, baseDecl) as object), implicit: true };
     return { type: baseType };
 }
 
