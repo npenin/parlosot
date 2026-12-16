@@ -356,7 +356,7 @@ Stages 0 to 6 are done.
   - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
   - [ ] A plain numeric loop (`loop` workload, 20M iterations of `%` and `*`) is 15x Node (9x with `-O`); `objects` and `classes` are 14x to 15x. Causes not looked into.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
-  - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
+  - [ ] Shapes and their transitions are never freed (weak transitions or pruning). **Not worth doing for now** (2026-12-15, shapes created, counted with temporary counters): each of the 11 bench workloads makes 10 to 24; native `tsn` compiling `hello-world` makes 3,476 (2,696 shared through transitions), about 1 MB of a 324 MB heap at an estimated 300 B each (size not measured). Not measured: a test262 sample, and how many are reachable only through transitions.
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
   - [x] It showed only the first test262 subset: `docs/status.html` now gives the whole-suite run of 2026-12-15 and links the results page.
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
