@@ -1022,7 +1022,7 @@ function compilerArguments(options: CLIOptions): string
 }
 
 /** the text of the UTF-8 bytes `bytes[start..end)` */
-function decodeUtf8(bytes: Uint8Array, start: number, end: number): string
+function decodeUtf8(bytes: number[], start: number, end: number): string
 {
     const parts: string[] = [];
     for (let i = start; i < end;)
@@ -1042,35 +1042,32 @@ function decodeUtf8(bytes: Uint8Array, start: number, end: number): string
 /**
  * The lines of standard input, one `await` at a time: undefined at the end of the input. It reads with `fs.readSync` (blocking: the
  * compiler has nothing else to do while it waits for its next program), which Node and the native compiler both have; the bytes
- * that arrive while the compiler loads wait in the pipe. (The bytes are kept in a `Uint8Array`: a `number[]` of them does not
- * work in native code.)
+ * that arrive while the compiler loads wait in the pipe.
  */
 function stdinLineReader(): () => Promise<string | undefined>
 {
     const chunk = new Uint8Array(65536);
-    let pending = new Uint8Array(65536);
-    let used = 0;
+    let pending: number[] = [];
     let ended = false;
     return async () =>
     {
         for (;;)
         {
-            let newline = -1;
-            for (let i = 0; i < used && newline < 0; i++)
-                if (pending[i] === 10)
-                    newline = i;
-            if (newline >= 0 || (ended && used > 0))
+            const newline = pending.indexOf(10);
+            if (newline >= 0)
             {
-                const end = newline >= 0 ? newline : used;
-                const line = decodeUtf8(pending, 0, end);
-                const rest = newline >= 0 ? newline + 1 : used;
-                for (let i = rest; i < used; i++)
-                    pending[i - rest] = pending[i]!;
-                used -= rest;
+                const line = decodeUtf8(pending, 0, newline);
+                pending = pending.slice(newline + 1);
                 return line;
             }
             if (ended)
-                return undefined;
+            {
+                if (!pending.length)
+                    return undefined;
+                const line = decodeUtf8(pending, 0, pending.length);
+                pending = [];
+                return line;
+            }
             let got = 0;
             try
             {
@@ -1085,20 +1082,10 @@ function stdinLineReader(): () => Promise<string | undefined>
                 continue;
             }
             if (got === 0)
-            {
                 ended = true;
-                continue;
-            }
-            if (used + got > pending.length)
-            {
-                const bigger = new Uint8Array((used + got) * 2);
-                for (let i = 0; i < used; i++)
-                    bigger[i] = pending[i]!;
-                pending = bigger;
-            }
-            for (let i = 0; i < got; i++)
-                pending[used + i] = chunk[i]!;
-            used += got;
+            else
+                for (let i = 0; i < got; i++)
+                    pending.push(chunk[i]!);
         }
     };
 }
@@ -1119,14 +1106,9 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
 {
     // `--batch -` reads the lines from standard input as they come, so a caller can wait for a program's result
     // before it sends the next one; a file is read whole
-    let readLine: () => Promise<string | undefined>;
-    if (options.batch === '-')
-        readLine = stdinLineReader(); // (nothing is lost while the compiler loads: what is sent waits in the pipe)
-    else
-    {
-        const text = await fs.readFile(options.batch!, 'utf8');
-        readLine = fileLineReader(text.split('\n'));
-    }
+    const readLine = options.batch === '-'
+        ? stdinLineReader() // (nothing is lost while the compiler loads: what is sent waits in the pipe)
+        : fileLineReader((await fs.readFile(options.batch!, 'utf8')).split('\n'));
     const compiler = await setupCompiler(options, createLoader);
     // the runtime is the same for every program: compiled once
     const session = new CompileSession<any>(compiler.options, isRuntimeSource);

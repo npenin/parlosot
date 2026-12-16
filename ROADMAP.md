@@ -42,7 +42,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Natively a typed `string | undefined | null` cannot tell `null` from `undefined` (both are a null pointer): `value === undefined` is true of `null`.
 - [ ] `map` over a union of arrays of different element types passes boxed values to the callback while the array holds plain ones (`c ? strings : objects`).
 - [x] `pnpm build:native` broke on main (2b3602e2: `src/cli/driver.ts` imported `node:readline`, which has no native module). `--batch -` now reads standard input with `fs.readSync` (new in native `node:fs`), so Node and native share one path; `src/test/native-imports.test.ts` fails when a file reachable from `src/cli-native.ts` imports a `node:` module with no native implementation. `build:native` (and `-O`) build again, native `tsn` gives Node's IR for hello-world, also through `--batch -`. It checks imports only: another unsupported construct (here `await` inside `?:`) still shows up only when the native build runs.
-- [ ] Native: `pending.indexOf(10)` on a `number[]` filled with `chunk[i]!` from a `Uint8Array` finds nothing (it works on a literal `[1, 10, 3]`); `driver.ts` keeps its stdin bytes in a `Uint8Array` instead.
+- [x] Native: `push` of another numeric type into a `number[]` stored the integer's bits (`indexOf` found nothing, the value printed `NaN`): the element of `push(...items: T)` with `T = number` was not recognised, so nothing converted it (`restElementSemantic`; `src/test/selfhost/array-push-converts.test.ts`). `driver.ts` uses a plain `number[]` again.
+- [ ] `fill` does not compile on a `number[]`: `const k: number[] = [0]; k.fill(1);` fails with "cannot access fill on Array" (seen 2026-12-16).
 - [ ] `examples/hello-libc.tsn` IR of native `tsn` differs from Node's in one file (the `selfhost:check` item below).
 - [ ] Native `tsn` finds the runtime sources (`src/`) and its caches at the paths they had when it was built (`import.meta.url` is resolved at compile time): it can be copied, but not used without that checkout.
 - [ ] Gaps met while building it, not needed by the build (2026-12-14): a program cannot construct `TypeError`; `for (x of await f())` fails ('__source1' across 'yield'); an enum used as a value other than by `Object.keys` / `values` / `entries` writes invalid IR; spreading `map ?? []` in a program that never constructs a `Map` fails to link; `structuredClone` does not handle typed arrays, `ArrayBuffer`, `RegExp` or errors; the `JSON.stringify` replacer is a function only (no key list, no `this`).
@@ -65,7 +66,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Errors of a module that is imported only for types are no longer reported.
 - [ ] `import.ts` inference turns load exceptions into warnings.
 - [x] `async` works only at module top level (2026-12-14: arrows and nested functions too, and `await` inside `switch`).
-- [ ] `await` inside `&&`, `||`, `??`, `?:` or a `case` value is refused.
+- [x] `await` in the operand of `&&`, `||`, `??` or `?:` that may not run (2026-12-16: written as an `if` around a local, `generator-lowering.ts` `choose`; `src/test/selfhost/await-in-choice.test.ts`). `driver.ts` uses the plain `?:` again.
+- [ ] `await` in a `case` value is refused.
 - [ ] The value awaited from an `async` class method is `any` (annotate it), and so is a `then` callback's parameter; an `any` then meets the `cstring` bug above.
 - [ ] A class cannot extend a runtime array: `extends Array` does not resolve, and in `extends ECMAScriptArray<T>`, `this[i]` fails "Cannot set type".
 - [ ] `A.prototype` is unsupported.
@@ -370,7 +372,7 @@ Stages 0 to 6 are done.
   - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
   - [ ] A plain numeric loop (`loop` workload, 20M iterations of `%` and `*`) is 15x Node (9x with `-O`); `objects` and `classes` are 14x to 15x. Causes not looked into.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
-  - [ ] Shapes and their transitions are never freed (weak transitions or pruning).
+  - [ ] Shapes and their transitions are never freed (weak transitions or pruning). **Not worth doing for now** (2026-12-15, shapes created, counted with temporary counters): each of the 11 bench workloads makes 10 to 24; native `tsn` compiling `hello-world` makes 3,476 (2,696 shared through transitions), about 1 MB of a 324 MB heap at an estimated 300 B each (size not measured). Not measured: a test262 sample, and how many are reachable only through transitions.
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
   - [x] It showed only the first test262 subset: `docs/status.html` now gives the whole-suite run of 2026-12-15 and links the results page.
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.

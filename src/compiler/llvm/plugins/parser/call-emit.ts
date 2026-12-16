@@ -74,7 +74,7 @@ function emitRestArray(context: LLVMCodeGenContext, values: LLVMIRValue[], sprea
         if (spread.has(value))
             anySpread = true;
     if (!anySpread)
-        return emitArrayValues(context, values, elementType);
+        return emitArrayValues(context, elementType ? values.map(value => convertElement(context, value, elementType)) : values, elementType);
     const slot = elementType ?? bytePointer;
     const result = emitArrayValues(context, [], slot);
     for (const value of values)
@@ -82,9 +82,27 @@ function emitRestArray(context: LLVMCodeGenContext, values: LLVMIRValue[], sprea
         if (spread.has(value))
             emitAppendAll(context, result, value, slot);
         else
-            emitArrayPush(context, result, [value], slot);
+            emitArrayPush(context, result, [convertElement(context, value, slot)], slot);
     }
     return result;
+}
+
+const numeric = (type: LLVMIRType): boolean => /^(?:[iu](?:8|16|32|64)|float|double)$/.test(type.kind);
+
+/** the numeric type the elements of a rest parameter are, if they are: `push(...items: T)` with `T` replaced by `number` carries the element itself */
+function numericRestElement(type: Type<any>, typeContext: LLVMTypeInferenceContext | undefined): LLVMIRType | undefined
+{
+    const element = restElementSemantic(type) ?? (type.kind === 'primitive' ? type : undefined);
+    const lowered = element && typeContext ? lowerSemanticType(element, typeContext) : undefined;
+    return lowered?.kind === 'native' && numeric(lowered.native) ? lowered.native : undefined;
+}
+
+/** a number as the numeric element type of the array it goes into (`number` takes a `u8` as the same number, not as its bits) */
+function convertElement(context: LLVMCodeGenContext, value: LLVMIRValue, element: LLVMIRType): LLVMIRValue
+{
+    if (!numeric(value.type) || !numeric(element) || irKind(value.type) === irKind(element))
+        return value;
+    return coerceNumeric(value, element, context) ?? value;
 }
 
 /** the name of the method a call expression calls by name (`a.m()`: a constant, `m()`: a parameter expression) */
@@ -1033,8 +1051,9 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         }
         else if (restParameter && aliasFunction)
         {
-            // (as an element of the rest array would be stored: a slot)
-            const item = restValues[0]!;
+            // (as an element of the rest array would be stored: converted to the element type, then a slot)
+            const element = numericRestElement(restParameter.type, typeContext);
+            const item = element ? convertElement(context, restValues[0]!, element) : restValues[0]!;
             argValues.push(toSlot(context, item) ?? item);
         }
         else if (restParameter)
@@ -1045,7 +1064,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 : undefined;
             const elementType = loweredElementType?.kind === 'native'
                 ? loweredElementType.native
-                : restValues[0]?.type;
+                : numericRestElement(restParameter.type, typeContext) ?? restValues[0]?.type;
             argValues.push(emitRestArray(context, restValues, spreadValues, elementType));
         }
 
