@@ -1021,6 +1021,19 @@ export const BuiltInTypes = {
         typeParams: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }],
     } as unknown as FunctionType<PrimitiveKind>,
 } satisfies Record<string, Type<any>>;
+/**
+ * A built-in class that a runtime module declares as `class name extends base {}` with the constructor of `base`: known to
+ * inference before that module is pulled in (see `registerErrorClass`)
+ */
+export function declareBuiltInSubclass(name: string, base: string): void
+{
+    const known = BuiltInTypes as unknown as Record<string, Type<any>>;
+    const parent = known[base] as ClassType<PrimitiveKind>;
+    const copy = (type: Type<any>): ObjectType<PrimitiveKind> => ({ ...(type as ObjectType<PrimitiveKind>), properties: new Map((type as ObjectType<PrimitiveKind>).properties) });
+    const declared: ClassType<PrimitiveKind> = { ...parent, name, superClass: parent, constructors: [], instanceType: copy(parent.instanceType), staticType: copy(parent.staticType) };
+    declared.constructors.push({ ...parent.constructors[0]!, returnType: declared });
+    known[name] = declared;
+}
 /** the element type of an array type: `Array<T>` as a reference, or a specialized array class (which remembers its type arguments) */
 export function arrayElementOf<Kind>(type: Type<Kind> | undefined): Type<Kind> | undefined
 {

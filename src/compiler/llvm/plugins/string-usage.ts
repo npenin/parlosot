@@ -1,4 +1,5 @@
 import { templateOf } from '../../runtime-classes.js';
+import { registeredErrorClasses } from '../../runtime-classes.js';
 import { Expression, type ExpressionLite } from '../../../parser/expressions/expression.js';
 import { runtimeDirectory as runtimeSourceDirectory, runtimeFile, runtimeUrl, fileUrlToPath } from '../../../shared/source-root.js';
 import { ExpressionType } from '../../../parser/expressions/expression-type.js';
@@ -52,9 +53,6 @@ function isHostShim(modulePath: string): boolean
 {
     return /\/node-[a-z]+\.tsn$/.test(modulePath);
 }
-
-/** the standard error classes (error.tsn): a module that names one gets them all */
-const errorClasses = new Set(['Error', 'TypeError']);
 
 export class LLVMStringUsageAnalyzer
     extends PhaseHolder<LLVMIRType, 'llvm-string-usage', StringAnalysisContext, LocatedASTNode, LocatedASTNode, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMStringUsageAnalyzer>
@@ -298,6 +296,8 @@ export class LLVMStringUsageAnalyzer
     /** `try` / `throw` / `Error` / `TypeError` pull in the exception runtime and the standard error classes */
     private injectExceptionsIfNeeded(node: Located & Program<Located & Statement>, context: StringAnalysisContext): void
     {
+        // (a module that names one of the standard error classes, error.tsn, gets them all)
+        const errorClasses = registeredErrorClasses();
         const runtimeDirectory = runtimeSourceDirectory();
         const sourceFileName = (context.executedPhases.parse as { sourceFileName?: string } | undefined)?.sourceFileName;
         const currentModulePath = sourceFileName?.startsWith('file://') ? fileUrlToPath(sourceFileName) : sourceFileName;
@@ -333,7 +333,12 @@ export class LLVMStringUsageAnalyzer
         const imports = (from: string): boolean => node.statements.some(st => st.statementKind === 'import-declaration' && (st as Located & ImportDeclaration).from === from);
         context.stringUsage.usesStringType = true;
         if (!imports(errorPath))
-            node.statements.unshift({ statementKind: 'import-declaration', from: errorPath, imports: [...errorClasses].map(name => ({ alias: name, name })) } as Located & ImportDeclaration);
+        {
+            // (but not a name the module declares itself)
+            const own = new Set(node.statements.map(st => ((st as { declaration?: unknown }).declaration ?? st) as { statementKind?: string; name?: unknown })
+                .filter(st => st.statementKind === 'class-declaration').map(st => st.name));
+            node.statements.unshift({ statementKind: 'import-declaration', from: errorPath, imports: [...errorClasses].filter(name => !own.has(name)).map(name => ({ alias: name, name })) } as Located & ImportDeclaration);
+        }
         if (usesExceptions && !imports(exceptionsPath))
             node.statements.unshift({ statementKind: 'import-declaration', from: exceptionsPath, imports: [{ alias: '#ExceptionRuntime', name: 'ExceptionRuntime' }] } as Located & ImportDeclaration);
     }

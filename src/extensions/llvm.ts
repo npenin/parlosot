@@ -133,7 +133,7 @@ import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 
 // The language runtime is written in the language itself (`src/`, next to `dist/`): which module defines which class.
 const runtimeSource = (file: string): string => runtimeFile(file);
@@ -146,6 +146,7 @@ registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('Error', runtimeSource('error.tsn'));
+registerErrorClass('TypeError');
 registerRuntimeModule('ObjectRuntime', runtimeSource('object-runtime.tsn'));
 registerRuntimeModule('RegExp', runtimeSource('regexp.tsn'));
 registerRuntimeModule('ECMAScriptString', runtimeSource('string.ts'));

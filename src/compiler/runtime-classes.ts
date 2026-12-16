@@ -1,3 +1,4 @@
+import { declareBuiltInSubclass } from './semantic/plugins/type-inference/_types.js';
 /**
  * Runtime classes are configuration, not compiler knowledge: the extension that provides the language runtime
  * says which class implements what (`Array`, ...) and which module defines it. The backend only asks this registry.
@@ -161,4 +162,22 @@ export function registerSingleArgumentAlias(method: string, alias: string): void
 export function singleArgumentAliasOf(method: string): string | undefined
 {
     return singleArgumentAliases.get(method);
+}
+
+const errorClasses = new Set<string>(['Error']);
+
+/**
+ * Registers `name`, a subclass of the error class `base` written in the module that defines `Error`: a module that names
+ * one of the registered error classes gets them imported, and inference knows them before that.
+ */
+export function registerErrorClass(name: string, base = 'Error'): void
+{
+    declareBuiltInSubclass(name, base);
+    errorClasses.add(name);
+}
+
+/** the registered error classes, `Error` first */
+export function registeredErrorClasses(): ReadonlySet<string>
+{
+    return errorClasses;
 }
