@@ -33,5 +33,17 @@
     "compileErrors": 44757,
     "crashed": 2270,
     "timedOut": 5
+  },
+  {
+    "date": "2026-12-17",
+    "kind": "full",
+    "commit": "d4fd5a90",
+    "total": 101775,
+    "passed": 6947,
+    "skipped": 43913,
+    "failed": 5366,
+    "compileErrors": 44391,
+    "crashed": 1150,
+    "timedOut": 8
   }
 ]

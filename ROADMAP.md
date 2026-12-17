@@ -144,9 +144,12 @@ Encoding and memory:
 
 → `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Re-run on 2026-12-16 (3bf0eacd): **6,202 (6.1%)**, run score 10.7%; 4,628 fail, 44,757 compile errors, 2,270 crashes, 5 timeouts; 27 min.
-One test per program for the crashed ones gives **6,614 pass** and 1,354 crashes: a program that dies between tests marks the rest of its batch crashed.
-Against 12-15, two tests stopped passing (`Math` as a value is now a compile error), so `passing.txt` was not updated.
+Full run on 2026-12-17 (d4fd5a90): **6,947 (6.8%)**, run score 12.0%; 5,366 fail, 44,391 compile errors, 1,150 crashes, 8 timeouts; 22 min on 4 jobs,
+no hang. 745 more tests pass than on 12-16 (3bf0eacd: 6,202) and none of those stopped passing. Run one per program, the 1,158 crashes and timeouts
+are the same, so the crash column no longer over-counts. Two tests that passed on 12-15 still do not (`built-ins/Array/isArray/15.4.3.2-1-8.js`,
+`Math` as a value), and two more of `passing.txt` (`language/expressions/bitwise-not/S11.4.8_A3_T4.js`, `BigInt` not inferred), so it is not updated.
+Of the crashes, 798 have `JSObject.set` as their top frame (lldb, one test per program). `JSObject` code is the top frame of 905.
+
 - [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
   script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
   not report run again in a fresh process (a test is blamed only when it was the first to run there; a program that dies before reaching it is rebuilt
