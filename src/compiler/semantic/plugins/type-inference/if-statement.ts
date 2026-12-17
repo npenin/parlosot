@@ -7,6 +7,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { applyFacts, factsOf } from './_narrowing.js';
+import type { Type } from './_types.js';
 
 export class TypeInferenceIfStatementWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & IfStatement, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>
@@ -91,10 +92,57 @@ export class TypeInferenceIfStatementWalkerPlugin
                     }
                 }
 
+                // `if (typeof x !== 'string') x = x.name;`: both ways out leave `x` a string
+
+                else if (facts.length)
+                {
+                    const assigned = lastAssignment(statement.thenBranch);
+                    for (const fact of facts)
+                    {
+                        if (assigned?.name !== fact.key)
+                            continue;
+                        // (only a primitive: joining two object types would need a union the backend has not seen)
+                        const kind = primitiveKind(fact.whenFalse);
+                        if (!kind || primitiveKind(context.getType(assigned.value)) !== kind)
+                            continue;
+                        const existing = context.lookupVariable(fact.key);
+                        context.registerVariable({
+                            name: fact.key,
+                            type: fact.whenFalse,
+                            declaredType: existing?.declaredType ?? existing?.type,
+                            mutable: existing?.mutable ?? false,
+                            exported: false,
+                        });
+                    }
+                }
+
                 return context;
             }
         )
 {
+}
+
+/** the variable a branch assigns last, with the expression it gives it */
+function lastAssignment(branch: Statement): { name: string; value: ExpressionLite } | undefined
+{
+    const block = branch as { statementKind?: string; statements?: Statement[] };
+    const last = (block.statementKind === 'block' ? block.statements?.[block.statements.length - 1] : branch) as { statementKind?: string; expression?: ExpressionLite } | undefined;
+    if (last?.statementKind !== 'expression' || last.expression?.type !== ExpressionType.AssignmentExpression)
+        return undefined;
+    const { left, right } = last.expression as unknown as { left: ExpressionLite & { name?: unknown }; right: ExpressionLite };
+    return typeof left.name === 'string' ? { name: left.name, value: right } : undefined;
+}
+
+/** `string`, `number` or `boolean` when every value of the type is one; undefined for anything else */
+function primitiveKind(type: Type<any> | undefined): string | undefined
+{
+    switch (type?.kind)
+    {
+        case 'primitive': return type.name === 'string' || type.name === 'number' || type.name === 'boolean' ? type.name : undefined;
+        case 'literal': return primitiveKind(type.parent);
+        case 'class': return type.name === 'String' ? 'string' : undefined;
+        default: return undefined;
+    }
 }
 
 /** Conservative, sound-by-construction: only ever says "yes, this block
