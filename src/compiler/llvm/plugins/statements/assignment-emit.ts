@@ -75,13 +75,17 @@ export class AssignmentEmitter
     private anyKeyTarget(left: MemberExpression<any, any, any>, context: LLVMCodeGenContext): boolean
     {
         const member = left.member as { type?: string; value?: unknown };
-        if (member.type === ExpressionType.ConstantExpression)
-            return false;
-        const memberType = context.getType(left.member);
-        if (!memberType || memberType.kind === 'i32' || memberType.kind === 'double' || memberType.kind === 'i64' || memberType.kind === 'i8' || memberType.kind === 'i1')
-            return false;
         const type = context.getType(left.source);
-        return !!type && isValuePointer(type);
+        if (!type || !isValuePointer(type))
+            return false;
+        // an index of an `any` value: only the box knows whether it holds an array or an object (an `unknown` is not written through)
+        const source = this.semanticTypeOf(left.source, context);
+        const isAny = source?.kind === 'primitive' && source.name === 'any';
+        const memberType = context.getType(left.member);
+        const isNumber = memberType?.kind === 'i32' || memberType?.kind === 'double' || memberType?.kind === 'i64' || memberType?.kind === 'i8';
+        if (member.type === ExpressionType.ConstantExpression)
+            return isAny && typeof member.value === 'number';
+        return !!memberType && memberType.kind !== 'i1' && (isAny || !isNumber);
     }
 
     /** `Class.field = ...` where `Class` is a plain class: the static property lives on its constructor object */
@@ -274,7 +278,7 @@ export class AssignmentEmitter
             if (!keyResult.success || !isValue(keyResult.output))
                 return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.left.loc) : keyResult;
             const stored = convertArgument(context, concreteForSlot(context, rightResult.output, this.semanticTypeOf(expression.right, context)), valuePointer);
-            callBoxRuntime(context, 'AnyMembers.write', [objectResult.output, emitDynamicKey(context, keyResult.output), stored], { kind: 'void' });
+            callBoxRuntime(context, 'AnyMembers.writeByKey', [objectResult.output, convertArgument(context, keyResult.output, valuePointer), stored], { kind: 'void' });
             return context.pass(previousValue ?? rightResult.output);
         }
         else if (expression.left instanceof MemberExpression && this.staticTarget(expression.left, context))

@@ -15,7 +15,7 @@ import type { ASTNoPhaseSupport, PipelineContext } from '../../../../pipeline/ty
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ExpressionLite } from '../../../../parser/expressions/index.js';
 import { functionProps, isFunctionValue, classOf, callMethod, callAccessor, emitDynamicKey, asPlainObject, asPointer, emitSingletonAccessor, plainClassOf, readProperty, readPropertyByKey, emitKey } from '../statements/plain-class.js';
-import { undefinedFor, convertResult, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
+import { undefinedFor, convertArgument, convertResult, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
 import { boxingEnabled, callBoxRuntime, callValueFunction, dynamicMembersEnabled, isValuePointer, valuePointer } from '../value-emit.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { erasedSlotType, getActiveSemanticVariableType, getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
@@ -403,6 +403,15 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
 
         // `o[key]` on a boxed value (`unknown` narrowed to an object by a type guard) with a string key: the box holds a plain object
         const keyType = isIndexAccess ? context.getType(expression.member) : undefined;
+        // `value[key]` where the box and the key are known only at run time: the box may hold an array or a string as well as an object
+        if (isIndexAccess && isTaggedBox(plainSource) && dynamicMembersEnabled(context) && isRuntimeKey(keyType) && !classOf(context, expression.source))
+        {
+            const keyResult = walker.emit(expression.member as ASTNode as LocatedASTNode, context, walker);
+            if (!keyResult.success || !isValue(keyResult.output))
+                return keyResult.success ? context.reportRecoverableError('The property key did not produce a value', expression.loc) : keyResult;
+            const read = callBoxRuntime(context, 'AnyMembers.readByKey', [plainSource!, convertArgument(context, keyResult.output, valuePointer)], valuePointer);
+            return context.pass(convertResult(context, read, context.getType(expression) ?? valuePointer));
+        }
         let boxedObject: LLVMIRValue | undefined = undefined;
         if (isIndexAccess && isTaggedBox(plainSource) && keyType?.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value' || propertyKeyFunctionOf(String(keyType.to.name))))
             boxedObject = asPlainObject(context, plainSource!);
@@ -721,6 +730,12 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
 }
 
 /** a pointer to the tagged box `class.Value` (what an `any` / `unknown` value is) */
+/** a key only the run time can tell from an index: a string, or a tagged value */
+function isRuntimeKey(type: LLVMIRType | undefined): boolean
+{
+    return type?.kind === 'ptr' && type.to.kind === 'struct' && (type.to.name === 'class.ECMAScriptString' || type.to.name === 'class.Value');
+}
+
 function isTaggedBox(value: LLVMIRValue | undefined): boolean
 {
     if (!value)

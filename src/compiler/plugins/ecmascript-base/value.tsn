@@ -444,6 +444,12 @@ export class Value
                 return undefined as Value;
             return Value.fromPointer(3, text.charAt(index as u32) as ptr);
         }
+        // a plain object holds a number key under its text (`o[1]` is `o['1']`)
+        if (tag === 4)
+        {
+            const object = Value.toPointer(value) as Record<string, any>;
+            return object[NumberRuntime.toString(index)] as Value;
+        }
         return undefined as Value;
     }
 

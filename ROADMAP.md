@@ -271,7 +271,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     values); `Object.create(null)` has them too (no `Object.prototype` on the chain); a function's `length` / `name` are not own properties;
     `toLocaleString` of a number or an array; `f.hasOwnProperty(..)` on a statically typed function is a compile error; `String(o)` and
     `'' + o` ignore an object's own `toString`, as does `toString()` on an instance typed as a class without one when a subclass has one.
-  - [ ] In a `.js` function, `for (var i ...) arr[i]` reads `undefined` (`let` works; found 2026-12-17, not looked into).
+  - [x] `a[i]` with a key known only at run time (a `var` index is `any`; 2026-12-17): the box was taken to hold a plain object, so arrays and
+    strings read `undefined` and writes threw. Reads, writes (also `a[0] = 5` on an `any`) and calls `fns[i]()` now ask the value what it
+    holds (`AnyMembers.readByKey` / `writeByKey`; a write past the end fills with `undefined`, there are no holes). Also in `.tsn` on `any`.
+    Tests: `src/test/selfhost/dynamic-index.test.ts`.
+  - [ ] Seen on the way, not fixed:
+    - `fns[0]()` (a constant index) on an `any` array: "0 is not a function".
+    - A `var` with a type annotation in `.tsn` is hoisted without it, so it is `any` (`var n: i32 = 1; n = 'x'` compiles).
+    - In a runtime module, `x < a || y > (b)` is parsed as a generic call.
   - [ ] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
