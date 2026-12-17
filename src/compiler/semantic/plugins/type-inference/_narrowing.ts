@@ -83,7 +83,7 @@ function typeofNarrowFact(negated: boolean, key: PropertyKey | undefined, tag: T
     const tagValue = (tag as { value?: unknown }).value;
     if (typeof tagValue !== 'string') return undefined;
     const operandKey = key.slice(7);
-    const current = lookup(operandKey);
+    let current = lookup(operandKey);
     // `unknown`/`any` narrows to the primitive a typeof tag names (the false branch stays as it was)
     if (current?.kind === 'primitive' && (current.name === 'unknown' || current.name === 'any'))
     {
@@ -91,6 +91,9 @@ function typeofNarrowFact(negated: boolean, key: PropertyKey | undefined, tag: T
         if (!primitive) return undefined;
         return negated ? { key: operandKey, whenTrue: current, whenFalse: primitive } : { key: operandKey, whenTrue: primitive, whenFalse: current };
     }
+    // a property declared with a generic alias (`name: Target<T>`) reads as a reference to it: narrow the union it stands for
+    for (let guard = 0; current?.kind === 'typeRef' && guard < 4; guard++)
+        current = current.base ?? resolve?.(current);
     if (current?.kind !== 'union') return undefined;
     const matching = current.members.filter(member => typeofTag(member, resolve) === tagValue);
     const rest = current.members.filter(member => typeofTag(member, resolve) !== tagValue);

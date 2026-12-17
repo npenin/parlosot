@@ -16,4 +16,13 @@ describe('types read through typeof and keyof', () =>
         const out = runProgram(`import { puts } from 'std:libc';\ninterface Named { size: number; }\nfunction twice(value: number | Named): number { if (typeof value !== 'number') value = value.size; return value * 2; }\nexport function main(): i32 { puts('' + (twice(2) + twice({ size: 3 })) + '\\n'); return 0 as i32; }\n`);
         assert.equal(out, '10\n');
     });
+
+    it('`typeof` narrows a property declared with an imported generic alias', () =>
+    {
+        const out = runProgram(`import { puts } from 'std:libc';\nimport type { Param } from './b.js';\nfunction length(param: Param<i32>): i32 { if (typeof param.name !== 'string') return 0 as i32; return param.name.length as i32; }\nexport function main(): i32 { puts('' + length({ name: 'abc' }) + '\\n'); return 0 as i32; }\n`, {
+            'a.ts': `export class NewExpression<T> { x: i32 = 1; }\n`,
+            'b.ts': `import type { NewExpression } from './a.js';\nexport type Target<T> = string | NewExpression<T>;\nexport interface Param<T> { readonly name: Target<T>; }\n`,
+        });
+        assert.equal(out, '3\n');
+    });
 });
