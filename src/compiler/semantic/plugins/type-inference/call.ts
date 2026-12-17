@@ -190,6 +190,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     return context.pass(arg as any) as any;
                 expression.source = arg as any;
                 expression.method = Object.assign(new ConstantExpression('toString'), { loc: expression.loc }) as any;
+                // the text of the value, not a call of a `toString` it may bring (which the emit would look up)
+                (expression as { textOfValue?: boolean }).textOfValue = true;
                 (expression.arguments as unknown[]).length = 0;
                 // the argument was inferred just above: walking it again could trip over what the first walk rewrote (`new B().n`)
                 (expression as { sourceInferred?: boolean }).sourceInferred = argResult.success;

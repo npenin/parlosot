@@ -721,12 +721,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return this.emitPlainMethodCall(expression, methodName, heldStatic.type, functionProps(context, sourceValue), context, walker);
         if (unionMethod && sourceValue)
             return this.emitPlainMethodCall(expression, methodName, unionMethod, sourceValue, context, walker);
-        // `x.toString()` on a value nothing declares `toString` for: an `any` box asks its tag, a plain object is `[object Object]`
-        if (sourceValue && expression.source && !staticClassName && methodName === 'toString' && !expression.arguments?.length && !plainMember)
+        // `x.toString()` on a value nothing declares `toString` for. An object may still bring one: then it is called as any member below.
+        if (sourceValue && expression.source && !staticClassName && methodName === 'toString' && !expression.arguments?.length && !plainMember
+            && !declaresMember(context, expression.source, methodName))
         {
-            if (boxingEnabled(context) && isValuePointer(sourceValue.type))
+            const mayBringOne = dynamicMembersEnabled(context) && !(expression as { textOfValue?: boolean }).textOfValue && isObjectOrAny(context, expression.source);
+            if (boxingEnabled(context) && isValuePointer(sourceValue.type) && !mayBringOne)
                 return context.pass(callValueFunction(context, 'toString', [sourceValue], { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } }));
-            if (sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject')
+            if (sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject' && !mayBringOne)
                 return context.pass(emitECMAScriptStringLiteral(new ConstantExpression('[object Object]'), context));
         }
         // `object.f(x)` where `f` is a function-valued property of a plain object (literal / interface); a boxed receiver holds such an object
@@ -738,9 +740,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 return calleeSignature(typeContext, getSemanticType(typeContext, expression.method), expression.arguments as ExpressionLite[]) ? asPlainObject(context, sourceValue!) : undefined;
             })();
         // what the box holds may be no plain object at all (an array, a string, a Map): asked at run time
-        const box = boxedReceiver && dynamicMembersEnabled(context) ? sourceValue : undefined;
+        let box = boxedReceiver && dynamicMembersEnabled(context) ? sourceValue : undefined;
         if (boxedReceiver)
             sourceValue = boxedReceiver;
+        // a member the type of a plain object does not declare: it may hold no function of that name, which the runtime answers for
+        if (!box && sourceValue && !staticClassName && !plainClass && dynamicMembersEnabled(context) && boxingEnabled(context)
+            && sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject'
+            && (expression.method as unknown as { type: unknown }).type === 'const' && lacksMember(context, expression.source, methodName))
+            box = boxValue(context, sourceValue);
         if (sourceValue && !staticClassName && !plainClass && !classOf(context, expression.source)
             && sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject')
         {
@@ -1709,6 +1716,35 @@ const anyFunctionType: FunctionType<any> = {
 } as FunctionType<any>;
 
 /** the methods `JSObject` itself defines (`JSObject.get`, ...): a call of one of those is a direct call, any other name is looked up on the object */
+/** the static type of `node`, references resolved */
+function receiverType(context: LLVMCodeGenContext, node: unknown): Type<any> | undefined
+{
+    const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
+    const semantic = typeContext && node ? getSemanticType(typeContext, node as never) : undefined;
+    return semantic && typeContext ? resolveLLVMTypeReference(typeContext, semantic) : undefined;
+}
+
+/** `node` is typed as an object that has the member `name` */
+function declaresMember(context: LLVMCodeGenContext, node: unknown, name: string): boolean
+{
+    const type = receiverType(context, node);
+    return type?.kind === 'object' && type.properties.has(name);
+}
+
+/** `node` is typed as an object, which has no member `name` */
+function lacksMember(context: LLVMCodeGenContext, node: unknown, name: string): boolean
+{
+    const type = receiverType(context, node);
+    return type?.kind === 'object' && !type.properties.has(name);
+}
+
+/** what holds `node` may be an object with members of its own: its type does not say it is a primitive or a class of the runtime */
+function isObjectOrAny(context: LLVMCodeGenContext, node: unknown): boolean
+{
+    const type = receiverType(context, node);
+    return type?.kind === 'object' || type?.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown');
+}
+
 function isRuntimeObjectMethod(methodName: string): boolean
 {
     return methodName === 'get' || methodName === 'set' || methodName === 'has' || methodName === 'remove' || methodName === 'assign' || methodName === 'create' || methodName === 'keys' || methodName === 'values' || methodName === 'entries';

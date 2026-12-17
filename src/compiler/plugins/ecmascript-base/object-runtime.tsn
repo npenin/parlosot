@@ -184,7 +184,7 @@ export class ObjectRuntime
     }
 
     /** a property key (a string value, or what it reads as) as the C string the property table is keyed by */
-    private static keyOf(key: Value): ptr
+    static keyOf(key: Value): ptr
     {
         const text = Value.toString(key) as unknown as ECMAScriptString;
         const length = text.byteLength;

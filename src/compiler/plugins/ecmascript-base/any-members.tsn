@@ -100,6 +100,47 @@ function removeAt(items: ECMAScriptArray<JSValue>, index: number): void
     SlotValues.removeAt(items, index);
 }
 
+/** the array index `name` reads as (digits, no leading zero), else -1 */
+function arrayIndex(name: ECMAScriptString): number
+{
+    const length = name.byteLength;
+    const bytes = name.data;
+    if (length === (0 as u32) || length > (9 as u32) || length > (1 as u32) && bytes[0 as u32] === (48 as u8))
+        return 0 - 1;
+    let index = 0 as u32;
+    for (let i = 0 as u32; i < length; i++)
+    {
+        const digit = bytes[i] as u32;
+        if (digit > (57 as u32) || digit < (48 as u32))
+            return 0 - 1;
+        index = index * (10 as u32) + (digit - (48 as u32));
+    }
+    return index as number;
+}
+
+/** the own property `key` of `value`: its attributes (js-object.tsn: 1 enumerable, 2 writable, 4 configurable), or -1 when there is none */
+function ownAttributes(value: Value, key: Value): number
+{
+    const tag = Value.tagOf(value);
+    const pointer = Value.toPointer(value);
+    // ToPropertyKey: a symbol is its own key, anything else its text
+    const name = Value.propertyKeyText(key);
+    if (tag === 5)
+        return JSObject.attributesOf(JSObject.functionProps(pointer), ObjectRuntime.keyOf(name as unknown as Value));
+    if (tag === 4 && (pointer as JSObject).isPlain())
+        return JSObject.attributesOf(pointer as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
+    // an array (also one held where an object is declared) or a string: its indices and `length`
+    if (tag !== 3 && tag !== 8 && !(tag === 4 && (pointer as JSObject).header === (8 as u32)))
+        return 0 - 1;
+    if (name === "length")
+        return tag === 3 ? 0 : 2;
+    const length = tag === 3 ? (pointer as ECMAScriptString).length as number : (pointer as ECMAScriptArray<JSValue>).length as number;
+    const index = arrayIndex(name as unknown as ECMAScriptString);
+    if (index < 0 || index >= length)
+        return 0 - 1;
+    return tag === 3 ? 1 : 7;
+}
+
 export class AnyMembers
 {
     /** whether `value.name(..)` is the call of a function the object holds (the compiler makes that call) */
@@ -233,6 +274,9 @@ export class AnyMembers
             const what: string = tag === 9 ? "null" : "undefined";
             throw new Error("Cannot read properties of " + what + " (reading '" + method + "')");
         }
+        // the methods every value has from `Object.prototype`, which no class of ours has a version of
+        if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")
+            return AnyMembers.onObject(value, name, method, args);
         if (method === "toString" && tag !== 8)
             return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);
@@ -245,7 +289,43 @@ export class AnyMembers
         const members = Value.membersOf(value as Value);
         if (members && members.hasMethod(method))
             return members.call(value, method, args);
+        if (method === "valueOf" || method === "toLocaleString")
+            return AnyMembers.onObject(value, name, method, args);
         throw notAFunction(method);
+    }
+
+    /** `value.name(args)` for a method of `Object.prototype`, `value` having no function of that name */
+    private static onObject(value: any, name: ptr, method: string, args: any[]): any
+    {
+        const tag = Value.tagOf(value as Value);
+        // (a property of that name which is no function hides the built-in)
+        if (tag === 4 && (Value.toPointer(value as Value) as JSObject).has(name))
+            throw notAFunction(method);
+        if (method === "valueOf")
+            return value;
+        if (method === "toLocaleString")
+        {
+            // (a number's is written for a locale: not supported)
+            if (tag === 2)
+                throw notAFunction(method);
+            // the object's own `toString`, if it brings one
+            if (AnyMembers.isOwnCall(value, ObjectRuntime.keyOf("toString" as unknown as Value)))
+                return AnyMembers.onFunction(Value.fromBits((Value.toPointer(value as Value) as JSObject).get(ObjectRuntime.keyOf("toString" as unknown as Value))), "call", [value]);
+            return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
+        }
+        const argued = argument(args, 0);
+        if (method === "isPrototypeOf")
+        {
+            if (tag !== 4 || Value.tagOf(argued) !== 4)
+                return Value.fromBoolean(false);
+            const object = Value.toPointer(argued) as JSObject;
+            return Value.fromBoolean(object.isPlain() && object.inherits(Value.toPointer(value as Value) as JSObject));
+        }
+        const attributes = ownAttributes(value as Value, argued);
+        if (method === "hasOwnProperty")
+            return Value.fromBoolean(attributes >= 0);
+        // (the first bit: enumerable)
+        return Value.fromBoolean(attributes >= 0 && (attributes as u32) % (2 as u32) === (1 as u32));
     }
 
     /** `fn.call(receiver, ...args)` / `fn.apply(receiver, list)` where `fn` is only known at run time */
@@ -374,6 +454,8 @@ export class AnyMembers
             AnyMembers.sort(items, argument(args, 0));
             return Value.fromPointer(8, items as ptr);
         }
+        if (method === "valueOf")
+            return Value.fromPointer(8, items as ptr);
         throw notAFunction(method);
     }
 
@@ -511,6 +593,8 @@ export class AnyMembers
             }
             return boxArray(parts);
         }
+        if (method === "valueOf" || method === "toLocaleString")
+            return boxText(value);
         throw notAFunction(method);
     }
 }

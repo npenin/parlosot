@@ -250,6 +250,18 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     values that are both only `any` still works on doubles).
   - [ ] `BigInt`: `asIntN` / `asUintN`, `toString(radix)`; division by zero and a negative exponent throw `TypeError`
     (should be `RangeError`).
+- [x] `Object.prototype` methods callable on values (2026-12-17): `hasOwnProperty`, `propertyIsEnumerable`, `isPrototypeOf`, `valueOf`,
+  `toLocaleString` and `toString` are built-in members in `any-members.tsn`; a function the object holds under the name is called first. A
+  plain-object member its static type does not declare is checked at run time (it segfaulted, and `toString` printed `[object Object]` over an
+  object's own). On the 758 runs that failed with "`hasOwnProperty` is not a function": 570 pass, 188 fail, only these runs re-run.
+  - [ ] The rest of the 188: getter / setter identity through `getOwnPropertyDescriptor`; `Date.prototype` members are not own properties; keys
+    that need ToPrimitive (`new Number(123)`, an object with `toString`); the `var` index bug below.
+  - [ ] Still not as JavaScript: reading the methods as values (`Object.prototype.hasOwnProperty.call`, `typeof o.toString`: built-ins as
+    values); `Object.create(null)` has them too (no `Object.prototype` on the chain); a function's `length` / `name` are not own properties;
+    `toLocaleString` of a number or an array; `f.hasOwnProperty(..)` on a statically typed function is a compile error; `String(o)` and
+    `'' + o` ignore an object's own `toString`, as does `toString()` on an instance typed as a class without one when a subclass has one.
+  - [ ] In a `.js` function, `for (var i ...) arr[i]` reads `undefined` (`let` works; found 2026-12-17, not looked into).
+  - [ ] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
