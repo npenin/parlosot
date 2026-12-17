@@ -48,6 +48,10 @@ function referencedNames(node: unknown, names: Set<string>, seen = new Set<objec
     }
     if (node.type === 'param' && typeof node.name === 'string')
         names.add(node.name);
+    // `new C()`: the class may be one of the list's own (a value, when it captures)
+    const constructed = (node.callExpression as { method?: { value?: unknown; name?: unknown } } | undefined)?.method;
+    if (constructed && typeof (constructed.name ?? constructed.value) === 'string')
+        names.add((constructed.name ?? constructed.value) as string);
     for (const key of Object.keys(node))
         if (!notCode.has(key))
             referencedNames(node[key], names, seen);
@@ -154,7 +158,7 @@ function bindingPositions(statements: unknown[], bindings: Statement[], start: n
             const statement = statements[i] as Node;
             if (used === statements.length && referencedNames(statement, new Set()).has(name))
                 used = i;
-            if (statement.statementKind === 'variable-declaration' && typeof statement.name === 'string' && needed.has(statement.name))
+            if ((statement.statementKind === 'variable-declaration' || statement.statementKind === 'class-declaration') && typeof statement.name === 'string' && needed.has(statement.name))
                 position = i + 1;
         }
         // (and not before a sibling it refers to, which comes before it in `bindings`)

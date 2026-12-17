@@ -12,6 +12,7 @@ import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { zeroValue } from '../erasure.js';
 import { assignedNames, declareParameter } from './parameters.js';
+import { emitCapturedClass } from './captured-class.js';
 import { emitPlainClassSupport, ensureJSObjectRuntime, jsObjectStruct } from './plain-class.js';
 import { ensureArrayType } from '../parser/array-emit.js';
 import { emitVtableInit, semanticClass } from './vtable.js';
@@ -64,6 +65,11 @@ export class ClassDeclarationEmitPlugin
 
     emit(classDecl: Located & ClassDeclaration<LLVMIRType>, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult
     {
+        if ((classDecl as { capturing?: boolean }).capturing)
+        {
+            const captured = semanticClass(context, classDecl.name);
+            return captured ? emitCapturedClass(classDecl, captured, context, walker) : context.reportRecoverableError(`Unknown class '${classDecl.name}'`, classDecl.loc);
+        }
         const isExported = classDecl.modifiers.visibility === 'public';
 
         const contextWithTypeState = context as LLVMCodeGenContext &
@@ -527,7 +533,8 @@ export class ClassDeclarationEmitPlugin
                         const emitted = walker.emit(classDecl.extends as unknown as LocatedASTNode, context, walker);
                         return emitted?.success && emitted.output && isValue(emitted.output) ? emitted.output : undefined;
                     }
-                    : undefined);
+                    : undefined,
+                (classDecl as { sourceName?: string }).sourceName ?? classDecl.name);
         }
         else if (semantic?.virtualSlots)
             emitVtableInit(context, classDecl.name, semantic, {

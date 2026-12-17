@@ -17,7 +17,7 @@ export function emitInstanceofOperator(context: LLVMCodeGenContext, operands: Bi
         const className = (expression.right as unknown as { name?: unknown }).name;
         const cls = typeof className === 'string' ? lookupRegisteredClass(className) : undefined;
         // `x instanceof v`, where `v` is a value: the function it holds says at run time
-        if (typeof className !== 'string' || !cls && !declareRuntimeFunction(context, `Value.is${className}`))
+        if (typeof className !== 'string' || cls?.capturing || !cls && !declareRuntimeFunction(context, `Value.is${className}`))
         {
             const tested = operands.left();
             if (!tested.success || !isValue((tested.output as LLVMIRValue)))

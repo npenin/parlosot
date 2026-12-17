@@ -302,7 +302,7 @@ export function collectNames(node: unknown, declared: Set<string>, referenced: S
     // a name written where a type is expected can be a value's (`x instanceof c`); one that is no local is never captured
     if ((candidate as { kind?: string }).kind === 'typeRef' && typeof candidate.name === 'string')
         referenced.add(candidate.name);
-    if (candidate.statementKind === 'variable-declaration' && typeof candidate.name === 'string')
+    if ((candidate.statementKind === 'variable-declaration' || (candidate.statementKind === 'class-declaration' && (candidate as { capturing?: boolean }).capturing)) && typeof candidate.name === 'string')
         declared.add(candidate.name);
     // a nested function has names of its own: of what it uses, only what it does not declare is used from outside it
     if (candidate.type === 'function-declaration')
@@ -323,6 +323,29 @@ export function collectNames(node: unknown, declared: Set<string>, referenced: S
         collectNames(child, declared, referenced, seen);
 }
 
+/** what the methods and the constructor of a class that captures use from outside themselves (nothing for any other node) */
+export function namesCapturedByClass(node: unknown): Set<string>
+{
+    const result = new Set<string>();
+    // (the type of such a class is marked `capturing` too)
+    const declaration = node as { statementKind?: string; capturing?: boolean; methods?: unknown[]; constructor?: unknown; extends?: { name?: unknown } };
+    if (declaration.statementKind !== 'class-declaration' || !declaration.capturing || !declaration.methods)
+        return result;
+    for (const member of [declaration.constructor, ...declaration.methods] as { parameters?: { name?: unknown }[]; body?: unknown }[])
+    {
+        const declared = new Set<string>((member.parameters ?? []).map(parameter => String(parameter.name)));
+        const referenced = new Set<string>();
+        collectNames(member.body, declared, referenced);
+        for (const name of referenced)
+            if (!declared.has(name))
+                result.add(name);
+    }
+    // `super` reads the base class
+    if (typeof declaration.extends?.name === 'string')
+        result.add(declaration.extends.name);
+    return result;
+}
+
 /** names of variables some lambda inside `node` uses from outside itself: these must live on the heap */
 export function capturedByLambdas(node: unknown, seen = new Set<object>()): Set<string>
 {
@@ -333,6 +356,9 @@ export function capturedByLambdas(node: unknown, seen = new Set<object>()): Set<
             return;
         seen.add(value);
         const candidate = value as { type?: string; name?: unknown; parameters?: { name?: unknown }[]; body?: unknown };
+        // the members of a class that captures are closures too
+        for (const name of namesCapturedByClass(value))
+            result.add(name);
         if (candidate.type === 'function-declaration' && typeof candidate.name === 'string' && candidate.name.startsWith('anonymous<'))
         {
             const declared = new Set<string>((candidate.parameters ?? []).map(parameter => String(parameter.name)));

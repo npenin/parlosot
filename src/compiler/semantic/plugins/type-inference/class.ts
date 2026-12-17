@@ -1,4 +1,5 @@
 import { adoptRuntimeArrayMembers } from './_runtime-array.js';
+import { localBaseClasses } from '../../../plugins/statements/local-classes.js';
 import { contextualizeLambdas } from './_implicit-casts.js';
 import { bindReferences } from './_declare.js';
 import { resolveDeclared } from './interface.js';
@@ -69,6 +70,10 @@ export class TypeInferenceClassDeclarationPlugin
             registerTypeParams(classDecl.types);
             for (const method of classDecl.methods)
                 registerTypeParams(method.generic);
+            const capturing = !!(classDecl as { capturing?: boolean }).capturing;
+            const modifiers = classDecl.modifiers as { isValue?: boolean; isOwned?: boolean } | undefined;
+            if (capturing && (isNative || modifiers?.isValue || modifiers?.isOwned))
+                return context.reportRecoverableError(`${isNative ? 'native' : modifiers?.isOwned ? 'owned' : 'value'} class '${(classDecl as { sourceName?: string }).sourceName ?? classDecl.name}' cannot use variables of its function`, (classDecl as unknown as { loc?: never }).loc as never);
             const typeParamNames = new Set(((classDecl.types ?? []) as { name?: string }[]).map(param => param.name));
             const base = inheritFromBase(classDecl, context, composer, isNative);
             if (base?.failed)
@@ -114,7 +119,8 @@ export class TypeInferenceClassDeclarationPlugin
                 privateMembers: memberNamesWithVisibility('private', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 protectedMembers: memberNamesWithVisibility('protected', [classDecl.properties, classDecl.methods, classDecl.accessors] as never, classDecl.constructor?.parameters as never),
                 typeParams: (classDecl.types ?? []) as any,
-                ...monomorphicOriginOf(classDecl)
+                ...monomorphicOriginOf(classDecl),
+                ...(capturing ? { capturing } : {}),
             }
             if (accessors.size || base?.type.accessors)
             {
@@ -514,7 +520,8 @@ function inheritFromBase(classDecl: Located & ClassDeclaration<Type<any>>, conte
         return inheritFromConstructorValue(classDecl, extendsNode, context, composer);
 
     const variable = context.lookupVariable(baseName);
-    const baseDecl = findClassDeclaration(context, baseName, variable?.type.kind === 'typeRef' ? variable.type.modulePath : undefined);
+    const baseDecl = (localBaseClasses.get(classDecl) as (Located & ClassDeclaration<any>) | undefined)
+        ?? findClassDeclaration(context, baseName, variable?.type.kind === 'typeRef' ? variable.type.modulePath : undefined);
     // a base class of ANOTHER module is not inferred here (its names are not in scope): its module infers it, or its declaration is read lazily (import cycles)
     const moduleStatements = (context as { moduleProgram?: { statements?: unknown[] } }).moduleProgram?.statements;
     const declaredHere = !moduleStatements || moduleStatements.some(statement => statement === baseDecl

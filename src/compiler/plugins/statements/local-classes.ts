@@ -7,7 +7,8 @@
  * of the function that moves too is fine). One difference remains: ECMAScript makes a new class each time the
  * declaration runs, here every call shares one.
  *
- * A class that uses the function's own names stays where it is (`liftLocalClasses` returns those).
+ * A class that uses the function's own names stays where it is, marked `capturing`: each evaluation of its
+ * declaration makes a new class there, whose methods are closures (llvm/plugins/statements/captured-class.ts).
  */
 import path from 'node:path';
 import type { Statement } from '../../../parser/statements/index.js';
@@ -99,6 +100,10 @@ function freeNames(declaration: Node): Set<string>
         eachChild(node, visit);
     };
     visit(declaration);
+    // `extends B`: the base is a name the class reads too
+    const base = (declaration.extends as { name?: unknown } | undefined)?.name;
+    if (typeof base === 'string')
+        used.add(base);
     for (const name of declared)
         used.delete(name);
     used.delete(declaration.name as string);
@@ -122,12 +127,17 @@ function statementLists(scope: Node, lists: Statement[][]): void
 
 let nextLocalClass = 0;
 
+/** the declaration of the base of a class that captures, when it is a local class too: those are not found among the module's statements */
+export const localBaseClasses = new WeakMap<object, Node>();
+
 /** lifts the local classes of `program` that use nothing of their function (see above); returns those left in place */
 export function liftLocalClasses(program: { statements: Statement[] }, modulePath: string): Node[]
 {
     const slug = path.basename(modulePath).replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_]/g, '_');
     const captured: Node[] = [];
     const seen = new Set<Node>();
+    /** the local classes, by the name they are renamed to */
+    const renamed = new Map<string, Node>();
 
     /** `outer`: the names of the enclosing function scopes; `lifted` collects the classes to declare at module level */
     const visit = (node: Node, outer: Set<string>[], lifted: Node[]): void =>
@@ -179,12 +189,15 @@ export function liftLocalClasses(program: { statements: Statement[] }, modulePat
         const renames = new Map<string, string>();
         for (const entry of local)
         {
+            const name = `${entry.declaration.name}$${slug}${nextLocalClass++}`;
+            renames.set(entry.declaration.name, name);
+            renamed.set(name, entry.declaration);
             if (!moving.has(entry.declaration.name))
             {
+                (entry.declaration as { capturing?: boolean }).capturing = true;
                 captured.push(entry.declaration);
                 continue;
             }
-            renames.set(entry.declaration.name, `${entry.declaration.name}$${slug}${nextLocalClass++}`);
             entry.list.splice(entry.list.indexOf(entry.declaration as unknown as Statement), 1);
             lifted.push(entry.declaration);
         }
@@ -207,6 +220,13 @@ export function liftLocalClasses(program: { statements: Statement[] }, modulePat
             program.statements.splice(i, 0, ...(lifted as unknown as Statement[]));
             i += lifted.length;
         }
+    }
+    for (const declaration of captured)
+    {
+        const base = (declaration.extends as { name?: unknown } | undefined)?.name;
+        const found = typeof base === 'string' ? renamed.get(base) : undefined;
+        if (found)
+            localBaseClasses.set(declaration, found);
     }
     return captured;
 }

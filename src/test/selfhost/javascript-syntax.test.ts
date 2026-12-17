@@ -110,7 +110,7 @@ export function main(): i32
         assert.equal(out, '9 other\n');
     });
 
-    it('a class declared in a function may use the variables of the function', { todo: 'a local class that captures is not lifted yet' }, () =>
+    it('a class declared in a function may use the variables of the function', () =>
     {
         const out = runProgram(`
 function make(base: number): number
