@@ -13,7 +13,7 @@ function cli(args: string[])
 {
     const script = `const { runCli, reportFatal } = await import('./dist/cli/driver.js');
 const { StaticExtensionLoader } = await import('./dist/cli/static-extension-loader.js');
-runCli(process.argv.slice(1), () => new StaticExtensionLoader()).catch(reportFatal);`;
+runCli(process.argv.slice(1), () => new StaticExtensionLoader()).catch(reportFatal).then(code => { process.exitCode = code; });`;
     return spawnSync(process.execPath, ['--input-type=module', '-e', script, '--', ...args], { cwd: root, encoding: 'utf8' });
 }
 

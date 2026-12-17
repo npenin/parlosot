@@ -95,6 +95,8 @@ interface CLIOptions
     batch?: string | undefined;
     /** `--log <file>`: in a batch, where a program's messages go */
     log?: string | undefined;
+    /** set when the arguments already end the program (`--help`, a bad value): the code to end with */
+    exitCode?: number | undefined;
 }
 
 /** `any` runs anywhere: WebAssembly for the LLVM backend, JavaScript as it is */
@@ -134,7 +136,8 @@ function parseArgs(args: string[]): CLIOptions
             {
                 console.error(`Unknown target: ${target}`);
                 console.error(`Available: ${Object.values(CompilationTarget).join(', ')}`);
-                process.exit(1);
+                options.exitCode = 1;
+                return options;
             }
         } else if (arg === '--arch')
         {
@@ -145,7 +148,8 @@ function parseArgs(args: string[]): CLIOptions
             {
                 console.error(`Unknown architecture: ${arch}`);
                 console.error(`Available: ${architectures.join(', ')}`);
-                process.exit(1);
+                options.exitCode = 1;
+                return options;
             }
         } else if (arg === '--runtime')
         {
@@ -156,7 +160,8 @@ function parseArgs(args: string[]): CLIOptions
             {
                 console.error(`Unknown runtime: ${runtime}`);
                 console.error('Available: libc, musl');
-                process.exit(1);
+                options.exitCode = 1;
+                return options;
             }
         } else if (arg === '--no-gc')
         {
@@ -200,7 +205,8 @@ function parseArgs(args: string[]): CLIOptions
             {
                 console.error(`Unknown preset: ${preset}`);
                 console.error(`Available: none, minimal, basic, full`);
-                process.exit(1);
+                options.exitCode = 1;
+                return options;
             }
         } else if (arg === '-r' || arg === '--run')
         {
@@ -217,7 +223,8 @@ function parseArgs(args: string[]): CLIOptions
         } else if (arg === '-h' || arg === '--help')
         {
             printHelp();
-            process.exit(0);
+            options.exitCode = 0;
+            return options;
         } else if (!arg.startsWith('-'))
         {
             options.source = arg;
@@ -228,7 +235,7 @@ function parseArgs(args: string[]): CLIOptions
     if (unsupported)
     {
         console.error(unsupported);
-        process.exit(1);
+        options.exitCode = 1;
     }
 
     return options;
@@ -443,15 +450,14 @@ function moduleText(ir: LLVMIRModule, loader: ExtensionLoader<LLVMIRType>): Retu
     return llvmSerialize(ir, loader);
 }
 
-async function runPipeline(options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<void>
+async function runPipeline(options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<number>
 {
     const compiler = await setupCompiler(options, createLoader);
 
     //TODO move the compiler options building elsewhere so we don't have to instantiate a compiler to get options
     const result = ImportResolverAnalyzer.importModule(path.resolve(compiler.options.source), compiler.options);
 
-    if (!await writeProgram(result, compiler.options, options))
-        process.exit(1);
+    return await writeProgram(result, compiler.options, options) ? 0 : 1;
 }
 
 /** the modules a program is made of, shared ones included (`CompileSession`) */
@@ -1102,7 +1108,7 @@ function fileLineReader(lines: string[]): () => Promise<string | undefined>
  * program, as on a command line; the batch's own arguments come first (`-c`, ...). One `tsn-batch {...}` line per program
  * says how it went.
  */
-async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<boolean>
+async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<number>
 {
     // `--batch -` reads the lines from standard input as they come, so a caller can wait for a program's result
     // before it sends the next one; a file is read whole
@@ -1122,6 +1128,9 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
             continue;
         index++;
         const job = parseArgs([...batchArgs, ...(JSON.parse(line) as string[])]);
+        // (arguments a command line would stop at stop the batch too)
+        if (job.exitCode !== undefined)
+            return job.exitCode;
         const jobStarted = Date.now();
         let success = false;
         let error: string | undefined;
@@ -1164,17 +1173,22 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
         allCompiled &&= success;
         console.log(`tsn-batch ${JSON.stringify({ job: index, source: job.source, success, ms: Date.now() - jobStarted, ...(error ? { error: error.split('\n')[0] } : {}) })}`);
     }
-    return allCompiled;
+    return allCompiled ? 0 : 1;
 }
 
 // ============================================================================
 // Main
 // ============================================================================
 
-/** `args`: the command line after the program's name */
-export async function runCli(args: string[], createLoader: () => CliExtensionLoader): Promise<void>
+/**
+ * `args`: the command line after the program's name. Returns the exit code, for the entry point to set: nothing here calls
+ * `process.exit`, which can deadlock Node while it joins its threads.
+ */
+export async function runCli(args: string[], createLoader: () => CliExtensionLoader): Promise<number>
 {
     const options = parseArgs(args);
+    if (options.exitCode !== undefined)
+        return options.exitCode;
 
     // Auto-detect compiler.config.json if no config specified
     if (!options.configPath)
@@ -1197,7 +1211,7 @@ export async function runCli(args: string[], createLoader: () => CliExtensionLoa
                 batchArgs.push(args[i]!);
         if (options.configPath && !args.includes('-c') && !args.includes('--config'))
             batchArgs.push('-c', options.configPath);
-        process.exit(await runBatch(batchArgs, options, createLoader) ? 0 : 1);
+        return runBatch(batchArgs, options, createLoader);
     }
 
     // (read first, so that a missing file is the first thing reported)
@@ -1211,20 +1225,20 @@ export async function runCli(args: string[], createLoader: () => CliExtensionLoa
         if (!options.source)
         {
             console.error('The --import-tree option requires an input file path.');
-            process.exit(1);
+            return 1;
         }
 
         const report = await buildImportGraph(path.resolve(options.source));
         console.log(renderImportTree(report));
-        process.exit(report.cycles.length > 0 ? 1 : 0);
+        return report.cycles.length > 0 ? 1 : 0;
     }
 
     // Run compilation pipeline
-    await runPipeline(options, createLoader);
+    return runPipeline(options, createLoader);
 }
 
-/** reports an error no part of the driver handled, and ends the program */
-export function reportFatal(err: unknown): void
+/** reports an error no part of the driver handled, and returns the exit code of the program */
+export function reportFatal(err: unknown): number
 {
     if (err instanceof Error)
     {
@@ -1237,5 +1251,5 @@ export function reportFatal(err: unknown): void
     {
         console.error('Fatal error:', err);
     }
-    process.exit(1);
+    return 1;
 }

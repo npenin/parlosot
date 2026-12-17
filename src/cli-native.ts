@@ -9,6 +9,9 @@ import { StaticExtensionLoader } from './cli/static-extension-loader.js';
 export function main(): i32
 {
     // (a native program's `argv` starts with the program: there is no script name before the arguments)
-    runCli(process.argv.slice(1), () => new StaticExtensionLoader()).catch(reportFatal);
+    // (the native runtime has no `process.exitCode`, and no deadlock in `exit`: it ends with the code once the compile is over)
+    runCli(process.argv.slice(1), () => new StaticExtensionLoader())
+        .catch(reportFatal)
+        .then(code => { process.exit(code); });
     return 0 as i32;
 }

@@ -75,10 +75,14 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
 - [ ] Some compiler files fail to compile alone (module order).
 - [x] Add a per-test timeout: one compile hung for hours at 0% CPU, cause unknown (2026-12-13: `src/test/support/hang-guard.ts`; the cause of that hang is still unknown).
-  - [ ] One cause found (2026-12-17, node 25.7): a Node deadlock in `process.exit`. `DisposePlatform` joins the V8 worker threads
-    while a background baseline compile waits for the main thread to collect garbage. Sampled 3 times in about 1,300 runs of one
-    rejected program under load (12 at a time); in `pnpm test` it shows as 2 tests of `ownership-*` killed by the hang guard,
-    different ones each run. Not the compiler's code; not reported to Node.
+  - [x] One cause found and avoided (2026-12-17, node 25.7): a Node deadlock in `process.exit`. `DisposePlatform` joins the V8
+    worker threads while a background baseline compile waits for the main thread to collect garbage. The CLI no longer calls
+    it: `runCli` returns the code and the entry points set `process.exitCode` (`cli-exit-code.test.ts`); the native entry,
+    which has no `process.exitCode`, calls `process.exit` at the end. 3,000 rejected compiles, 12 at a time: 7 hung before, 0
+    after. The bug itself is Node's (not reported): other callers of `process.exit` can still meet it.
+  - [ ] The `TypedArray` methods added for `i32[]` are compiled by every program (the string runtime uses `TypedArray<u8>`):
+    about 12% more compile CPU time and 45 MB more memory for a small program (measured on a rejected one, cache warm). This
+    is what made the deadlock above frequent.
 - [x] Module cache can make a second compile differ (`typed-array.ll changed when compiled again`, 2026-12-13): the SSA counter is global, so the temporaries of a module that loads another while it is lowered went on from the other's end when that one was compiled, and not when it came from the cache. A cache with a dependency's entry but not its user's (a killed build) showed it. `emit` now puts the counter back; `module-cache.test.ts` removes each entry in turn.
 - [x] `pnpm test` could hang (2026-12-13): the `node --test` parent loops in `#drainRawBuffer` when a test process's output ends inside a report message. `--test-force-exit` does it when the process exits with output still in the pipe (reproduced with a failing test and a busy parent, node 25.7); hand-written bytes reproduce it every time (node 24.0.2 and 25.7). The scripts now use `src/test/support/run-tests.ts` (one process per file, no pipe, no `--test`); `run-tests.test.ts` covers it. Not reported to Node. `test:watch` still uses `node --test`.
 - [ ] The self-compile comparison (compiler outputs of the native-built and the Node-built compiler) is not part of the test suite.
