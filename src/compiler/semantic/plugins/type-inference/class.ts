@@ -255,7 +255,8 @@ export class TypeInferenceClassDeclarationPlugin
                     kind: 'function' as const,
                     parameters: method.parameters.map(p => ({
                         name: p.name,
-                        optional: p.optional ?? false,
+                        // (as for a class another module declares: _declare.ts)
+                        optional: !!p.optional || (p as { initializer?: unknown }).initializer !== undefined,
                         type: p.declaredType!,
                         rest: p.rest ?? false
                     })),

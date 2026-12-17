@@ -22,6 +22,7 @@ import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascr
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { exportOfModule } from './_declare.js';
+import { isJavaScriptModule } from './_javascript.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
 import { bindAliasParam, findClassDeclaration, resolveClassType, lookupTypeAliasParams, lookupRegisteredAlias } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
@@ -928,6 +929,11 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     returnType = { kind: 'typeRef', name: returnType.name, base: returnType.genericOrigin, typeArgs: returnType.appliedTypeArgs } as Type<any>;
 
                 context.setType(expression, withPredicateFact(expression, returnType, context.getType(expression.method), context));
+
+                // JavaScript passes `undefined` for an argument left out; the typed source has to write it, as in TypeScript
+                const missing = callableParameters && !isJavaScriptModule(context) ? missingArgument(expression.arguments, callableParameters) : undefined;
+                if (missing)
+                    return context.reportRecoverableError(`Missing argument '${String(missing.name)}' in the call of '${String(methodName)}'`, expression.loc);
             }
 
             if (callableParameters)
@@ -968,6 +974,16 @@ export class TypeInferenceCallExpressionWalkerPlugin
             return context;
         })
 {
+}
+
+/** the first parameter a call leaves without a value although it has no `?`, no default and is not `...rest` */
+function missingArgument(args: readonly unknown[], parameters: ParamDescriptor<any>[]): ParamDescriptor<any> | undefined
+{
+    if (args.some(argument => (argument as { type?: string }).type === 'spread'))
+        return undefined;
+    const written = parameters[0] && String(parameters[0].name) === 'this' ? parameters.slice(1) : parameters;
+    return written.slice(args.length).find(parameter => !parameter.optional && !parameter.rest
+        && !(parameter.type?.kind === 'primitive' && parameter.type.name === 'void'));
 }
 
 /** `Alias<A, B>` where `type Alias<X, Y> = (..) => ..`: the function type with the arguments substituted (the alias may be declared in a module this one does not import) */

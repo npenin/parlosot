@@ -241,19 +241,30 @@ export class ECMAScriptString
         }
     }
 
-    charAt(index: u32): ECMAScriptString
+    /** an argument left out (plain JavaScript) or `undefined` arrives as no string at all: it reads as the text `undefined` */
+    static text(value: ECMAScriptString): ECMAScriptString
     {
-        if (index < 0 || index >= this.strLength)
+        if (value === undefined)
+            return "undefined" as unknown as ECMAScriptString;
+        return value;
+    }
+
+    // (a `number`: an index left out is NaN, which is position 0, and stays apart from -1, which is out of range)
+    charAt(index: number): ECMAScriptString
+    {
+        const at = index !== index ? 0 : index;
+        if (at < 0 || at >= this.strLength)
         {
             return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
-        return this.createSubstring(index, (index + 1) as u32);
+        return this.createSubstring(at as u32, (at + 1) as u32);
     }
 
     // the code point at character `index`; NaN when out of range. Positions count code points, so a character
     // outside the BMP is one position here (JavaScript reports its two surrogates).
-    charCodeAt(index: number): number
+    charCodeAt(position: number): number
     {
+        const index = position !== position ? 0 : position;
         if (index < 0 || index >= this.strLength)
         {
             // the global `NaN` is not in scope in the runtime
@@ -264,8 +275,9 @@ export class ECMAScriptString
     }
 
     // the code point at character `index` (decoded from UTF-8); -1 when out of range (JS: undefined)
-    codePointAt(index: number): number
+    codePointAt(position: number): number
     {
+        const index = position !== position ? 0 : position;
         if (index < 0 || index >= this.strLength)
             return 0 - 1;
 
@@ -305,6 +317,7 @@ export class ECMAScriptString
     {
         const length = this.strLength as number;
         const last = end ?? length;
+        if (start !== start) start = 0;
         const s = (start < 0 ? 0 : start > length ? length : start) as u32;
         const e = (last < 0 ? 0 : last > length ? length : last) as u32;
 
@@ -537,6 +550,7 @@ export class ECMAScriptString
     // UTF-8 is self-synchronizing: a byte match is always on a character boundary
     indexOf(needle: ECMAScriptString, fromIndex: u32 = 0 as u32): u32
     {
+        needle = ECMAScriptString.text(needle);
         let startPos = fromIndex;
         if (startPos < 0) startPos = 0 as u32;
         if (startPos > this.strLength) startPos = this.strLength;
@@ -555,6 +569,7 @@ export class ECMAScriptString
     // Pure algorithmic lastIndexOf - compilable to LLVM
     lastIndexOf(searchString: ECMAScriptString, fromIndex: u32 = this.strLength): u32
     {
+        searchString = ECMAScriptString.text(searchString);
         const size = this.byteLength as u32;
         const needleSize = searchString.byteLength as u32;
         if (needleSize === 0) return (fromIndex < this.strLength ? fromIndex : this.strLength) as u32;
@@ -580,6 +595,7 @@ export class ECMAScriptString
     // Pure algorithmic startsWith - compilable to LLVM
     startsWith(searchString: ECMAScriptString, position: u32 = 0 as u32): boolean
     {
+        searchString = ECMAScriptString.text(searchString);
         let pos = position;
         if (pos < 0) pos = 0 as u32;
         if (pos > this.strLength) return searchString.byteLength === 0;
@@ -590,6 +606,7 @@ export class ECMAScriptString
     // Pure algorithmic endsWith - compilable to LLVM
     endsWith(searchString: ECMAScriptString, endPosition: u32 = this.strLength): boolean
     {
+        searchString = ECMAScriptString.text(searchString);
         const end = this.byteOffset((endPosition < this.strLength ? endPosition : this.strLength) as u32);
         const size = searchString.byteLength as u32;
 
@@ -601,7 +618,8 @@ export class ECMAScriptString
     // Pure algorithmic repeat - compilable to LLVM
     repeat(count: u32): ECMAScriptString
     {
-        if (count === 0)
+        // (-1: left out, which JavaScript reads as 0)
+        if (count === 0 || count === (-1 as u32))
         {
             return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }
@@ -758,9 +776,10 @@ export class ECMAScriptString
     }
 
     // Pure algorithmic padStart - compilable to LLVM
-    padStart(targetLength: u32, padString: ECMAScriptString): ECMAScriptString
+    padStart(targetLength: u32, padString: ECMAScriptString = " " as unknown as ECMAScriptString): ECMAScriptString
     {
-        if (targetLength <= this.strLength || padString.strLength === 0)
+        // (-1: left out)
+        if (targetLength === (-1 as u32) || targetLength <= this.strLength || padString.strLength === 0)
         {
             return this;
         }
@@ -769,9 +788,9 @@ export class ECMAScriptString
     }
 
     // Pure algorithmic padEnd - compilable to LLVM
-    padEnd(targetLength: u32, padString: ECMAScriptString): ECMAScriptString
+    padEnd(targetLength: u32, padString: ECMAScriptString = " " as unknown as ECMAScriptString): ECMAScriptString
     {
-        if (targetLength <= this.strLength || padString.strLength === 0)
+        if (targetLength === (-1 as u32) || targetLength <= this.strLength || padString.strLength === 0)
         {
             return this;
         }
@@ -800,6 +819,8 @@ export class ECMAScriptString
     // Pure algorithmic replace (first occurrence) - compilable to LLVM
     replace(searchValue: ECMAScriptString, replaceValue: ECMAScriptString): ECMAScriptString
     {
+        searchValue = ECMAScriptString.text(searchValue);
+        replaceValue = ECMAScriptString.text(replaceValue);
         const index = this.indexOf(searchValue);
         if (index === -1)
         {
@@ -815,6 +836,8 @@ export class ECMAScriptString
     // Pure algorithmic replaceAll - compilable to LLVM
     replaceAll(searchValue: ECMAScriptString, replaceValue: ECMAScriptString): ECMAScriptString
     {
+        searchValue = ECMAScriptString.text(searchValue);
+        replaceValue = ECMAScriptString.text(replaceValue);
         if (searchValue.strLength === 0)
         {
             return this;

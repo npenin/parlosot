@@ -162,7 +162,7 @@ export class RegExp
     patternLength: number;
     cursor: number;
 
-    constructor(source: ECMAScriptString, flags: ECMAScriptString = "")
+    constructor(source: ECMAScriptString = "(?:)", flags: ECMAScriptString = "")
     {
         this.source = source;
         this.flags = flags;
@@ -909,6 +909,7 @@ export class RegExp
     // `exec`: the groups as strings (index 0 = whole match) or undefined. `matchIndex` = `result.index`.
     exec(input: ECMAScriptString): RegExpExecArray
     {
+        input = ECMAScriptString.text(input);
         this.subject = input.buffer;
         this.subjectLength = input.buffer.length as number;
         let start = 0;
@@ -966,6 +967,7 @@ export class RegExp
     // every match from the start: the groups of each (a global scan whatever the flags; `lastIndex` and `global` are restored)
     matchAll(input: ECMAScriptString): ECMAScriptString[][]
     {
+        input = ECMAScriptString.text(input);
         const out: ECMAScriptString[][] = [];
         const wasGlobal = this.global;
         const saved = this.lastIndex;
@@ -987,6 +989,7 @@ export class RegExp
     // `input.match(re)`: the groups of the first match, or all whole matches when the regex is global; undefined when nothing matches
     match(input: ECMAScriptString): ECMAScriptString[]
     {
+        input = ECMAScriptString.text(input);
         if (!this.global)
         {
             const saved = this.lastIndex;
@@ -1006,6 +1009,7 @@ export class RegExp
     // `input.search(re)`: the index of the first match, -1 when there is none
     search(input: ECMAScriptString): number
     {
+        input = ECMAScriptString.text(input);
         const saved = this.lastIndex;
         const wasGlobal = this.global;
         const wasSticky = this.sticky;
@@ -1069,6 +1073,8 @@ export class RegExp
     // `input.replace(re, text)` (first match, or every match when the regex is global) and `replaceAll`
     replace(input: ECMAScriptString, replacement: ECMAScriptString): ECMAScriptString
     {
+        input = ECMAScriptString.text(input);
+        replacement = ECMAScriptString.text(replacement);
         const wasGlobal = this.global;
         const saved = this.lastIndex;
         this.global = true;
@@ -1097,6 +1103,7 @@ export class RegExp
     // `input.split(re)`: the pieces between matches (an empty match splits nothing)
     split(input: ECMAScriptString): ECMAScriptString[]
     {
+        input = ECMAScriptString.text(input);
         const out: ECMAScriptString[] = [];
         const length = input.length as number;
         const wasGlobal = this.global;
