@@ -1,3 +1,4 @@
+import { arrayLayoutOf } from '../../semantic/plugins/type-inference/_implicit-casts.js';
 import { stringifyNumberOperand } from '../operator-types/concatenation.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from './string-type.js';
 export { ECMAScriptStringMarker, ecmascriptStringType };
@@ -234,7 +235,9 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
             const plain = rightType?.kind === 'literal' ? rightType.parent : rightType;
             // `any` / a type parameter is converted by the inference (`value.toString()`)
             // (`U[]` is a reference without a base too, and is not text yet)
-            const isArray = plain?.kind === 'typeRef' && (plain.name === 'Array' || !!plain.name?.startsWith('Array<') || !!plain.name?.endsWith('[]'));
+            const isArray = plain?.kind === 'typeRef' && (plain.name === 'Array' || !!plain.name?.startsWith('Array<') || !!plain.name?.endsWith('[]'))
+                // (nor is an `i32[]`, a `TypedArray<i32>`, however it is named)
+                || !!arrayLayoutOf(plain, undefined)?.raw;
             const isStringLike = !isArray && (!plain || isTextual(plain));
             const literal = right as { type?: string; value?: unknown; loc?: unknown };
             // a number / boolean literal is converted right here

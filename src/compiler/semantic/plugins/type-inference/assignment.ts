@@ -8,6 +8,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
 import { unknownType, type Type } from './_types.js';
+import { contextualizeObjectLiteral } from './_implicit-casts.js';
 
 export class TypeInferenceAssignmentExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & AssignmentExpression, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType', (expression: LocatedASTNode): expression is Located & AssignmentExpression =>
@@ -31,6 +32,9 @@ export class TypeInferenceAssignmentExpressionWalkerPlugin
                 if (targetType?.kind === 'typeRef' && targetType.typeArgs?.length)
                     context.setType(expression.right, targetType);
             }
+
+            else
+                contextualizeObjectLiteral(expression.right, context.getType(expression.left), context);
 
             const rightType = context.getType(expression.right);
             const leftType = context.getType(expression.left);

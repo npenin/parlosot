@@ -232,6 +232,8 @@ registerBoxTag('Set', 11);
 registerBoxTag('Symbol', 12);
 registerBoxTag('RegExp', 13);
 registerBoxTag('BigInt', 14);
+// (every element type shares it: the array records its own format)
+registerBoxTag('TypedArray', 15);
 registerTypeofName('BigInt', 'bigint');
 registerTypeofName('Symbol', 'symbol');
 registerPropertyKeyFunction('Symbol', 'Symbol.keyText');

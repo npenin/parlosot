@@ -317,6 +317,38 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             && node.newType === '[';
     }
 
+    /** a literal with a spread, built by appending: the array, or what stopped it */
+    private emitAppendedLiteral(expression: Located & NewExpression<any>, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, loweredElementType: LLVMIRType, mixedElements: boolean, semanticType: Type<any> | undefined): LLVMIRValue | CompilerResult
+    {
+        const result = emitArrayValues(context, [], loweredElementType);
+        for (const entry of expression.init)
+        {
+            const source = entry.source as unknown as { type?: string; source?: ASTNode; argument?: ASTNode };
+            const isSpread = source.type === 'spread';
+            const valueNode = (isSpread ? source.source ?? source.argument : entry.source) as unknown as LocatedASTNode;
+            const emitted = walker.emit(valueNode, context, walker);
+            if (!emitted?.success || !emitted.output || !isValue(emitted.output))
+                return context.reportRecoverableError('Array element did not produce an LLVM value', expression.loc);
+            if (isSpread)
+                emitAppendAll(context, result, emitted.output, loweredElementType);
+            else if (mixedElements)
+            {
+                // elements of different types are slots, as in a literal without a spread: a number is a double first
+                let element = emitted.output;
+                const isBooleanElement = (element.type as { kind: string }).kind === 'i1';
+                const absent = element as { undefinedLiteral?: boolean };
+                const unionHasNumber = semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union'
+                    && (semanticType.typeArgs[0] as { members: { kind: string; name?: string }[] }).members.some(member => member.kind === 'primitive' && member.name === 'number');
+                if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
+                    element = coerceNumeric(element, f64Type, context) ?? element;
+                emitArrayPush(context, result, [toSlot(context, element) ?? element], loweredElementType);
+            }
+            else
+                emitArrayPush(context, result, [coerceElement(context, emitted.output, loweredElementType)], loweredElementType);
+        }
+        return result;
+    }
+
     /** `[1, 2]` where a `TypedArray<T>` is declared: built in place (`length`, then `data` of `length * stride` bytes holding the elements raw), `undefined` when it is not one */
     private emitTypedArrayLiteral(expression: Located & NewExpression<any>, semanticType: Type<any> | undefined, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, typeContext: LLVMTypeInferenceContext): CompilerResult | undefined
     {
@@ -338,6 +370,16 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
         const width = strideOf(element.native);
         if (width === undefined)
             return undefined;
+        const call = (name: string, parameter: { name: string; type: LLVMIRType }, argument: LLVMIRValue) =>
+            callTypedArray(context, structType, name, lowered.native, parameter, argument);
+        // `[...a, 1]`: appended into an array first, which the class then copies (`TypedArray.fromValues`)
+        if (expression.init.some(entry => (entry.source as { type?: string }).type === 'spread'))
+        {
+            const appended = this.emitAppendedLiteral(expression, context, walker, element.native, false, undefined);
+            if ('success' in appended)
+                return appended;
+            return context.pass(call('fromValues', { name: 'items', type: appended.type }, appended));
+        }
         const values: LLVMIRValue[] = [];
         for (const entry of expression.init)
         {
@@ -347,17 +389,8 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             values.push(coerceElement(context, emitted.output, element.native));
         }
         // the array (and its buffer) is made by the class itself, `TypedArray.ofLength(n)`; the elements are then stored through its `data`
-        const factory = `${String(structType.name).replace(/^%?class\./, '')}.ofLength`;
         const lengthType: LLVMIRType = { kind: 'u32' };
-        if (!context.module.functions.some(func => func.name === factory))
-            context.module.functions.push({ kind: 'function', name: factory, returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }], blocks: [], linkage: 'external' });
-        const made = context.nextSSA();
-        context.currentBlock!.instructions.push({
-            kind: 'call', result: made, type: lowered.native,
-            func: { kind: 'var', name: factory, type: { kind: 'function', returnType: lowered.native, parameters: [{ name: 'length', type: lengthType }] } },
-            args: [{ kind: 'const-int', value: values.length, type: lengthType }],
-        });
-        const typedInstance: LLVMIRValue = { kind: 'ssa', name: made, type: lowered.native };
+        const typedInstance = call('ofLength', { name: 'length', type: lengthType }, { kind: 'const-int', value: values.length, type: lengthType });
         const dataField = context.nextSSA();
         context.currentBlock!.instructions.push({
             kind: 'gep', result: dataField, type: structType, ptr: typedInstance,
@@ -410,33 +443,8 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
         // `[...xs, 1, ...ys]`: built by appending
         if (expression.init.some(entry => (entry.source as { type?: string }).type === 'spread'))
         {
-            const result = emitArrayValues(context, [], loweredElementType);
-            for (const entry of expression.init)
-            {
-                const source = entry.source as unknown as { type?: string; source?: ASTNode; argument?: ASTNode };
-                const isSpread = source.type === 'spread';
-                const valueNode = (isSpread ? source.source ?? source.argument : entry.source) as unknown as LocatedASTNode;
-                const emitted = walker.emit(valueNode, context, walker);
-                if (!emitted?.success || !emitted.output || !isValue(emitted.output))
-                    return context.reportRecoverableError('Array element did not produce an LLVM value', expression.loc);
-                if (isSpread)
-                    emitAppendAll(context, result, emitted.output, loweredElementType);
-                else if (mixedElements)
-                {
-                    // elements of different types are slots, as in a literal without a spread: a number is a double first
-                    let element = emitted.output;
-                    const isBooleanElement = (element.type as { kind: string }).kind === 'i1';
-                    const absent = element as { undefinedLiteral?: boolean };
-                    const unionHasNumber = semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union'
-                        && (semanticType.typeArgs[0] as { members: { kind: string; name?: string }[] }).members.some(member => member.kind === 'primitive' && member.name === 'number');
-                    if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
-                        element = coerceNumeric(element, f64Type, context) ?? element;
-                    emitArrayPush(context, result, [toSlot(context, element) ?? element], loweredElementType);
-                }
-                else
-                    emitArrayPush(context, result, [coerceElement(context, emitted.output, loweredElementType)], loweredElementType);
-            }
-            return context.pass(result);
+            const appended = this.emitAppendedLiteral(expression, context, walker, loweredElementType, mixedElements, semanticType);
+            return 'success' in appended ? appended : context.pass(appended);
         }
 
         ensureRuntimeFunction(context, 'calloc', bytePointer, [i32Type, i32Type]);
@@ -608,6 +616,9 @@ export function emitArrayPush(
 /** `dest.push(...source)`: appends every element of the array `source` to `dest` (inline loop) */
 export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRValue, source: LLVMIRValue, elementType: LLVMIRType): void
 {
+    // an `i32[]` holds its elements raw: `values()` hands them out as an array
+    if (source.type.kind === 'ptr' && isTypedArrayStruct(source.type.to))
+        source = callTypedArray(context, source.type.to, 'values', arrayPointerType(), { name: 'this', type: source.type }, source);
     const instructions = () => context.currentBlock!.instructions;
     const ssa = (type: LLVMIRType): { name: string; value: LLVMIRValue } => { const name = context.nextSSA(); return { name, value: { kind: 'ssa', name, type } }; };
     const lengthField = emitArrayFieldPointer(context, source, 1, i32Type);
@@ -638,6 +649,21 @@ export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRVa
 export function isTypedArrayStruct(type: LLVMIRType): boolean
 {
     return type.kind === 'struct' && /^%?class\.TypedArray(\$|$)/.test(String(type.name));
+}
+
+/** a call of the method `name` of the `TypedArray` copy `structType`, whose one argument (or receiver) is `argument` */
+export function callTypedArray(context: LLVMCodeGenContext, structType: LLVMIRType, name: string, returnType: LLVMIRType, parameter: { name: string; type: LLVMIRType }, argument: LLVMIRValue): LLVMIRValue
+{
+    const callee = `${String((structType as { name?: string }).name).replace(/^%?class\./, '')}.${name}`;
+    if (!context.module.functions.some(func => func.name === callee))
+        context.module.functions.push({ kind: 'function', name: callee, returnType, parameters: [parameter], blocks: [], linkage: 'external' });
+    const made = context.nextSSA();
+    context.currentBlock!.instructions.push({
+        kind: 'call', result: made, type: returnType,
+        func: { kind: 'var', name: callee, type: { kind: 'function', returnType, parameters: [parameter] } },
+        args: [argument],
+    });
+    return { kind: 'ssa', name: made, type: returnType };
 }
 
 /** the `data` pointer of the `TypedArray<T>` `source`, typed as a pointer to its elements (`elementType`, what `T` lowers to) */

@@ -429,7 +429,7 @@ export const PointerClassType = {
         kind: 'object',
         callSignatures: [],
         indexSignature: { keyType: numberType, valueType: { kind: 'typeParam', name: 'T' } },
-        properties: new Map<string, PropertyDescriptor<any>>([['stride', { type: { kind: 'native', native: { kind: 'u32' } } as Type<any>, optional: false, readonly: true }]])
+        properties: new Map<string, PropertyDescriptor<any>>(['stride', 'elementFormat'].map(name => [name, { type: { kind: 'native', native: { kind: 'u32' } } as Type<any>, optional: false, readonly: true }]))
     },
     staticType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: undefined }
 } satisfies ClassType<LLVMIRType>;
@@ -1093,6 +1093,12 @@ export function isNativeElementType(type: { kind: string; name?: string; base?: 
     const native = element.native;
     // (`ptr[]` too: a growing list of raw pointers is written `ECMAScriptArray<ptr>`)
     return ['i8', 'i16', 'i32', 'i64', 'u8', 'u16', 'u32', 'u64', 'float', 'double', 'ptr'].includes(native.kind);
+}
+
+/** the type `T[]` of a native element `T`, as the type parsers write it: a `TypedArray<T>` */
+export function typedArrayOf(element: Type<any>): Type<any>
+{
+    return { kind: 'typeRef', base: { kind: 'typeRef', name: 'TypedArray', typeArgs: [] }, typeParams: [{ kind: 'typeRef', base: element }], typeArgs: [element] } as unknown as Type<any>;
 }
 
 /** the name under which each method (static ones too) and constructor of a class sees the class it belongs to: no source name can be spelled like it */

@@ -17,7 +17,7 @@ import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
 import { cloneWith, isObject, monomorphizerOf, type MethodTemplate, type Monomorphizer, type Node } from './_monomorphize.js';
 import { widen } from './_narrowing.js';
 import type { ClassTemplate } from './_templates.js';
-import type { Type } from './_types.js';
+import { typedArrayOf, type Type } from './_types.js';
 
 type Context = TypeInferenceContext<any>;
 type Walker = TypeInferenceAnalyzer<any>;
@@ -87,6 +87,17 @@ function inferPendingClasses(mono: Monomorphizer, context: Context, walker: Walk
     }
     if (mono.pendingClasses.length)
         inferPendingClasses(mono, context, walker);
+}
+
+/** `i32[]` as a type made by inference: the copy of `TypedArray` for the element, made here if no source wrote it */
+export function nativeArray(element: any, context: Context, walker: Walker): any
+{
+    const mono = monomorphizer(context);
+    const name = mono?.has('TypedArray') ? mono.specializeClass(mono.templateName('TypedArray'), [element]) : undefined;
+    if (!name)
+        return typedArrayOf(element);
+    inferPendingClasses(mono!, context, walker);
+    return { kind: 'typeRef', name, typeArgs: [] };
 }
 
 /** a type argument as it can be written in a clone: `Box<Vec>` by the name of its specialization, no literal types */

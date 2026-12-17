@@ -611,6 +611,14 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         if (sourceType?.kind === 'ptr' && expression.member instanceof ConstantExpression && String((expression.member as unknown as { value: unknown }).value) === 'stride' && strideOf(sourceType.to) !== undefined)
             return context.pass({ kind: 'const-int', value: strideOf(sourceType.to)!, type: { kind: 'u32' } } as LLVMIRValue);
 
+        // `pointer.elementFormat`: the stride, whether an element is real and whether it is signed, in one number: what reads it back without `T`
+        if (sourceType?.kind === 'ptr' && expression.member instanceof ConstantExpression && String((expression.member as unknown as { value: unknown }).value) === 'elementFormat' && strideOf(sourceType.to) !== undefined)
+        {
+            const real = sourceType.to.kind === 'float' || sourceType.to.kind === 'double' ? 2 : 0;
+            const signed = /^i\d/.test(sourceType.to.kind) ? 1 : 0;
+            return context.pass({ kind: 'const-int', value: strideOf(sourceType.to)! * 4 + real + signed, type: { kind: 'u32' } } as LLVMIRValue);
+        }
+
         if (!sourceType || sourceType.kind !== 'ptr' || sourceType.to.kind !== 'struct')
             return context.reportRecoverableError(`Cannot access member on non-struct type: ${JSON.stringify(sourceType)}`, expression.loc);
 

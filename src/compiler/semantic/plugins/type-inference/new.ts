@@ -9,8 +9,9 @@ import { i32Type, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.j
 import { extendWalker } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, ArrayClassType, neverType, undefinedType, unknownType, type Type } from './_types.js';
+import { anyType, ArrayClassType, isNativeElementType, neverType, undefinedType, unknownType, type Type } from './_types.js';
 import type { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
+import { nativeArray } from './_generic-calls.js';
 import { resolveNamed } from './interface.js';
 import { collectionAsArray } from './_implicit-casts.js';
 import { isAssignableTo, typesEqual } from './_type-match.js';
@@ -163,6 +164,19 @@ export class TypeInferenceNewExpressionWalkerPlugin
                     if (widened && !distinctSubTypes.some(existing => existing === widened || typesEqual(existing, widened) || (existing.kind === 'primitive' && widened.kind === 'primitive' && existing.name === widened.name)))
                         distinctSubTypes.push(widened);
                 }
+                // `[n, 4]` with `n: i32` is an `i32[]`: a number written there is of the native type of the other elements
+                const native = distinctSubTypes.filter(type => isNativeElementType(type as never));
+                if (native.length === 1 && distinctSubTypes.length > 1 && expression.init.every(member =>
+                {
+                    const memberType = context.getType(member.source);
+                    if (memberType?.kind === 'literal')
+                        return typeof memberType.value === 'number';
+                    return !!memberType && typesEqual(memberType, native[0]!);
+                }))
+                    distinctSubTypes.splice(0, distinctSubTypes.length, native[0]!);
+                // an array of native elements is an `i32[]` (a `TypedArray<i32>`), as the annotation is
+                const typed = distinctSubTypes.length === 1 && isNativeElementType(distinctSubTypes[0] as never);
+
                 // a pair marked as a map entry (`new Map(xs.map(x => [k, v]))`): a tuple of the two element types
                 const entryElements = (expression as { entryTuple?: boolean }).entryTuple && expression.init.length === 2
                     ? expression.init.map(member => { const memberType = context.getType(member.source); return memberType?.kind === 'literal' ? memberType.parent as Type<any> : memberType; })
@@ -176,6 +190,11 @@ export class TypeInferenceNewExpressionWalkerPlugin
                         context.setType(expression, { kind: 'typeRef', name: 'never[]', base: ArrayClassType, typeArgs: [neverType] })
                         break;
                     default:
+                        if (typed)
+                        {
+                            context.setType(expression, nativeArray(distinctSubTypes[0]!, context, walker as never));
+                            break;
+                        }
                         context.setType(expression, {
                             kind: 'typeRef',
                             name: 'Array',

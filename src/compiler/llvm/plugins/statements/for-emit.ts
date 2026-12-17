@@ -6,7 +6,7 @@ import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 
 import type { ForStatement, TraditionalForStatement, ForInStatement, ForOfStatement } from '../../../../parser/statements/index.js';
 import { i1Type, i32Type, i8Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
-import { emitArrayFieldPointer, isLLVMArrayType, loadElement } from '../parser/array-emit.js';
+import { emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, loadElement, typedArrayData } from '../parser/array-emit.js';
 import { callMethod, jsObjectPointer, plainClassOf, readProperty } from './plain-class.js';
 
 const i8PointerType: LLVMIRType = { kind: 'ptr', to: i8Type };
@@ -303,7 +303,9 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         // (an array is walked by index: its `[Symbol.iterator]()` is itself)
         if (iterableClass && iterableClass.name !== 'Array' && iterableClass.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
             return this.handleProtocolIteration(statement, iterable, context, walker);
-        if (!isLLVMArrayType(iterable.type))
+        // an `i32[]`: walked by index as well, over its raw elements
+        const typedStruct = iterable.type.kind === 'ptr' && isTypedArrayStruct(iterable.type.to) ? iterable.type.to : undefined;
+        if (!typedStruct && !isLLVMArrayType(iterable.type))
             return context.reportRecoverableError(`for-of over this value is not supported; only arrays and objects with __iterator() can be iterated`, statement.loc);
 
         // The loop variable (with its element type) was registered in this scope by llvmInferType.
@@ -326,11 +328,26 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             const variableSlot: LLVMIRValue = { kind: 'ssa', name: context.getVariableSSA(statement.variable)!, type: { kind: 'ptr', to: elementType } };
 
             // data pointer (typed) and length
-            const dataField = emitArrayFieldPointer(context, iterable, 0, i8PointerType);
-            const rawData = context.nextSSA();
-            block.instructions.push({ kind: 'load', result: rawData, type: i8PointerType, ptr: dataField });
-            const data: LLVMIRValue = { kind: 'ssa', name: rawData, type: i8PointerType };
-            const lengthField = emitArrayFieldPointer(context, iterable, 1, i32Type);
+            let data: LLVMIRValue;
+            let lengthField: LLVMIRValue;
+            if (typedStruct)
+            {
+                data = typedArrayData(context, iterable, typedStruct, elementType);
+                const field = context.nextSSA();
+                block.instructions.push({
+                    kind: 'gep', result: field, type: typedStruct, ptr: iterable,
+                    indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: context.getFieldIndex(typedStruct as never, 'length'), type: i32Type }],
+                });
+                lengthField = { kind: 'ssa', name: field, type: { kind: 'ptr', to: i32Type } };
+            }
+            else
+            {
+                const dataField = emitArrayFieldPointer(context, iterable, 0, i8PointerType);
+                const rawData = context.nextSSA();
+                block.instructions.push({ kind: 'load', result: rawData, type: i8PointerType, ptr: dataField });
+                data = { kind: 'ssa', name: rawData, type: i8PointerType };
+                lengthField = emitArrayFieldPointer(context, iterable, 1, i32Type);
+            }
             const length = context.nextSSA();
             block.instructions.push({ kind: 'load', result: length, type: i32Type, ptr: lengthField });
 
@@ -352,7 +369,21 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
                 { kind: 'label', text: bodyLabel },
             );
 
-            const element = loadElement(context, data, { kind: 'ssa', name: index, type: i32Type }, elementType);
+            // (a typed array holds its elements raw, at their own width: not in slots)
+            const at: LLVMIRValue = { kind: 'ssa', name: index, type: i32Type };
+            let element: LLVMIRValue;
+            if (typedStruct)
+            {
+                const address = context.nextSSA();
+                const loaded = context.nextSSA();
+                block.instructions.push(
+                    { kind: 'gep', result: address, type: elementType, ptr: data, indices: [at] },
+                    { kind: 'load', result: loaded, type: elementType, ptr: { kind: 'ssa', name: address, type: { kind: 'ptr', to: elementType } } },
+                );
+                element = { kind: 'ssa', name: loaded, type: elementType };
+            }
+            else
+                element = loadElement(context, data, at, elementType);
             block.instructions.push({ kind: 'store', value: element, ptr: variableSlot });
 
             context.pushLoopLabels(endLabel, incLabel, (statement as { label?: string }).label);

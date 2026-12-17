@@ -1,5 +1,6 @@
 import { ConstantExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
+import { isNativeElementType, typedArrayOf, type Type } from './_types.js';
 /**
  * Monomorphization of generic native classes, and of the generic functions / methods that cannot be erased.
  *
@@ -102,12 +103,12 @@ function typeKey(type: unknown, params: Set<string>): string | undefined
 }
 
 /** deep clone of a template, replacing the type parameters in `bindings` */
-export function cloneWith(value: unknown, bindings: Map<string, unknown>, memo = new Map<object, unknown>()): unknown
+export function cloneWith(value: unknown, bindings: Map<string, unknown>, memo = new Map<object, unknown>(), nativeArrays = false): unknown
 {
     if (!isObject(value))
         return value;
     if (Array.isArray(value))
-        return value.map(item => cloneWith(item, bindings, memo));
+        return value.map(item => cloneWith(item, bindings, memo, nativeArrays));
     if (LEAF_KINDS.has(value.kind as string))
         return value;
     if (memo.has(value))
@@ -119,14 +120,21 @@ export function cloneWith(value: unknown, bindings: Map<string, unknown>, memo =
     {
         const map = new Map<unknown, unknown>();
         memo.set(value, map);
-        (value as unknown as Map<unknown, unknown>).forEach((child, key) => map.set(key, cloneWith(child, bindings, memo)));
+        (value as unknown as Map<unknown, unknown>).forEach((child, key) => map.set(key, cloneWith(child, bindings, memo, nativeArrays)));
         return map;
     }
     // keep the prototype: expression nodes are class instances whose `type` is a getter
     const copy: Node = Object.create(Object.getPrototypeOf(value));
     memo.set(value, copy);
     for (const [key, child] of Object.entries(value))
-        copy[key] = SKIPPED_KEYS.has(key) ? child : cloneWith(child, bindings, memo);
+        copy[key] = SKIPPED_KEYS.has(key) ? child : cloneWith(child, bindings, memo, nativeArrays);
+    // `T[]` with a native `T` is what `i32[]` is where it is written: a `TypedArray`
+    if (nativeArrays && copy.kind === 'typeRef' && typeof copy.name === 'string' && copy.name.endsWith('[]'))
+    {
+        const element = (copy.typeArgs as Type<any>[] | undefined)?.[0];
+        if (element && isNativeElementType(element as never))
+            return typedArrayOf(element);
+    }
     return copy;
 }
 
@@ -488,7 +496,8 @@ export class Monomorphizer
         {
             this.countClone(name);
             const bindings = new Map<string, unknown>(declared.map((param, index) => [param.name, typeArgs[index]] as const));
-            const clone = cloneWith(template, bindings) as Node;
+            // (the runtime's classes hold their own `T[]` in slots)
+            const clone = cloneWith(template, bindings, undefined, !isRuntimeSource(this.adopted.get(name)!.module.path)) as Node;
             clone.name = mangled;
             clone.types = undefined;
             const origin = this.adopted.get(name)!;
@@ -513,7 +522,8 @@ export class Monomorphizer
         if (this.functions.has(mangled))
             return undefined;
         this.countClone(template);
-        const clone = cloneWith(declaration, bindings) as Node;
+        const owner = this.adopted.get(template.split('.')[0]!);
+        const clone = cloneWith(declaration, bindings, undefined, !(owner && isRuntimeSource(owner.module.path))) as Node;
         clone.name = mangled;
         clone.generic = undefined;
         clone.exported = false;

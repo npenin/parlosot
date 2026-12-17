@@ -709,6 +709,15 @@ export class Value
             return "[object Map]";
         if (tag === 11)
             return "[object Set]";
+        // a typed array (`i32[]`): its elements, as `join` writes them
+        if (tag === 15)
+        {
+            const typed = Value.toPointer(value) as TypedArray<u8>;
+            const parts: string[] = [];
+            for (let i = 0 as u32; i < typed.length; i++)
+                parts.push(NumberRuntime.toString(typed.numberAt(i)));
+            return parts.join(",");
+        }
         if (tag === 9)
             return "null";
         return "undefined";

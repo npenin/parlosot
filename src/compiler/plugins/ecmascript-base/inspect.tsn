@@ -131,6 +131,17 @@ export class Inspector
             return "[Function (anonymous)]";
         if (tag === 6)
             return "[object]";
+        // a typed array (`i32[]`) is printed as the array it is written as
+        if (tag === 15)
+        {
+            const typed = Value.toPointer(value) as TypedArray<u8>;
+            const numbers: string[] = [];
+            for (let i = 0 as u32; i < typed.length && i < (100 as u32); i++)
+                numbers.push(NumberRuntime.toString(typed.numberAt(i)) as unknown as string);
+            if (typed.length > (100 as u32))
+                numbers.push("... " + NumberRuntime.toString((typed.length as number) - 100) + " more items");
+            return this.layout(numbers, true, true, indent, "");
+        }
         // (a native object is walked when its class registered its members)
         if (tag !== 4 && tag !== 8 && !Value.membersOf(value))
             return Value.toString(value);

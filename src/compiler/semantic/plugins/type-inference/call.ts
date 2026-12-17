@@ -16,7 +16,7 @@ import { memberTypeOf, namespaceMember } from './member.js';
 import { UnaryExpression, ParameterExpression, ConstantExpression, BinaryExpression, TernaryExpression, MemberExpression, CallExpression } from '../../../../parser/expressions/index.js';
 import { TernaryOperator } from '../../../../parser/expressions/ternary-operator.js';
 import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTypeParams } from './_type-match.js';
-import { coerceBooleanResult, convertToIterable, insertImplicitCast, resolveTypeReference } from './_implicit-casts.js';
+import { coerceBooleanResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
@@ -1090,7 +1090,11 @@ export function bindTypeParams(parameter: Type<any>, argument: Type<any>, names:
         parameter.parameters.forEach((callbackParameter, i) => { if (actual.parameters[i]) bindTypeParams(callbackParameter.type, actual.parameters[i]!.type, names, bindings); });
         return;
     }
-    if (parameter.kind === 'typeRef' && actual.kind === 'typeRef' && parameter.typeArgs && actual.typeArgs)
+    // `T[]` against an `i32[]` (a `TypedArray<i32>`, whose element is not an argument of the reference): `T` is `i32`
+    const layout = parameter.kind === 'typeRef' && parameter.typeArgs?.length === 1 ? arrayLayoutOf(actual, undefined) : undefined;
+    if (layout?.raw && layout.element)
+        bindTypeParams((parameter as TypeReference<any>).typeArgs![0]!, layout.element, names, bindings);
+    else if (parameter.kind === 'typeRef' && actual.kind === 'typeRef' && parameter.typeArgs && actual.typeArgs)
         parameter.typeArgs.forEach((typeArg, i) => { if (actual.typeArgs![i]) bindTypeParams(typeArg, actual.typeArgs![i]!, names, bindings); });
     // `[K, V]` against `[string, number]`
     if (parameter.kind === 'tuple' && actual.kind === 'tuple')

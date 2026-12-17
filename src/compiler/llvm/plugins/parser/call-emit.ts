@@ -36,7 +36,8 @@ import { getStandardLibrary } from '../stdlib-handler.js';
 import { bufferAddress } from '../c-buffers.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { pairArgumentAliasOf, singleArgumentAliasOf } from '../../../runtime-classes.js';
-import { arrayElementType, emitAppendAll, emitArrayPush, emitArrayValues } from './array-emit.js';
+import { arrayElementType, callTypedArray, emitAppendAll, emitArrayPush, emitArrayValues, isTypedArrayStruct } from './array-emit.js';
+import { arrayLayoutOf } from '../../../semantic/plugins/type-inference/_implicit-casts.js';
 import { isComputedCallee, isLayoutIntrinsic } from '../../../semantic/plugins/type-inference/call.js';
 import { emitLayoutIntrinsic, emitPointerAdd } from './layout-emit.js';
 import { irKind, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -96,6 +97,22 @@ function numericRestElement(type: Type<any>, typeContext: LLVMTypeInferenceConte
     const element = restElementSemantic(type) ?? (type.kind === 'primitive' ? type : undefined);
     const lowered = element && typeContext ? lowerSemanticType(element, typeContext) : undefined;
     return lowered?.kind === 'native' && numeric(lowered.native) ? lowered.native : undefined;
+}
+
+/**
+ * The argument of a rest parameter: its values in an array, or for `...values: i32[]` in the typed array the callee reads.
+ * `fallback` is the element type where the parameter's type says none.
+ */
+function emitRestArgument(context: LLVMCodeGenContext, values: LLVMIRValue[], spread: Set<LLVMIRValue>, restType: Type<any>, typeContext: LLVMTypeInferenceContext | undefined, fallback: LLVMIRType | undefined): LLVMIRValue
+{
+    const layout = arrayLayoutOf(restType, undefined);
+    const element = layout?.raw ? layout.element : restElementSemantic(restType);
+    const lowered = element && typeContext ? lowerSemanticType(element, typeContext) : undefined;
+    const array = emitRestArray(context, values, spread, lowered?.kind === 'native' ? lowered.native : fallback);
+    const typed = layout?.raw && typeContext ? lowerSemanticType(restType, typeContext) : undefined;
+    return typed?.kind === 'native' && typed.native.kind === 'ptr' && isTypedArrayStruct(typed.native.to)
+        ? callTypedArray(context, typed.native.to, 'fromValues', typed.native, { name: 'items', type: array.type }, array)
+        : array;
 }
 
 /** a number as the numeric element type of the array it goes into (`number` takes a `u8` as the same number, not as its bits) */
@@ -1147,14 +1164,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         }
         else if (restParameter)
         {
-            const arrayType = restElementSemantic(restParameter.type);
-            const loweredElementType = arrayType && typeContext
-                ? lowerSemanticType(arrayType, typeContext)
-                : undefined;
-            const elementType = loweredElementType?.kind === 'native'
-                ? loweredElementType.native
-                : numericRestElement(restParameter.type, typeContext) ?? restValues[0]?.type;
-            argValues.push(emitRestArray(context, restValues, spreadValues, elementType));
+            argValues.push(emitRestArgument(context, restValues, spreadValues, restParameter.type, typeContext, numericRestElement(restParameter.type, typeContext) ?? restValues[0]?.type));
         }
 
         const expectedType = (context.getType(expression) ?? i32Type) as LLVMIRType;
@@ -1262,9 +1272,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             // parameters left out before the rest are passed as `undefined` (their default tests for it)
             while (args.length < restIndex)
                 args.push(undefinedFor(signature.parameters[args.length]!.type));
-            const elementSemantic = restElementSemantic(declaredType.parameters[restIndex]!.type);
-            const loweredElement = elementSemantic ? lowerSemanticType(elementSemantic, typeContext) : undefined;
-            args.push(emitRestArray(context, restValues, spreadValues, loweredElement?.kind === 'native' ? loweredElement.native : restValues[0]?.type));
+            args.push(emitRestArgument(context, restValues, spreadValues, declaredType.parameters[restIndex]!.type, typeContext, restValues[0]?.type));
         }
         const result = callMethod(context, receiver, methodName, signature.returnType, signature.parameters, padArguments(args, signature.parameters));
         if (!result)
@@ -1348,9 +1356,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         {
             while (args.length < restIndex)
                 args.push(undefinedFor(parameters[args.length]!.type!));
-            const elementSemantic = restElementSemantic(callee.parameters[restIndex]!.type);
-            const loweredElement = elementSemantic ? lowerSemanticType(elementSemantic, typeContext) : undefined;
-            args.push(emitRestArray(context, restValues, spreadValues, loweredElement?.kind === 'native' ? loweredElement.native : restValues[0]?.type));
+            args.push(emitRestArgument(context, restValues, spreadValues, callee.parameters[restIndex]!.type, typeContext, restValues[0]?.type));
         }
         const callHeld = () => callClosure(context, closure!, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), asPointer(context, object, jsObjectPointer));
         // (on an object seen as `any`, nothing says what the function takes: called as a value of unknown type)
@@ -1500,9 +1506,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             while (args.length < restIndex)
                 args.push(undefinedFor(parameters[args.length]!.type!));
             const restType = calleeSemantic.parameters[restIndex]!.type;
-            const elementSemantic = restElementSemantic(restType);
-            const loweredElement = elementSemantic ? lowerSemanticType(elementSemantic, typeContext) : undefined;
-            args.push(emitRestArray(context, restValues, spreadValues, loweredElement?.kind === 'native' ? loweredElement.native : restValues[0]?.type));
+            args.push(emitRestArgument(context, restValues, spreadValues, restType, typeContext, restValues[0]?.type));
         }
         const result = callClosure(context, closure.output, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]));
         if (!result)

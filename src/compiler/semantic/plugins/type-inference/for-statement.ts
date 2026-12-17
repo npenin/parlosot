@@ -1,3 +1,4 @@
+import { arrayLayoutOf } from './_implicit-casts.js';
 import { resolveTypeReference } from './_implicit-casts.js';
 import { lookupRegisteredClass } from './_inheritance.js';
 import { applyFacts, factsOf } from './_narrowing.js';
@@ -130,7 +131,9 @@ export class TypeInferenceForStatementWalkerPlugin
                                 const position = origin.typeParams.findIndex(param => param.name.replace(/^~|\$box$/g, '') === written);
                                 protocolElement = position >= 0 ? (typeArgs as Type<any>[])[position] ?? unknownType : protocolElement;
                             }
-                            let elementType = protocolElement ?? appliedElement ?? (iterableType.kind === 'typeRef' && !iterableType.base && iterableType.name === 'Array' && iterableType.typeArgs?.[0] ? iterableType.typeArgs[0] as Type<any> : iterableType.kind === 'class' ? iterableType.instanceType.indexSignature ? excludeFromUnion(iterableType.instanceType.indexSignature.valueType, undefinedType) : { kind: 'union', members: Array.from(iterableType.instanceType.properties.values().map(s => s.type)) } as UnionType<any> : unknownType);
+                            // an `i32[]` (a `TypedArray<i32>`, however it is named): its raw elements
+                            const layout = arrayLayoutOf(iterableType, context);
+                            let elementType = layout?.raw ? layout.element! : protocolElement ?? appliedElement ?? (iterableType.kind === 'typeRef' && !iterableType.base && iterableType.name === 'Array' && iterableType.typeArgs?.[0] ? iterableType.typeArgs[0] as Type<any> : iterableType.kind === 'class' ? iterableType.instanceType.indexSignature ? excludeFromUnion(iterableType.instanceType.indexSignature.valueType, undefinedType) : { kind: 'union', members: Array.from(iterableType.instanceType.properties.values().map(s => s.type)) } as UnionType<any> : unknownType);
 
                             if (elementType.kind === 'typeRef')
                                 elementType = context.lookupVariable(elementType.name!)?.type ?? elementType;

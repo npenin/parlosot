@@ -1,7 +1,11 @@
 import { arrayStructName } from '../../../runtime-classes.js';
 import { templateOf } from '../../../runtime-classes.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { anyType, ArrayClassType } from './_types.js';
+import { anyType, ArrayClassType, isNativeElementType } from './_types.js';
+import { arrayClassName } from '../../../runtime-classes.js';
+import { lookupRegisteredClass } from './_inheritance.js';
+import { isJavaScriptModule } from './_javascript.js';
+import { formatType } from './_type-match.js';
 import { expandFunctionAlias } from './call.js';
 import { declareFromAnyModule } from './_declare.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -151,6 +155,18 @@ export function collectionAsArray<Kind>(
     // type): what it stands for holds the type arguments
     if (source?.kind === 'typeRef' && !source.base && !source.typeArgs?.length && source.name)
         source = withoutAbsent(resolveTypeReference(source, context));
+    // an `i32[]` hands out an array of its own, as a collection does
+    const layout = arrayLayoutOf(source as Type<any> | undefined, context as TypeInferenceContext<any>);
+    if (layout?.raw)
+    {
+        const loc = (expression as { loc?: unknown }).loc;
+        const values = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('values'), { loc }) as never, [], withoutAbsent(sourceType) !== sourceType), { loc });
+        const inferred = infer?.(values as unknown as ExpressionLite);
+        if (inferred)
+            return inferred;
+        context.setType(values as unknown as ExpressionLite, { kind: 'typeRef', name: 'Array', typeArgs: [layout.element] } as unknown as Type<Kind>);
+        return values as unknown as ExpressionLite;
+    }
     const collection = collectionNameOf(source);
     if (collection !== 'Set' && collection !== 'Map' && collection !== 'CollectionIterator')
         return undefined;
@@ -270,6 +286,79 @@ function contextualizeInstantiation<Kind>(expression: ExpressionLite, targetType
     }
 }
 
+/**
+ * How an array type is laid out: `raw` is a `TypedArray<T>` (`i32[]`), `slots` the array class (`number[]`, `Array<i32>`).
+ * `undefined` for what is not an array, or could be either.
+ */
+export function arrayLayoutOf(type: Type<any> | undefined, context: TypeInferenceContext<any> | undefined): { raw: boolean; element: Type<any> | undefined } | undefined
+{
+    let written = type as { kind?: string; name?: string; base?: { name?: string }; typeArgs?: Type<any>[]; appliedTypeArgs?: Type<any>[]; cloneTypeArgs?: Type<any>[]; members?: Type<any>[] } | undefined;
+    if (written?.kind === 'union')
+    {
+        const present = written.members!.filter(member => !(member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null')));
+        return present.length === 1 ? arrayLayoutOf(present[0], context) : undefined;
+    }
+    if (written?.kind !== 'typeRef' && written?.kind !== 'class')
+        return undefined;
+    let name = written.base?.name ?? written.name;
+    // (a name for a copy, `const Bytes = TypedArray<u8>`, or a type alias)
+    if (context && written.kind === 'typeRef' && !written.base && name && templateOf(name) !== 'TypedArray' && !written.typeArgs?.length)
+    {
+        const resolved = resolveTypeReference(type as never, context as never) as typeof written;
+        if (resolved && resolved !== written && (resolved.kind === 'typeRef' || resolved.kind === 'class'))
+        {
+            written = resolved;
+            name = written.base?.name ?? written.name;
+        }
+    }
+    if (!name)
+        return undefined;
+    if (templateOf(name) === 'TypedArray')
+        return { raw: true, element: written.typeArgs?.[0] ?? written.cloneTypeArgs?.[0] ?? (lookupRegisteredClass(name) as { cloneTypeArgs?: Type<any>[] } | undefined)?.cloneTypeArgs?.[0] };
+    if (name === 'Array' || name.endsWith('[]') || templateOf(name) === arrayClassName())
+        return { raw: false, element: written.typeArgs?.[0] ?? written.appliedTypeArgs?.[0] };
+    return undefined;
+}
+
+/** an `i32[]` and an array of slots cannot stand for each other: nothing converts between them */
+export function checkArrayRepresentation<Kind>(expression: ExpressionLite, targetType: Type<Kind> | undefined, context: TypeInferenceContext<Kind>): void
+{
+    const shape = expression as { type?: string; newType?: string; operator?: string };
+    if (!targetType || shape.newType === '[' || shape.type === 'spread' || shape.type === 'ternary' || isJavaScriptModule(context as never))
+        return;
+    const sourceType = context.getType(expression);
+    const source = arrayLayoutOf(sourceType as never, context);
+    const target = source && arrayLayoutOf(targetType as never, context);
+    if (!source || !target || source.raw === target.raw)
+        return;
+    // (the parameters of an array method before it is specialized: `concat(other: T[])`)
+    const other = target.raw ? source.element : target.element;
+    if ((other as { kind?: string } | undefined)?.kind === 'typeParam' || source.element?.kind === 'typeParam' || target.element?.kind === 'typeParam')
+        return;
+    const describe = (layout: { raw: boolean; element: Type<any> | undefined }) => `${layout.raw ? '' : 'Array<'}${layout.element ? formatType(layout.element).replace(/^native /, '') : 'unknown'}${layout.raw ? '[]' : '>'}`;
+    context.reportRecoverableError(`Type '${describe(source)}' is not assignable to type '${describe(target)}': an array of native elements (\`i32[]\`) is a fixed-length typed array, not an Array`, (expression as Located).loc);
+}
+
+/** a literal typed as an `i32[]` that is stored as something else (`number[]`, `any`, `Iterable<i32>`) is built as an array of slots */
+function retypeLiteral<Kind>(expression: ExpressionLite, targetType: Type<Kind>, context: TypeInferenceContext<Kind>): void
+{
+    const own = arrayLayoutOf(context.getType(expression) as never, context);
+    const kind = (targetType as { kind?: string }).kind;
+    if (!own?.raw || kind === 'typeParam')
+        return;
+    const present = kind === 'union' ? (targetType as unknown as { members: Type<any>[] }).members : [targetType as unknown as Type<any>];
+    if (present.some(member => arrayLayoutOf(member, context)?.raw))
+        return;
+    // the slots hold what the elements are (as the literal was typed before it could be an `i32[]`); numbers where numbers are declared
+    const declared = declaredElementOf(targetType, context) as { kind?: string; name?: string; members?: { kind: string; name?: string }[] } | undefined;
+    const numbers = !!declared && (declared.members ?? [declared]).some(member => member.kind === 'primitive' && member.name === 'number');
+    // (and `g<i32>([8, 9])`, `const a: Array<i32> = [1, 2]`: numbers written where a native element is declared are of its type)
+    const native = isNativeElementType(declared as never) && (own.element as { kind?: string; name?: string } | undefined)?.kind === 'primitive' && (own.element as { name?: string }).name === 'number';
+    const element = numbers || native ? declared as unknown as Type<any> : own.element;
+    if (element)
+        context.setType(expression, { kind: 'typeRef', name: 'Array', base: ArrayClassType, typeArgs: [element] } as unknown as Type<Kind>);
+}
+
 export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | undefined, targetType: Type<Kind> | undefined, context: TypeInferenceContext<Kind>, depth = 0): void
 {
     if (!expression || !targetType || depth > 4)
@@ -330,6 +419,7 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
     }
     else if (literal.newType === '[')
     {
+        retypeLiteral(expression, targetType, context);
         // stored into a `u32[]` (a `TypedArray<u32>`) wherever that is (a declaration, an argument, a return, a property): the emitter builds that type
         const stored = targetType as { kind?: string; name?: string; base?: { name?: string } } | undefined;
         if (stored?.kind === 'typeRef' && templateOf(stored.base?.name ?? stored.name) === 'TypedArray')
@@ -350,6 +440,8 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
             for (const entry of literal.init ?? [])
                 contextualizeObjectLiteral(entry.source, element, context, depth + 1);
     }
+    else
+        checkArrayRepresentation(expression, targetType, context);
 }
 
 /**
@@ -467,6 +559,8 @@ export function insertImplicitCast<Kind>(
     const shape = expression as { type?: string; newType?: string };
     if (target && (shape.newType === '{' || shape.newType === '[' || shape.type === ExpressionType.Instantiate || shape.type === 'ternary'))
         contextualizeObjectLiteral(expression, targetType, context);
+    if (!(shape.newType === '{' || shape.newType === '['))
+        checkArrayRepresentation(expression, targetType, context);
     if (!source || !target || isAssignableTo(source, target))
         return expression;
     // text made of a `number | undefined` says `undefined`: casting it as the number would lose that. The value itself is

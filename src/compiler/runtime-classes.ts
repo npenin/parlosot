@@ -86,7 +86,7 @@ const boxTags = new Map<string, number>();
 
 /**
  * Instances of the class keep an identity of their own once they are `any`: the runtime (`value.tsn`) reads this tag to know what it holds.
- * Tags 10 to 14 are free for this.
+ * Tags 10 to 15 are free for this (a slot kind is 4 bits).
  */
 export function registerBoxTag(className: string, tag: number): void
 {

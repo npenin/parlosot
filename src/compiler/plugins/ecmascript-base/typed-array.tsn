@@ -79,6 +79,8 @@ export native class TypedArray<T>
     byteOffset: u32;
     // a view over a buffer it did not make (`subarray`, `new TypedArray(buffer)`): the buffer is not its to release
     private isView: boolean;
+    // how an element is read when only the address is known (`console.log` of an `any`): `TypedArrayRange.read`
+    private format: u32;
 
     constructor(length?: u32);
     constructor(buffer: ArrayBuffer, byteOffset?: u32, length?: u32);
@@ -112,6 +114,7 @@ export native class TypedArray<T>
             this.isView = true;
         }
         this.data = ((this.buffer.address() as RawPointer<u8>) + this.byteOffset) as ptr as RawPointer<T>;
+        this.format = this.data.elementFormat;
     }
 
     /** a new array of `length` zeroed elements, over a buffer of its own (what a literal `[1, 2]` stored as a `u32[]` is made with) */
@@ -138,6 +141,12 @@ export native class TypedArray<T>
         if (!this.isView)
             this.buffer.release();
         free(this as ptr);
+    }
+
+    /** element `index` as a number, `T` not needed: what `console.log` reads an `any` with (the layout is the same for every `T`) */
+    numberAt(index: u32): number
+    {
+        return TypedArrayRange.read(this.data as ptr, this.format, index);
     }
 
     /** where the elements are (to tell whether two arrays are over the same elements) */
@@ -243,6 +252,64 @@ export native class TypedArray<T>
         return this.indexOf(value) >= 0;
     }
 
+    /** the elements as an array of their own (what `[...a]` spreads) */
+    values(): T[]
+    {
+        const items: T[] = [];
+        for (let i = 0 as u32; i < this.length; i++)
+            items.push(this.data[i]);
+        return items;
+    }
+
+    /** a typed array holding `items` (a literal with a spread, `[...a, 1]`, stored as `i32[]`) */
+    static fromValues(items: T[]): TypedArray<T>
+    {
+        const result = new TypedArray<T>(items.length as u32);
+        for (let i = 0 as u32; i < result.length; i++)
+            result.data[i] = items[i as number]!;
+        return result;
+    }
+
+    /** a new array of the elements `fn` accepts */
+    filter(fn: (value: T, index: number) => boolean): TypedArray<T>
+    {
+        const kept = new TypedArray<T>(this.length);
+        let count = 0 as u32;
+        for (let i = 0 as u32; i < this.length; i++)
+            if (fn(this.data[i], i as number))
+            {
+                kept.data[count] = this.data[i];
+                count++;
+            }
+        return kept.slice(0, count as number);
+    }
+
+    reduce<U>(fn: (acc: U, value: T, index: number) => U, initial: U): U
+    {
+        let acc = initial;
+        for (let i = 0 as u32; i < this.length; i++)
+            acc = fn(acc, this.data[i], i as number);
+        return acc;
+    }
+
+    /** the elements written as numbers, `separator` between them */
+    join(separator: string = ","): string
+    {
+        const parts: string[] = [];
+        for (let i = 0 as u32; i < this.length; i++)
+        {
+            // (held in a `number` first: see ROADMAP.md, a cast of `T` written inside `+`)
+            const element: number = this.data[i] as number;
+            parts.push("" + element);
+        }
+        return parts.join(separator);
+    }
+
+    toString(): string
+    {
+        return this.join(",");
+    }
+
     /** reverses the elements in place */
     reverse(): TypedArray<T>
     {
@@ -266,6 +333,28 @@ export native class TypedArray<T>
 // `IndexOutOfRangeException` would in C#). The emitter checks every indexed access of a `TypedArray` and calls this when it fails.
 export native class TypedArrayRange
 {
+    /** element `index` at `data` as a number, for the element `format` a `TypedArray` recorded (`elementFormat`: width * 4, +2 real, +1 signed) */
+    static read(data: ptr, format: u32, index: u32): number
+    {
+        if (format === (18 as u32))
+            return (data as RawPointer<f32>)[index] as number;
+        if (format === (34 as u32))
+            return (data as RawPointer<f64>)[index] as number;
+        if (format === (4 as u32))
+            return (data as RawPointer<u8>)[index] as number;
+        if (format === (9 as u32))
+            return (data as RawPointer<i16>)[index] as number;
+        if (format === (8 as u32))
+            return (data as RawPointer<u16>)[index] as number;
+        if (format === (17 as u32))
+            return (data as RawPointer<i32>)[index] as number;
+        if (format === (16 as u32))
+            return (data as RawPointer<u32>)[index] as number;
+        if (format === (33 as u32))
+            return (data as RawPointer<i64>)[index] as number;
+        return (data as RawPointer<u64>)[index] as number;
+    }
+
     static outOfRange(index: i64, length: u32): void
     {
         printf("TypedArray: index %lld out of range (length %u)\n", index, length);
