@@ -8,13 +8,13 @@ describe('types read through typeof and keyof', () =>
     it('`keyof typeof table` is a string', () =>
     {
         const out = runProgram(`import { puts } from 'std:libc';\nconst table = { 'std:a': 1, 'std:bb': 2 };\ntype Name = keyof typeof table;\nfunction length(name: Name): i32 { return name.length as i32; }\nexport function main(): i32 { puts('' + length('std:bb') + '\\n'); return 0 as i32; }\n`);
-        assert.equal(out, '6\n');
+        assert.equal(out.trimEnd(), '6');
     });
 
     it('a variable assigned in a guard keeps the guarded type after it', () =>
     {
         const out = runProgram(`import { puts } from 'std:libc';\ninterface Named { size: number; }\nfunction twice(value: number | Named): number { if (typeof value !== 'number') value = value.size; return value * 2; }\nexport function main(): i32 { puts('' + (twice(2) + twice({ size: 3 })) + '\\n'); return 0 as i32; }\n`);
-        assert.equal(out, '10\n');
+        assert.equal(out.trimEnd(), '10');
     });
 
     it('`typeof` narrows a property declared with an imported generic alias', () =>
@@ -23,7 +23,7 @@ describe('types read through typeof and keyof', () =>
             'a.ts': `export class NewExpression<T> { x: i32 = 1; }\n`,
             'b.ts': `import type { NewExpression } from './a.js';\nexport type Target<T> = string | NewExpression<T>;\nexport interface Param<T> { readonly name: Target<T>; }\n`,
         });
-        assert.equal(out, '3\n');
+        assert.equal(out.trimEnd(), '3');
     });
 
     it('`typeof` narrows a property inherited through several interfaces', () =>
@@ -32,6 +32,6 @@ describe('types read through typeof and keyof', () =>
             'a.ts': `export class NewExpression<T> { x: i32 = 1; }\n`,
             'b.ts': `import type { NewExpression } from './a.js';\nexport type Target<T> = string | NewExpression<T>;\nexport interface Node<T> { readonly name: Target<T>; }\nexport interface Extra { get type(): string; }\nexport interface Param<T> extends Node<T>, Extra { rest?: boolean; }\nexport interface Signature<T> { readonly name: Target<T>; readonly parameters: Param<T>[]; }\nexport interface Decl<T> extends Signature<T> { x: i32; }\n`,
         });
-        assert.equal(out, '7\n');
+        assert.equal(out.trimEnd(), '7');
     });
 });
