@@ -25,4 +25,13 @@ describe('types read through typeof and keyof', () =>
         });
         assert.equal(out, '3\n');
     });
+
+    it('`typeof` narrows a property inherited through several interfaces', () =>
+    {
+        const out = runProgram(`import { puts } from 'std:libc';\nimport type { Decl } from './b.js';\nfunction length(statement: Decl<i32>): i32 { for (const param of statement.parameters ?? []) { if (param?.name) { if (typeof param.name !== 'string') return 0 as i32; return param.name.length as i32; } } return 7 as i32; }\nexport function main(): i32 { puts('' + length({ name: 'x', x: 1 as i32, parameters: [] }) + '\\n'); return 0 as i32; }\n`, {
+            'a.ts': `export class NewExpression<T> { x: i32 = 1; }\n`,
+            'b.ts': `import type { NewExpression } from './a.js';\nexport type Target<T> = string | NewExpression<T>;\nexport interface Node<T> { readonly name: Target<T>; }\nexport interface Extra { get type(): string; }\nexport interface Param<T> extends Node<T>, Extra { rest?: boolean; }\nexport interface Signature<T> { readonly name: Target<T>; readonly parameters: Param<T>[]; }\nexport interface Decl<T> extends Signature<T> { x: i32; }\n`,
+        });
+        assert.equal(out, '7\n');
+    });
 });

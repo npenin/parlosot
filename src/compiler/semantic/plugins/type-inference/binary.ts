@@ -143,7 +143,9 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                         widen(leftType)!,
                         widen(context.getType(expression.right)),
                         leftKey, rightKey,
-                        key => TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(key, context),
+                        // (`typeof param.name`: where the key cannot be followed member by member, the operand just typed says what it is)
+                        key => TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(key, context)
+                            ?? typeofOperandType(expression.left, leftKey, key, context) ?? typeofOperandType(expression.right, rightKey, key, context),
                         t => resolveDeclared(context, t),
                     );
                     ownFacts = factsOf(ownNarrowType);
@@ -286,4 +288,11 @@ function withSide(fact: NarrowingFact<any>, side: 'whenTrue' | 'whenFalse', type
 function sideOf(fact: NarrowingFact<any>, side: 'whenTrue' | 'whenFalse'): Type<any>
 {
     return (side === 'whenTrue' ? fact.whenTrue : fact.whenFalse) as Type<any>;
+}
+
+/** the type of `x` in the operand `typeof x`, when that operand is the one `key` names */
+function typeofOperandType(side: unknown, sideKey: PropertyKey | undefined, key: string, context: TypeInferenceContext<any>): Type<any> | undefined
+{
+    const operand = (side as { operand?: ExpressionLite }).operand;
+    return sideKey === `typeof:${key}` && operand ? context.getType(operand) : undefined;
 }
