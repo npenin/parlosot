@@ -162,20 +162,20 @@ export function emitCapturedClass(classDecl: Located & ClassDeclaration<LLVMIRTy
             accessorHalves.set(`${method.static ? 'static ' : ''}${method.name}`, { closure: made.closure, signature: known.get(`${className}.${method.name}`)! });
     }
 
-    for (const [name, accessor] of semantic.accessors ?? [])
+    // (from the methods, not from `semantic.accessors`, which has one entry for a static and an instance `x`; a half not
+    // declared here but by a base is found on the base's prototype)
+    for (const key of new Set([...accessorHalves.keys()].map(key => key.replace(/__[gs]et_/, ''))))
     {
-        const scope = accessor.static ? 'static ' : '';
+        const isStatic = key.startsWith('static ');
+        const name = isStatic ? key.slice('static '.length) : key;
         const half = (prefix: '__get_' | '__set_'): LLVMIRValue =>
         {
-            const found = accessorHalves.get(`${scope}${prefix}${name}`);
-            return found ? accessorHalf(context, `${className}.${prefix}${name}`, prefix === '__get_', found.closure, found.signature) : { kind: 'const-null', type: closurePointer };
+            const found = accessorHalves.get(`${isStatic ? 'static ' : ''}${prefix}${name}`);
+            return found ? accessorHalf(context, `${className}.${isStatic ? 'static.' : ''}${prefix}${name}`, prefix === '__get_', found.closure, found.signature) : { kind: 'const-null', type: closurePointer };
         };
-        // (an inherited half is found on the parent's accessor property)
-        if (!accessorHalves.has(`${scope}__get_${name}`) && !accessorHalves.has(`${scope}__set_${name}`))
-            continue;
         const getter = half('__get_');
         const setter = half('__set_');
-        call(context, 'JSObject.defineAccessor', [accessor.static ? statics : prototype, emitKey(context, name), getter, setter, integer(configurable)]);
+        call(context, 'JSObject.defineAccessor', [isStatic ? statics : prototype, emitKey(context, name), getter, setter, integer(configurable)]);
     }
 
     for (const property of classDecl.properties.filter(property => property.static && property.initializer))

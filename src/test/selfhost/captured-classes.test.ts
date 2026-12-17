@@ -165,4 +165,30 @@ export function main(): i32
 `);
         assert.equal(out, 'x101root x102root x107root x103root\nA B 1 true\n');
     });
+
+    it('defines a static and an instance accessor of one name, in a `.js` file', () =>
+    {
+        const out = runProgram(`
+import { run } from './m.js';
+
+export function main(): i32
+{
+    run();
+    return 0 as i32;
+}
+`, {
+            'm.js': `
+export function run()
+{
+    var x = 0;
+    class C { set eval(v) { x = v; } static set eval(v) { x = v * 10; } }
+    new C().eval = 1;
+    console.log(x);
+    C.eval = 3;
+    console.log(x);
+}
+`,
+        });
+        assert.equal(out, '1\n30\n');
+    });
 });
