@@ -376,7 +376,7 @@ export function readPropertyByKey(context: LLVMCodeGenContext, object: LLVMIRVal
  * A property slot always holds a boxed value (`value.tsn`), whatever type it was written with: an `any` reader takes it as is,
  * a typed reader unboxes it. So the representation never depends on who reads.
  */
-function fromPropertySlot(context: LLVMCodeGenContext, slot: LLVMIRValue, expected: LLVMIRType): LLVMIRValue
+export function fromPropertySlot(context: LLVMCodeGenContext, slot: LLVMIRValue, expected: LLVMIRType): LLVMIRValue
 {
     if (!boxingEnabled(context))
         return convertResult(context, slot, expected);
@@ -597,7 +597,7 @@ function createClassObject(context: LLVMCodeGenContext, className: string, which
 }
 
 /** the function value of a class: called without `new`, it only throws */
-function createClassFunction(context: LLVMCodeGenContext, className: string): LLVMIRValue
+export function createClassFunction(context: LLVMCodeGenContext, className: string, displayName = className): LLVMIRValue
 {
     const name = `${className}.value.call`;
     const parameters = [{ name: '__env', type: bytePointer }];
@@ -607,7 +607,7 @@ function createClassFunction(context: LLVMCodeGenContext, className: string): LL
     context.currentBlock = entry;
     try
     {
-        const message = `Class constructor ${className} cannot be invoked without 'new'`;
+        const message = `Class constructor ${displayName} cannot be invoked without 'new'`;
         call(context, 'JSObject.classCalled', [emitECMAScriptStringLiteral(new ConstantExpression(message), context)]);
         context.currentBlock!.instructions.push({ kind: 'ret' });
     }
@@ -674,7 +674,7 @@ export function emitFunctionDescription(context: LLVMCodeGenContext, closure: LL
     defineHidden(context, props, 'length', { kind: 'const-float', value: length, type: f64Type });
 }
 
-function defineHidden(context: LLVMCodeGenContext, object: LLVMIRValue, key: string, value: LLVMIRValue): void
+export function defineHidden(context: LLVMCodeGenContext, object: LLVMIRValue, key: string, value: LLVMIRValue): void
 {
     call(context, 'JSObject.defineOwn', [object, emitKey(context, key), toPropertySlot(context, value), { kind: 'const-int', value: 4, type: i32Type }]);
 }
@@ -750,6 +750,8 @@ export function emitPlainClassSupport(
     staticMethods: { name: string; symbol: string; arity: number; rest: boolean }[],
     staticInitializers: { name: string; emit: () => LLVMIRValue | undefined; semantic: Type<any> | undefined }[],
     baseConstructor?: () => LLVMIRValue | undefined,
+    /** the name in the source (a class moved out of a function has another one here) */
+    displayName = className,
 ): void
 {
     ensureJSObjectRuntime(context);
@@ -757,7 +759,7 @@ export function emitPlainClassSupport(
 
     defineSingleton(context, className, '__proto', () => createClassObject(context, className, '__proto', base, baseConstructor), prototype =>
     {
-        call(context, 'JSObject.nameClass', [prototype, emitKey(context, className)]);
+        call(context, 'JSObject.nameClass', [prototype, emitKey(context, displayName)]);
         const methodAttributes: LLVMIRValue = { kind: 'const-int', value: attrWritable + attrConfigurable, type: i32Type };
         for (const method of methodNames)
         {
@@ -782,7 +784,7 @@ export function emitPlainClassSupport(
         call(context, 'JSObject.defineOwn', [prototype, emitKey(context, 'constructor'), toPropertySlot(context, emitSingletonAccessor(context, className, '__value')), methodAttributes]);
     });
 
-    defineSingleton(context, className, '__value', () => createClassFunction(context, className), value =>
+    defineSingleton(context, className, '__value', () => createClassFunction(context, className, displayName), value =>
     {
         const statics = emitSingletonAccessor(context, className, '__ctor');
         call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), asPointer(context, createConstructClosure(context, className), bytePointer), statics]);
@@ -792,7 +794,7 @@ export function emitPlainClassSupport(
 
     defineSingleton(context, className, '__ctor', () => createClassObject(context, className, '__ctor', base), constructorObject =>
     {
-        writeProperty(context, constructorObject, 'name', emitECMAScriptStringLiteral(new ConstantExpression(className), context), stringSemantic);
+        writeProperty(context, constructorObject, 'name', emitECMAScriptStringLiteral(new ConstantExpression(displayName), context), stringSemantic);
         if (cls.staticType.kind !== 'object' || !cls.staticType.properties.has('length'))
             defineHidden(context, constructorObject, 'length', { kind: 'const-float', value: cls.constructorLength ?? 0, type: f64Type });
         // the static methods and accessors, for what only holds the class (`c: typeof Foo`)

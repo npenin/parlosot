@@ -147,7 +147,15 @@ Encoding and memory:
 Re-run on 2026-12-16 (3bf0eacd): **6,202 (6.1%)**, run score 10.7%; 4,628 fail, 44,757 compile errors, 2,270 crashes, 5 timeouts; 27 min.
 One test per program for the crashed ones gives **6,614 pass** and 1,354 crashes: a program that dies between tests marks the rest of its batch crashed.
 Against 12-15, two tests stopped passing (`Math` as a value is now a compile error), so `passing.txt` was not updated.
-- [ ] Runner: finish a batch one test at a time after a death outside a test; parse result lines that hold `\r` or `\u2028`.
+- [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
+  script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
+  not report run again in a fresh process (a test is blamed only when it was the first to run there; a program that dies before reaching it is rebuilt
+  with that test alone); result lines that hold `\r`, U+2028 or U+2029 are read. On the 1,180 files (2,321 tests) recorded as crash or timeout, 25
+  per program gives 436 pass, 553 fail, 1,324 crashes, 8 timeouts; one per program 436, 551, 1,324, 10. The two that differ
+  (`String/prototype/repeat/count-is-infinity-throws.js`) are slow: a batch program may run 60 s, a test alone 12 s. Over the recorded run that is
+  6,614 pass and 1,324 crashes (the 1,354 of 12-16 less the 30 unread failures). Whole suite not re-run, `docs/test262/` unchanged.
+- [ ] A compiled program's `process.argv` is `[program, arg1, ...]`; Node's is `[node, script, arg1, ...]`, so `process.argv.slice(2)` drops the first
+  argument (seen 2026-12-17, not fixed).
 - [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
 - [ ] An omitted or `undefined` string argument of a `String` / `RegExp` built-in is a null pointer (`new RegExp()`, `''.indexOf()`); 204 crashes are in `ECMAScriptString` code (not all of them checked).
 - [ ] A class named inside its own method breaks `new C()` (`var v; class C { m() { v = C; } }`); 642 tests stop on the same message, not all checked to be this cause.
@@ -195,11 +203,25 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   object property value, numeric object keys, and `assert.throws(TypeError, ..)` (a constructor as a value). Some may be fixed since.
 
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
-  parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
-  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
+  parsed without the TypeScript plugins; harness files compile unmodified;
+  unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
   a `.js` catch
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [x] Local classes that capture (2026-12-17). Each evaluation of the declaration makes a new class; the constructor and methods are
+    closures over the function's variables (`src/compiler/llvm/plugins/statements/captured-class.ts`). Classes that capture nothing are
+    still moved to the module. Tests: `src/test/selfhost/captured-classes.test.ts`. The 642 test262 runs that failed on such a class went
+    from 0 to 94 pass (20 fail, 528 compile errors).
+    - `native` and `owned` classes cannot be declared in a function at all (parse error "Multiple plugins matched"), so they cannot capture.
+    - `super()` inside an arrow in the constructor of a class whose base captures does not compile.
+  - [ ] Found while measuring the runs above; all of them also happen without any captured variable:
+    - A destructuring parameter in a class method: "Unable to determine the signature of method" (408 of the 642 runs).
+    - A getter that returns nothing, read through an instance: internal TypeError in `convertResult`.
+    - Field initializers of a derived class run before `super()`.
+    - A static and an instance accessor of the same name: the types keep one of them, so a typed read of the other fails ("Unable to find the
+      static getter"), and untyped code finds only one (classes that capture define both).
+    - A static method called through a value typed `any` throws "Uncaught exception".
+    - `new a[0]()` and `x instanceof a[0]` do not compile.
   - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
   - [x] `this` in an object-literal method (`{ f() { return this.n; } }`) is the literal, as in TypeScript; in a function expression it is the
     literal when the function is a property value, else `any`; `function f(this: T)` types it (2026-12-15). A call as `o.f()` leaves the

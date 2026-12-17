@@ -57,7 +57,7 @@ export class TypeInferenceParameterExpressionWalkerPlugin
             {
                 inferredType = classValueOf(inferredType);
                 // said on the node too: what expects the value may retype it (`const held: any = A`)
-                if (!inferredType.native)
+                if (!inferredType.native && !inferredType.capturing)
                     (expression as { classValue?: string }).classValue = inferredType.classValue!.name;
             }
             if (!inferredType)

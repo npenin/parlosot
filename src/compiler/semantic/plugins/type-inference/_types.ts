@@ -251,6 +251,8 @@ export interface ClassType<TNative>
     owned?: boolean;
     /** set on the type of the class itself used as a value (`typeof Foo`), naming the class: without it the type is an instance of the class */
     classValue?: ClassType<TNative>;
+    /** declared in a function whose variables it uses: the class is a value made by each evaluation, not a symbol of the program */
+    capturing?: boolean;
 }
 
 const classValues = new WeakMap<object, unknown>();

@@ -204,10 +204,48 @@ export class FunctionDeclarationEmitPlugin
             return context.reportRecoverableError('Unable to lower the return type of a function expression', statement.loc);
         const returnNative = loweredReturn.native;
 
+        const emitted = emitCapturingFunction(context, walker, {
+            body: statement.body as Located & BlockStatement,
+            loc: statement.loc,
+            parameters: statement.parameters.map((parameter, index) => ({ name: String(parameter.name), type: parameterTypes[index]!, node: parameter })),
+            returnType: returnNative,
+            declareThis: () => declareThis(context, statement, typeContext),
+        });
+        if ('failure' in emitted)
+            return emitted.failure;
+        return context.pass(emitClosure(context, emitted.lifted, emitted.slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true), usesThis: !!(statement as { thisType?: unknown }).thisType, explicitThis: statement.parameters[0]?.name === 'this' }));
+    }
+}
+
+export interface CapturingFunction
+{
+    body: Located & BlockStatement;
+    loc: FunctionDeclaration<LLVMIRType>['loc'];
+    parameters: { name: string; type: LLVMIRType; node: object }[];
+    returnType: LLVMIRType;
+    /** registers `this` in the lifted function */
+    declareThis?: () => void;
+    /** the function has a `this` of its own: the enclosing function's is not captured */
+    ownThis?: boolean;
+    /** names used without being written in the body */
+    references?: string[];
+}
+
+/**
+ * Lifts `spec.body` to `lambda.N(env, params...)` in the module: the variables of the enclosing function it uses are
+ * read here into `slots` (the closure's environment) and declared again at the top of the lifted function.
+ */
+export function emitCapturingFunction(context: LLVMCodeGenContext, walker: LLVMEmitPlugin, spec: CapturingFunction):
+    { lifted: { name: string; returnType: LLVMIRType; parameters: { name: string; type: LLVMIRType }[] }; slots: LLVMIRValue[] } | { failure: CompilerResult }
+{
         // what the body uses from the enclosing function
-        const declared = new Set<string>(statement.parameters.map(param => String(param.name)));
+        const declared = new Set<string>(spec.parameters.map(param => param.name));
+        if (spec.ownThis)
+            declared.add('this');
         const referenced = new Set<string>();
-        collectNames(statement.body, declared, referenced);
+        collectNames(spec.body, declared, referenced);
+        for (const name of spec.references ?? [])
+            referenced.add(name);
         const captures: { name: string; type: LLVMIRType; cell: string | undefined }[] = [];
         for (const name of referenced)
         {
@@ -231,15 +269,15 @@ export class FunctionDeclarationEmitPlugin
                 slots.push({ kind: 'ssa', name: asBytes, type: bytePointer });
                 continue;
             }
-            const value = walker.emit(Object.assign(new ParameterExpression(capture.name), { loc: statement.loc }) as unknown as LocatedASTNode, context, walker);
+            const value = walker.emit(Object.assign(new ParameterExpression(capture.name), { loc: spec.loc }) as unknown as LocatedASTNode, context, walker);
             if (!value.success || !isValue(value.output))
-                return value.success ? context.reportRecoverableError(`Cannot capture '${capture.name}'`, statement.loc) : value;
+                return { failure: value.success ? context.reportRecoverableError(`Cannot capture '${capture.name}'`, spec.loc) : value };
             slots.push(captureSlot(context, value.output));
         }
 
         const name = context.nextLabel('lambda');
-        const parameters = statement.parameters.map((param, index) => ({ name: String(param.name), type: parameterTypes[index]! }));
-        const lifted = { name, returnType: returnNative, parameters: [{ name: '__env', type: bytePointer }, ...parameters] };
+        const parameters = spec.parameters.map(({ name, type }) => ({ name, type }));
+        const lifted = { name, returnType: spec.returnType, parameters: [{ name: '__env', type: bytePointer }, ...parameters] };
         // `lambda.N` counts per module: it must not clash with another module's
         const func: LLVMIRFunction = { kind: 'function', ...lifted, blocks: [], linkage: 'internal' };
         declareValueTypeIfUsed(context, func);
@@ -253,21 +291,18 @@ export class FunctionDeclarationEmitPlugin
         const outerDrops = context.dropScopes;
         context.dropScopes = [];
         const outerHeapVariables = context.heapVariables;
-        context.heapVariables = capturedByLambdas(statement.body);
+        context.heapVariables = capturedByLambdas(spec.body);
         let result: CompilerResult = context;
-        context.enterScope(statement.body);
+        context.enterScope(spec.body);
         try
         {
             func.blocks.push(context.currentBlock!);
-            const assigned = assignedNames(statement.body);
+            const assigned = assignedNames(spec.body);
             // the parameters given by value are this function's to destroy (an accumulator of `reduce`)
-            enterParameterDrops(context, statement.parameters, assigned);
-            for (let parameterIndex = 0; parameterIndex < statement.parameters.length; parameterIndex++)
-            {
-                const param = statement.parameters[parameterIndex]!;
-                declareParameter(context, String(param.name), parameterTypes[parameterIndex]!, assigned.has(String(param.name)), { ...param });
-            }
-            declareThis(context, statement, typeContext);
+            enterParameterDrops(context, spec.parameters.map(parameter => parameter.node) as FunctionDeclaration<LLVMIRType>['parameters'], assigned);
+            for (const parameter of spec.parameters)
+                declareParameter(context, parameter.name, parameter.type, assigned.has(parameter.name), { ...parameter.node } as never);
+            spec.declareThis?.();
             for (let i = 0; i < captures.length; i++)
             {
                 const capture = captures[i]!;
@@ -290,17 +325,17 @@ export class FunctionDeclarationEmitPlugin
                 });
             }
 
-            context.currentReturnType = returnNative;
-            result = walker.emit(statement.body as Located & BlockStatement, context, walker);
-            leaveParameterDrops(context, walker, statement.loc);
+            context.currentReturnType = spec.returnType;
+            result = walker.emit(spec.body, context, walker);
+            leaveParameterDrops(context, walker, spec.loc);
             if (context.currentBlock!.instructions.at(-1)?.kind !== 'ret')
-                context.currentBlock!.instructions.push(returnNative.kind === 'void'
+                context.currentBlock!.instructions.push(spec.returnType.kind === 'void'
                     ? { kind: 'ret' }
-                    : { kind: 'ret', value: zeroValue(returnNative) });
+                    : { kind: 'ret', value: zeroValue(spec.returnType) });
         }
         finally
         {
-            context.exitScope(statement.body);
+            context.exitScope(spec.body);
             context.currentBlock = outerBlock;
             context.currentReturnType = outerReturnType;
             context.tryStack = outerTries;
@@ -308,9 +343,8 @@ export class FunctionDeclarationEmitPlugin
             context.heapVariables = outerHeapVariables;
         }
         if (!result.success)
-            return result;
-        return context.pass(emitClosure(context, lifted, slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true), usesThis: !!(statement as { thisType?: unknown }).thisType, explicitThis: statement.parameters[0]?.name === 'this' }));
-    }
+            return { failure: result };
+        return { lifted, slots };
 }
 
 function bitcastTo(context: LLVMCodeGenContext, value: LLVMIRValue, toType: LLVMIRType): LLVMIRValue

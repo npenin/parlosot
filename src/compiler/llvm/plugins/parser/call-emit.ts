@@ -12,6 +12,7 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
+import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
 import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps } from '../statements/plain-class.js';
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
@@ -196,6 +197,13 @@ export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIR
     const loaded = context.nextSSA();
     instructions().push({ kind: 'load', result: loaded, type: valuePointer, ptr: slotPointer });
     return { kind: 'ssa', name: loaded, type: valuePointer };
+}
+
+/** the signature of a method that is a symbol (`this` left out) */
+function symbolSignature(context: LLVMCodeGenContext, name: string): Signature | undefined
+{
+    const declared = ensureFunctionDeclared(context, name);
+    return declared ? { returnType: declared.returnType, parameters: declared.parameters.slice(1) } : undefined;
 }
 
 export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<any, any>>
@@ -1502,6 +1510,17 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (!thisResult?.success || !thisResult.output || !isValue(thisResult.output))
             return thisResult ?? context.reportRecoverableError("'super' used outside of a method", expression.loc);
         const definer = definingRegisteredClass(lookupRegisteredClass(baseName), methodName);
+        // a base that captures is a value: the method is the one on its prototype
+        if (lookupRegisteredClass(baseName)?.capturing)
+        {
+            const found = definer && (capturedSignature(context, definer.name, methodName) ?? symbolSignature(context, `${definer.name}.${methodName}`));
+            const baseValue = readClassValue(context, walker, baseName, expression.loc);
+            if (!found || !baseValue)
+                return context.reportRecoverableError(`'super.${methodName}' is not defined on ${baseName}`, expression.loc);
+            const prototype = readProperty(context, functionProps(context, baseValue), 'prototype', jsObjectPointer);
+            const closure = readProperty(context, prototype, methodName, closurePointer);
+            return this.emitSuperClosureCall(expression, closure, found, thisResult.output, context, walker);
+        }
         const implementation = definer ? ensureFunctionDeclared(context, `${definer.name}.${methodName}`) : undefined;
         if (!implementation)
             return context.reportRecoverableError(`'super.${methodName}' is not defined on ${baseName}${definer ? ` (declared by ${definer.name} but no function was found)` : lookupRegisteredClass(baseName) ? ' (registered class has no such method)' : ' (class not registered)'}`, expression.loc);
@@ -1537,12 +1556,50 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         return context.pass(convertResult(context, { kind: 'ssa', name: result, type: returnType }, (context.getType(expression) ?? returnType) as LLVMIRType));
     }
 
+    /** `super(..)` / `super.m(..)` where the base captures: its closure, with this object as the receiver */
+    private emitSuperClosureCall(expression: Located & CallExpression<any, any>, closure: LLVMIRValue, signature: Signature, receiver: LLVMIRValue, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
+    {
+        const args: LLVMIRValue[] = [];
+        for (let i = 0; i < expression.arguments.length; i++)
+        {
+            const emitted = walker.emit(expression.arguments[i] as ASTNode as LocatedASTNode, context, walker);
+            if (!emitted?.success || !emitted.output || !isValue(emitted.output))
+                return emitted ?? context.reportRecoverableError(`Failed to emit super argument ${i}`, expression.loc);
+            const parameterType = signature.parameters[i]?.type;
+            if (!parameterType)
+                return context.reportRecoverableError(`'super' does not accept argument ${i}`, expression.loc);
+            let value = emitted.output;
+            if (isValuePointer(parameterType) && !isValuePointer(value.type))
+                value = convertArgument(context, value, parameterType);
+            else if (!isPointer(value.type) && !isPointer(parameterType) && irKind(value.type) !== irKind(parameterType))
+                value = this.coerceIntegerArgument(value, parameterType, context) ?? value;
+            args.push(value);
+        }
+        const result = callClosure(context, closure, signature.returnType, signature.parameters, args, receiver);
+        if (!result)
+            return context.pass({ kind: 'const-int', value: 0, type: i32Type });
+        return context.pass(convertResult(context, result, (context.getType(expression) ?? signature.returnType) as LLVMIRType));
+    }
+
     /** `super(args)`: `Base.constructor(this as Base*, args)`. */
     private emitSuperCall(expression: Located & CallExpression<any, any>, baseName: string, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
     {
         const thisResult = walker.emit(Object.assign(new ParameterExpression('this'), { loc: expression.loc }) as unknown as LocatedASTNode, context, walker);
         if (!thisResult?.success || !thisResult.output || !isValue(thisResult.output))
             return thisResult ?? context.reportRecoverableError("'super' used outside of a constructor", expression.loc);
+
+        if (lookupRegisteredClass(baseName)?.capturing)
+        {
+            const signature = capturedSignature(context, baseName, 'constructor');
+            const baseValue = readClassValue(context, walker, baseName, expression.loc);
+            if (!signature || !baseValue)
+                return context.reportRecoverableError(`Base class '${baseName}' is not available here`, expression.loc);
+            const bytes = asPointer(context, baseValue, bytePointer);
+            const entry = asPointer(context, callRuntime(context, 'JSObject.constructEntry', [bytes], bytePointer)!, closurePointer);
+            // (the entry takes native integers boxed)
+            const parameters = signature.parameters.map(parameter => /^i(8|16|32|64)$/.test(parameter.type.kind) ? { name: parameter.name, type: valuePointer } : parameter);
+            return this.emitSuperClosureCall(expression, entry, { returnType: signature.returnType, parameters }, thisResult.output, context, walker);
+        }
 
         const constructorName = `${baseName}.constructor`;
         const constructor = ensureFunctionDeclared(context, constructorName);

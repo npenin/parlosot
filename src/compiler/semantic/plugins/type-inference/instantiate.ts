@@ -246,7 +246,9 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                     returnType = type.returnType;
                 // `new v()` where `v` holds the function to construct
                 const classBound = !!(f as { classBinding?: boolean } | undefined)?.classBinding;
-                const constructed = f && !classBound && !findClassDeclaration(context, functionName, importedFrom) ? constructedByValue(type) : undefined;
+                // (a class that captures is a value wherever it is named: which one is only known at run time)
+                const constructed = type?.kind === 'class' && type.capturing ? type
+                    : f && !classBound && !findClassDeclaration(context, functionName, importedFrom) ? constructedByValue(type) : undefined;
                 if (constructed)
                 {
                     returnType = constructed;
