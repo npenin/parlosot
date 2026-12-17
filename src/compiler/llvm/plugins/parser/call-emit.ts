@@ -451,16 +451,20 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 return objectResult ?? context.reportRecoverableError('Failed to emit the object of a dynamic call', expression.loc);
             objectValue = objectResult.output;
         }
-        const object = asPlainObject(context, objectValue);
+        // a tagged box may hold an array (`fns[i]()`): the runtime looks the callee up by what the box holds
+        const taggedObject = isValuePointer(objectValue.type) && dynamicMembersEnabled(context);
+        const object = taggedObject ? objectValue : asPlainObject(context, objectValue);
         if (!object)
             return context.reportRecoverableError('A call through a computed name is only supported on plain objects', expression.loc);
         const keyResult = walker.emit(expression.method as ASTNode as LocatedASTNode, context, walker);
         if (!keyResult?.success || !keyResult.output || !isValue(keyResult.output))
             return keyResult ?? context.reportRecoverableError('Failed to emit the name of a dynamic call', expression.loc);
         const keyType = keyResult.output.type;
-        if (!(keyType.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value')))
+        if (!(keyType.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value')) && !(taggedObject && (keyType.kind === 'i32' || keyType.kind === 'double')))
             return context.reportRecoverableError(`A call through a computed name needs a string key, got ${keyType.kind === 'ptr' && keyType.to.kind === 'struct' ? keyType.to.name : keyType.kind}`, expression.loc);
-        const closure = readPropertyByKey(context, object, emitDynamicKey(context, keyResult.output), closurePointer);
+        const closure = taggedObject
+            ? convertResult(context, callBoxRuntime(context, 'AnyMembers.readByKey', [object, convertArgument(context, keyResult.output, valuePointer)], valuePointer), closurePointer)
+            : readPropertyByKey(context, object, emitDynamicKey(context, keyResult.output), closurePointer);
 
         const instructions = () => context.currentBlock!.instructions;
         const slot = context.nextSSA();

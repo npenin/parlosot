@@ -241,6 +241,74 @@ export class AnyMembers
         return undefined;
     }
 
+    /** the array index `key` names (a whole number from 0, or its canonical text), else -1 */
+    private static arrayIndex(key: Value): number
+    {
+        const tag = Value.tagOf(key);
+        if (tag === 2)
+        {
+            const given = Value.toNumber(key);
+            const whole = (given as u32) as number;
+            if (given < 0 || given !== whole)
+                return 0 - 1;
+            return whole;
+        }
+        if (tag !== 3)
+            return 0 - 1;
+        const text = Value.toPointer(key) as ECMAScriptString;
+        const length = text.byteLength;
+        const bytes = text.data;
+        if (length === (0 as u32) || length > (9 as u32) || length > (1 as u32) && bytes[0] === (48 as u8))
+            return 0 - 1;
+        let index = 0;
+        for (let i = 0 as u32; i < length; i++)
+        {
+            if (bytes[i] > (57 as u8) || bytes[i] < (48 as u8))
+                return 0 - 1;
+            index = index * 10 + (bytes[i] as number) - 48;
+        }
+        return index;
+    }
+
+    /** `value[key]` where both are known only at run time: an element or a character for an index, else the property of that name */
+    static readByKey(value: any, key: any): any
+    {
+        const tag = Value.tagOf(value as Value);
+        if (tag === 8 || tag === 3)
+        {
+            const index = AnyMembers.arrayIndex(key as Value);
+            if (index >= 0)
+                return Value.indexAt(value as Value, index);
+            // (a number that is no index, `a[-1]`: nothing is stored under it)
+            if (Value.tagOf(key as Value) === 2)
+                return undefined;
+        }
+        return AnyMembers.read(value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value));
+    }
+
+    /** `value[key] = stored`, both known only at run time: an element of an array for an index, else as `write` */
+    static writeByKey(value: any, key: any, stored: any): void
+    {
+        if (Value.tagOf(value as Value) === 8)
+        {
+            const index = AnyMembers.arrayIndex(key as Value);
+            if (index >= 0)
+            {
+                const items = Value.toPointer(value as Value) as ECMAScriptArray<JSValue>;
+                const shape = items.kinds();
+                // (the gap before a later index holds `undefined`: there are no holes)
+                while ((items.length as number) < index)
+                    items.push(slotFor(shape, undefined as Value));
+                if ((items.length as number) === index)
+                    items.push(slotFor(shape, stored as Value));
+                else
+                    items.set(index, slotFor(shape, stored as Value));
+                return;
+            }
+        }
+        AnyMembers.write(value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value), stored);
+    }
+
     /** `value[key] = stored` on a value known only at run time: an own property of a plain object or of a function */
     static write(value: any, key: ptr, stored: any): void
     {
