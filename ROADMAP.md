@@ -230,13 +230,24 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     - `native` and `owned` classes cannot be declared in a function at all (parse error "Multiple plugins matched"), so they cannot capture.
     - `super()` inside an arrow in the constructor of a class whose base captures does not compile.
   - [ ] Found while measuring the runs above; all of them also happen without any captured variable:
-    - A destructuring parameter in a class method: "Unable to determine the signature of method" (408 of the 642 runs).
     - A getter that returns nothing, read through an instance: internal TypeError in `convertResult`.
     - Field initializers of a derived class run before `super()`.
     - A static and an instance accessor of the same name: the types keep one of them, so a typed read of the other fails ("Unable to find the
       static getter"), and untyped code finds only one (classes that capture define both).
     - A static method called through a value typed `any` throws "Uncaught exception".
     - `new a[0]()` and `x instanceof a[0]` do not compile.
+  - [x] Destructuring and unannotated parameters of class methods and constructors (2026-12-17). The method signature had no type for a
+    parameter without an annotation ("Unable to determine the signature of method"), and a constructor parameter could not be a pattern.
+    In `.js` every unannotated parameter of a method or constructor is `any`, whatever its default. A literal passed to `new` is built as
+    the constructor's parameter says (`new C([1, 2])` for `i32[]` read the second element as 0). Tests:
+    `src/test/selfhost/class-method-destructuring.test.ts`. The 920 test262 runs (460 files) that failed on the signature went from 0 to
+    774 pass (118 fail, 28 compile errors: `[,]` elisions in a default, more arguments than parameters).
+  - [ ] Seen on the way, all outside class methods, not fixed:
+    - An `i32[]` parameter given an array that is not a literal written there (`const a = [3 as i32, 4]; f(a)`), a `...v: i32[]` rest, or a
+      generic `T[]` (`g<i32>([8, 9])`) reads wrong values (`f 3 0`), with no error.
+    - A top-level `.js` function types a parameter by its default: `function f(x = 1)` called as `f('s')` does not compile, and
+      `function m([x] = [])` emits `alloca void`.
+    - A `.js` class needs its fields declared with a value (`this.sum = 1` alone: "cannot access sum"; `sum;`: no type).
   - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
   - [x] `this` in an object-literal method (`{ f() { return this.n; } }`) is the literal, as in TypeScript; in a function expression it is the
     literal when the function is a property value, else `any`; `function f(this: T)` types it (2026-12-15). A call as `o.f()` leaves the

@@ -11,7 +11,7 @@ import { anyType, instanceOfClassValue, unknownType, type ClassType, type Type, 
 import { memberTypeOf } from './member.js';
 import { bindTypeParams } from './call.js';
 import { needsClassSpecialization, specializeInstantiatedClass } from './_generic-calls.js';
-import { resolveTypeReference, collectionAsArray } from './_implicit-casts.js';
+import { resolveTypeReference, collectionAsArray, contextualizeObjectLiteral } from './_implicit-casts.js';
 import { substituteTypeParams } from './_type-match.js';
 import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
 import { ConstantExpression, MemberExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
@@ -269,6 +269,17 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                     returnType = typeArgs?.length && type.typeParams?.length
                         ? { kind: 'typeRef', name: type.name, base: type, typeArgs } as Type<any>
                         : type;
+                    // `new C([1, 2])`: a literal is built as the constructor's parameter says, as for a function (`i32[]`, not an array of slots)
+                    if (!type.typeParams?.length)
+                    {
+                        const declared: { type?: Type<any> | undefined; rest?: boolean | undefined }[] = type.constructors[0]?.parameters
+                            ?? (findClassDeclaration(context, type.name, importedFrom)?.constructor?.parameters ?? []).map(parameter => ({ type: parameter.declaredType as Type<any> | undefined, rest: parameter.rest }));
+                        expression.callExpression.arguments.forEach((argument, index) =>
+                        {
+                            if (!declared[index]?.rest)
+                                contextualizeObjectLiteral(argument as ExpressionLite, declared[index]?.type, context);
+                        });
+                    }
                     // `new Box(5)`: no explicit type arguments, the constructor's parameters bind them (`T` from the argument types)
                     if (!typeArgs?.length && type.typeParams?.length)
                     {

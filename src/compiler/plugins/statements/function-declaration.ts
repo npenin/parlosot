@@ -277,7 +277,8 @@ export class FunctionDeclarationPlugin<TNative> implements ParserWalkerPlugin<Lo
                     if (!decl.output)
                         return context.reportUnrecoverableError('No declaration could be parsed');
 
-                    if (memberVisibility)
+                    // (a constructor parameter declares a property only with a modifier: `constructor([a, b])` does not)
+                    if (memberVisibility && (memberVisibility.visibility || memberVisibility.isReadonly))
                         if (typeof decl.output.name !== 'string')
                             return context.reportRecoverableError('A class property cannot be a destructured property');
                         else

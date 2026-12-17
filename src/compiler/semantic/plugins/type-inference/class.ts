@@ -18,9 +18,10 @@ import type { ClassAccessor, ClassDeclaration, ClassMethod, ClassProperty, State
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { declaredLength, enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
+import { anyType, declaredLength, enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
+import { isJavaScriptModule } from './_javascript.js';
 import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
 
 export class TypeInferenceClassDeclarationPlugin
@@ -255,6 +256,13 @@ export class TypeInferenceClassDeclarationPlugin
             // never happens.
             // ════════════════════════════════════════════════════════════
 
+            // plain JavaScript: a parameter of a method or of the constructor holds any value, whatever its default (as for a function
+            // declared in a function); before the signatures, so that calls inferred ahead of a body pass it a box
+            if (isJavaScriptModule(context))
+                for (const member of [...classDecl.methods, ...(classDecl.constructor ? [classDecl.constructor] : [])])
+                    for (const parameter of member.parameters ?? [])
+                        (parameter as { declaredType?: Type<any> }).declaredType ??= anyType;
+
             for (const method of classDecl.methods)
             {
                 const signature = {
@@ -263,6 +271,7 @@ export class TypeInferenceClassDeclarationPlugin
                         name: p.name,
                         // (as for a class another module declares: _declare.ts)
                         optional: !!p.optional || (p as { initializer?: unknown }).initializer !== undefined,
+                        // (in .tsn, one typed by its default gets it when the body is walked: pass 2)
                         type: p.declaredType!,
                         rest: p.rest ?? false
                     })),
@@ -351,6 +360,12 @@ export class TypeInferenceClassDeclarationPlugin
                 const registered = target.kind === 'object' ? target.properties.get(method.name)?.type : undefined;
                 if (registered?.kind === 'function' && !registered.returnType && method.returnType)
                     registered.returnType = method.returnType;
+                // the same for the parameters, typed by their defaults: updated in place, calls inferred before hold the same object
+                if (registered?.kind === 'function')
+                    registered.parameters.forEach((parameter, index) =>
+                    {
+                        parameter.type ??= method.parameters[index]!.declaredType!;
+                    });
 
                 const accessor = untypedGetters.get(method.name);
                 const accessorType = accessor && registered?.kind === 'function' ? registered.returnType : undefined;
