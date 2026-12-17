@@ -200,6 +200,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   a `.js` catch
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [ ] Local classes that capture (measured 2026-12-17): the 642 test262 runs (321 files) failing with "Unable to infer return type for call
+    expression C (semantic type: none)" were re-run one per program. All still fail with it, and all 642 declare a class that uses a variable of its
+    function (`callCount` in 504 class declarations). Naming `C` inside its own method is not the cause. `liftLocalClasses`
+    (`src/compiler/plugins/statements/local-classes.ts`) leaves such a class in place, where the backend does not know it. Failing test (todo):
+    `a class declared in a function may use the variables of the function` in `src/test/selfhost/javascript-syntax.test.ts`. Needs a lowering for
+    captured variables in methods; not started.
   - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
   - [x] `this` in an object-literal method (`{ f() { return this.n; } }`) is the literal, as in TypeScript; in a function expression it is the
     literal when the function is a property value, else `any`; `function f(this: T)` types it (2026-12-15). A call as `o.f()` leaves the
