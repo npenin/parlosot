@@ -157,7 +157,18 @@ Against 12-15, two tests stopped passing (`Math` as a value is now a compile err
 - [ ] A compiled program's `process.argv` is `[program, arg1, ...]`; Node's is `[node, script, arg1, ...]`, so `process.argv.slice(2)` drops the first
   argument (seen 2026-12-17, not fixed).
 - [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
-- [ ] An omitted or `undefined` string argument of a `String` / `RegExp` built-in is a null pointer (`new RegExp()`, `''.indexOf()`); 204 crashes are in `ECMAScriptString` code (not all of them checked).
+- [x] An omitted or `undefined` string argument of a `String` / `RegExp` built-in was a null pointer (`new RegExp()`, `''.indexOf()`) (2026-12-17). In
+  `.js` it reads as in JavaScript, and a non-string passed where a string is taken is converted (a symbol throws `TypeError`). In `.tsn` an omitted
+  required method argument is an error (class and string receivers; not constructors). On the 2,270 tests recorded as crash: 463 pass, 665 fail, 1,138
+  crash, 4 timeouts; of the 210 whose backtrace ended in string / RegExp code: 51 pass, 119 fail, 40 still crash. (Measured with `main` d3766d83
+  merged, so other changes since the recorded run count too.) Whole suite not re-run.
+- [ ] `.tsn`: a number, boolean, object or function passed where a string is taken should be a compile error (decided, not committed). The inference
+  errors it met when compiling the compiler are fixed (`keyof typeof`, assignment in a guard, two `typeof` narrowings). Left: the runtime types must
+  accept `new RegExp(regExp, flags)` (`parser.ts`) and a function replacer of `replace` / `replaceAll` (`class-member-utils.ts`).
+- [ ] A function replacer of `replace` / `replaceAll` gives a wrong result (`'x'.replace(/x/, () => 'y')` printed `undefined`); a `RegExp` passed to
+  `new RegExp` is not copied.
+- [ ] The test262 runner hung once on the crashed paths (2026-12-17, before the merge of d3766d83): batch 92 of 93 done at 179 s, then 1 h 50 min at 0 %
+  CPU; the 600 s compile timeout did not fire. The test was not identified: a second run after the merge finished in 229 s.
 - [ ] A class named inside its own method breaks `new C()` (`var v; class C { m() { v = C; } }`); 642 tests stop on the same message, not all checked to be this cause.
 
 Score on 2026-12-15, whole suite (strict and sloppy, no `staging/`, 101,775 tests): **5,349 (5.3%)**; run score 9.2% (58 K not skipped);
