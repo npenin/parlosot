@@ -20,7 +20,8 @@
  * program with a stand-in harness (harness.tsn), so the runtime modules are compiled once per batch instead of
  * once per test. A test that breaks the batch's compile is found from the error's line (or by splitting the
  * batch) and recorded as `compile-error`; a test that crashes or hangs the program is recorded as `crash` or
- * `timeout`, and the program is restarted after it.
+ * `timeout`, and the program is restarted after it. When a program dies, the tests that did not report are run again in
+ * a fresh process (execution.ts).
  */
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
@@ -29,6 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CompileService } from './compile-service.js';
 import { errorLines, ownError, withoutPosition } from './errors.js';
+import { programEntry, runProgram, type Execution } from './execution.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const suiteRoot = path.join(repoRoot, 'vendor/test262/test');
@@ -229,16 +231,12 @@ function generate(tests: TestFile[]): Program
         lines.push('}');
         spans.push([first, lines.length]);
     });
-    lines.push('export function main(): i32 {', 'const start = Number(process.argv[2] ?? "0");');
-    tests.forEach((_, i) => lines.push(`if (start <= ${i}) __run${i}();`));
-    lines.push('return 0 as i32;', '}', '');
+    lines.push(...programEntry(tests.length), '');
     files.set('main.tsn', lines.join('\n'));
     return { files, spans };
 }
 
 // ---------------------------------------------------------------------------------------------------------- processes
-
-interface Execution { ok: boolean; timedOut: boolean; stdout: string; stderr: string }
 
 function execute(command: string, args: string[], cwd: string, timeout: number): Promise<Execution>
 {
@@ -321,39 +319,23 @@ class Runner
     async run({ dir, executable, tests, compileMs }: { dir: string; executable: string; tests: TestFile[]; compileMs: number })
     {
         const began = Date.now();
+        const alone: TestFile[] = [];
         try
         {
-            let start = 0;
-            while (start < tests.length)
-            {
-                const execution = await execute(executable, [String(start)], dir, 10_000 + 2_000 * (tests.length - start));
-                let started = -1;
-                for (const line of execution.stderr.split('\n'))
-                {
-                    const s = line.match(/^S (\d+)$/);
-                    if (s) { started = Number(s[1]); continue; }
-                    const r = line.match(/^R (\d+) (pass|fail)\s?(.*)$/);
-                    if (r) this.record(tests[Number(r[1])]!, r[2] as Outcome, r[3] ?? '');
-                }
-                const unfinished = started >= 0 && !this.results.has(tests[started]!.id) ? started : -1;
-                if (execution.ok || unfinished < 0)
-                {
-                    for (const test of tests.slice(start))
-                        if (!this.results.has(test.id))
-                            this.record(test, 'crash', 'no result printed');
-                    return;
-                }
-                this.record(tests[unfinished]!, execution.timedOut ? 'timeout' : 'crash', execution.timedOut ? '' : firstError(execution.stderr));
-                start = unfinished + 1;
-            }
+            const reports = await runProgram(tests.length, start => execute(executable, [String(start)], dir, 10_000 + 2_000 * (tests.length - start)), firstError);
+            reports.forEach((report, i) => report ? this.record(tests[i]!, report.outcome, report.detail) : alone.push(tests[i]!));
         }
         finally
         {
             fs.rmSync(dir, { recursive: true, force: true });
             const share = (compileMs + Date.now() - began) / tests.length;
             for (const test of tests)
-                this.results.get(test.id)!.ms = Math.round(share);
+                if (this.results.has(test.id))
+                    this.results.get(test.id)!.ms = Math.round(share);
         }
+        for (const test of alone)
+            for (const built of await this.build([test]))
+                await this.run(built);
     }
 }
 

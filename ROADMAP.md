@@ -147,7 +147,15 @@ Encoding and memory:
 Re-run on 2026-12-16 (3bf0eacd): **6,202 (6.1%)**, run score 10.7%; 4,628 fail, 44,757 compile errors, 2,270 crashes, 5 timeouts; 27 min.
 One test per program for the crashed ones gives **6,614 pass** and 1,354 crashes: a program that dies between tests marks the rest of its batch crashed.
 Against 12-15, two tests stopped passing (`Math` as a value is now a compile error), so `passing.txt` was not updated.
-- [ ] Runner: finish a batch one test at a time after a death outside a test; parse result lines that hold `\r` or `\u2028`.
+- [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
+  script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
+  not report run again in a fresh process (a test is blamed only when it was the first to run there; a program that dies before reaching it is rebuilt
+  with that test alone); result lines that hold `\r`, U+2028 or U+2029 are read. On the 1,180 files (2,321 tests) recorded as crash or timeout, 25
+  per program gives 436 pass, 553 fail, 1,324 crashes, 8 timeouts; one per program 436, 551, 1,324, 10. The two that differ
+  (`String/prototype/repeat/count-is-infinity-throws.js`) are slow: a batch program may run 60 s, a test alone 12 s. Over the recorded run that is
+  6,614 pass and 1,324 crashes (the 1,354 of 12-16 less the 30 unread failures). Whole suite not re-run, `docs/test262/` unchanged.
+- [ ] A compiled program's `process.argv` is `[program, arg1, ...]`; Node's is `[node, script, arg1, ...]`, so `process.argv.slice(2)` drops the first
+  argument (seen 2026-12-17, not fixed).
 - [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
 - [ ] An omitted or `undefined` string argument of a `String` / `RegExp` built-in is a null pointer (`new RegExp()`, `''.indexOf()`); 204 crashes are in `ECMAScriptString` code (not all of them checked).
 - [ ] A class named inside its own method breaks `new C()` (`var v; class C { m() { v = C; } }`); 642 tests stop on the same message, not all checked to be this cause.
