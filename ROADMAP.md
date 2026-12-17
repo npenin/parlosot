@@ -243,8 +243,18 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `src/test/selfhost/class-method-destructuring.test.ts`. The 920 test262 runs (460 files) that failed on the signature went from 0 to
     774 pass (118 fail, 28 compile errors: `[,]` elisions in a default, more arguments than parameters).
   - [ ] Seen on the way, all outside class methods, not fixed:
-    - An `i32[]` parameter given an array that is not a literal written there (`const a = [3 as i32, 4]; f(a)`), a `...v: i32[]` rest, or a
-      generic `T[]` (`g<i32>([8, 9])`) reads wrong values (`f 3 0`), with no error.
+    - Fixed (2026-12-17): arrays read wrongly by `i32[]`. An unannotated literal of native numbers is an `i32[]`; `number[]` /
+      `Array<i32>` where `i32[]` is read, and the reverse, is a compile error (a generic `g<T>(a: T[])` is compiled once over slots,
+      so it refuses an `i32[]` too); `...v: i32[]` is built as a typed array; `i32[]` has `for-of`, spread, `filter`, `join`,
+      `reduce`, `toString` and `console.log`. Tests: `src/test/selfhost/native-arrays.test.ts`.
+    - [ ] Left there, not fixed:
+      - A generic `g<T>(a: T[])` cannot take an `i32[]` (it would have to be compiled per element type).
+      - Generic `at<T>(a: T[]): T` given a slot array of native elements returns 0 to the caller (the raw slot is read as a value).
+      - `[1.5, ...a]` with native `a` gives `undefined` for the spread elements.
+      - `i8` is not a type name the compiler knows (`(0 - 1) as i8` fails: "cannot be converted to ptr"), although `llvm.d.ts` declares it.
+      - In a runtime class, `"" + (this.data[i] as number)` with `this.data[i]: T` fails to compile ("Expected argument 0 ...").
+      - `i32[] + ""` (the array on the left) has no overload; `x.length` / `x[0]` on an `any` holding an `i32[]` give `undefined`.
+      - An `any` holding an `Array` still converts to "[object Object]" as text.
     - A top-level `.js` function types a parameter by its default: `function f(x = 1)` called as `f('s')` does not compile, and
       `function m([x] = [])` emits `alloca void`.
     - A `.js` class needs its fields declared with a value (`this.sum = 1` alone: "cannot access sum"; `sum;`: no type).
