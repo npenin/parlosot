@@ -117,8 +117,9 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
         }],
         typeParams: [{ kind: 'typeParam', name: 'T' }],
         kind: 'function',
-        // in a type position `keyof T` is a type: property names (approximated by string | number)
-        parse: () => ({ kind: 'union', members: [stringType, numberType] }) as never,
+        // in a type position `keyof T` is a type: property names, approximated by string | number. A queried value (`keyof typeof table`) is kept,
+        // for `resolveTypeQuery` to narrow the approximation once the value is known
+        parse: (_context: unknown, operand: unknown) => ({ kind: 'union', members: [stringType, numberType], keyOf: (operand as { typeQuery?: boolean } | undefined)?.typeQuery ? operand : undefined }) as never,
         // shortCircuit: 'whenTrue',
         returnType: {
             kind: 'union', members: [stringType, numberType, booleanType]

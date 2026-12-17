@@ -7,6 +7,7 @@ import type { Type } from './_types.js';
 import type { Program } from '../../../../parser/statements/index.js';
 import { noteWrittenAlias, registerTypeAliasType, registerTypeAliasParams } from './_inheritance.js';
 import { bindModuleReferences } from './_declare.js';
+import { resolveTypeQuery } from './member.js';
 
 /**
  * `type Modifiers<T> = A & { visibility?: ... }` is registered under its name (like an interface), so
@@ -24,7 +25,9 @@ export class TypeInferenceTypeAliasDeclarationPlugin
             const name = (statement.source as { name?: string; base?: { name?: string } }).name ?? (statement.source as { base?: { name?: string } }).base?.name;
             if (name && statement.type && !context.lookupVariable(name))
             {
-                const bound = bindMemberReferences(statement.type, name, context);
+                // (`type Name = keyof typeof table` is settled here, where `table` is in scope)
+                const keys = (statement.type as { keyOf?: unknown }).keyOf ? resolveTypeQuery(statement.type, context) : undefined;
+                const bound = keys ?? bindMemberReferences(statement.type, name, context);
                 context.registerVariable({ name, type: bound, mutable: false, exported: false });
                 registerTypeAliasType(name, bound);
                 const source = (context.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName;

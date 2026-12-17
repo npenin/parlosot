@@ -18,6 +18,23 @@ function topLevelDeclarations(program: Program): AnyDeclaration[]
         statement.statementKind === 'export-declaration' && statement.declaration ? statement.declaration as AnyDeclaration : statement);
 }
 
+/** `const name = { .. }`, with or without `as` / `satisfies` around the literal */
+function declaresObjectLiteral(program: Program, name: string): boolean
+{
+    for (const written of program.statements as unknown as { statementKind?: string; name?: unknown; initializer?: unknown; declaration?: unknown }[])
+    {
+        // (`export const ..` is a statement around the declaration)
+        const statement = (written.declaration ?? written) as typeof written;
+        if (statement.statementKind !== 'variable-declaration' || statement.name !== name)
+            continue;
+        let value = statement.initializer as { type?: string; operator?: string; left?: unknown; newType?: string } | undefined;
+        while (value && (value.operator === 'satisfies' || value.operator === 'as'))
+            value = value.left as typeof value;
+        return value?.newType === '{';
+    }
+    return false;
+}
+
 function declaredName(declaration: AnyDeclaration): string | undefined
 {
     if (declaration.statementKind === 'type-alias-declaration')
@@ -131,6 +148,10 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
                 registerTypeAliasType(name, bound);
             return bound;
         }
+        // `type Name = keyof typeof table`: the names of an object literal this module declares are strings
+        const queried = (aliased as { keyOf?: { name?: string } }).keyOf?.name;
+        if (queried && declaresObjectLiteral(program, queried))
+            return stringType;
         return bindUnionMembers(aliased, name, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName));
     }
     // `export enum E { .. }`

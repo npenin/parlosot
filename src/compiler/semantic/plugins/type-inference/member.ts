@@ -943,7 +943,25 @@ function resolveGenericOf(context: TypeInferenceContext<Type<any>>, base: Type<a
 /** the type a `typeof a.b` (`typeof xs[number]`) written in a type position stands for; undefined for any other type, or when the value is not known */
 export function resolveTypeQuery(type: unknown, context: TypeInferenceContext<any>): Type<any> | undefined
 {
-    const query = type as { typeQuery?: boolean; name?: string; base?: { name?: string }; typeArgs?: unknown[] } | undefined;
+    const query = type as { typeQuery?: boolean; keyOf?: unknown; name?: string; base?: { name?: string }; typeArgs?: unknown[] } | undefined;
+    // `keyof typeof table` of an object with names only: a string
+    if (query?.keyOf)
+    {
+        const owner = resolveTypeQuery(query.keyOf, context);
+        // `table = { .. } satisfies Record<string, X>` reads as the record
+        const record = owner as { kind?: string; base?: { name?: string }; typeArgs?: { kind?: string; name?: string }[] } | undefined;
+        if (record?.kind === 'typeRef' && record.base?.name === 'Record')
+        {
+            const key = record.typeArgs?.[0];
+            return key?.name === 'string' || key?.name === 'String' ? stringType : undefined;
+        }
+        if (owner?.kind !== 'object')
+            return undefined;
+        for (const key of owner.properties.keys())
+            if (typeof key !== 'string')
+                return undefined;
+        return stringType;
+    }
     // `ReturnType<typeof f>`: what that function gives
     if (query?.base?.name === 'ReturnType' && query.typeArgs?.length === 1)
     {
