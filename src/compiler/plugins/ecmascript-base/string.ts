@@ -616,10 +616,11 @@ export class ECMAScriptString
     }
 
     // Pure algorithmic repeat - compilable to LLVM
-    repeat(count: u32): ECMAScriptString
+    repeat(times: number): ECMAScriptString
     {
-        // (-1: left out, which JavaScript reads as 0)
-        if (count === 0 || count === (-1 as u32))
+        // (a `number`: left out it is NaN, which is 0, and stays apart from a negative count)
+        const count = (times !== times ? 0 : times) as u32;
+        if (count === 0)
         {
             return ECMAScriptString.alloc(0 as u32, 0 as u32);
         }

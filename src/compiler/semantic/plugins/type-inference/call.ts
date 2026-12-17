@@ -16,7 +16,7 @@ import { memberTypeOf, namespaceMember } from './member.js';
 import { UnaryExpression, ParameterExpression, ConstantExpression, BinaryExpression, TernaryExpression, MemberExpression, CallExpression } from '../../../../parser/expressions/index.js';
 import { TernaryOperator } from '../../../../parser/expressions/ternary-operator.js';
 import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTypeParams } from './_type-match.js';
-import { coerceBooleanResult, convertToIterable, insertImplicitCast } from './_implicit-casts.js';
+import { coerceBooleanResult, convertToIterable, insertImplicitCast, resolveTypeReference } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
@@ -931,7 +931,10 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 context.setType(expression, withPredicateFact(expression, returnType, context.getType(expression.method), context));
 
                 // JavaScript passes `undefined` for an argument left out; the typed source has to write it, as in TypeScript
-                const missing = callableParameters && !isJavaScriptModule(context) ? missingArgument(expression.arguments, callableParameters) : undefined;
+                // (only on a receiver known to be a class or a string: elsewhere the signature found may be a guess)
+                const receiver = resolveTypeReference(sourceType, context);
+                const knownReceiver = receiver?.kind === 'class' || receiver?.kind === 'literal' || receiver?.kind === 'primitive' && receiver.name === 'string';
+                const missing = callableParameters && knownReceiver && !isJavaScriptModule(context) ? missingArgument(expression.arguments, callableParameters) : undefined;
                 if (missing)
                     return context.reportRecoverableError(`Missing argument '${String(missing.name)}' in the call of '${String(methodName)}'`, expression.loc);
             }

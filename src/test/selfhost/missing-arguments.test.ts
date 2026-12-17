@@ -40,6 +40,8 @@ const cases = [
     `!/x/.exec()`,
     `'abc'.charAt(-1)`,
     `'abc'.padStart(5)`,
+    `parseInt()`,
+    `parseFloat()`,
     `'aundefined'.match(/undefined/)[0]`,
 ];
 

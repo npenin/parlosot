@@ -240,6 +240,7 @@ export class NumberRuntime
     /** the global `parseFloat(text)`: the longest leading decimal literal, NaN when there is none */
     static parseFloat(text: ECMAScriptString): number
     {
+        text = ECMAScriptString.text(text);
         const bytes = text.buffer;
         const start = NumberRuntime.skipSpaces(bytes, 0 as u32);
         const end = NumberRuntime.literalEnd(bytes, start);
@@ -261,6 +262,7 @@ export class NumberRuntime
 
     static parseInt(text: ECMAScriptString, radix: number): number
     {
+        text = ECMAScriptString.text(text);
         const bytes = text.buffer;
         let index = 0 as u32;
         let negative = false;

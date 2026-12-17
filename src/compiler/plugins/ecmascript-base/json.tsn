@@ -336,6 +336,9 @@ export class JSON
     /** (the reviver is not given the holder as `this`) */
     static parse(text: string, reviver: any = undefined): any
     {
+        // left out in plain JavaScript: the text `undefined`, which is no JSON
+        if (text === undefined)
+            text = "undefined";
         const value = new JsonReader(text).document();
         return typeof reviver === 'function' ? revive("", value, reviver) : value;
     }
