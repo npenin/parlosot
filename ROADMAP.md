@@ -275,10 +275,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     strings read `undefined` and writes threw. Reads, writes (also `a[0] = 5` on an `any`) and calls `fns[i]()` now ask the value what it
     holds (`AnyMembers.readByKey` / `writeByKey`; a write past the end fills with `undefined`, there are no holes). Also in `.tsn` on `any`.
     Tests: `src/test/selfhost/dynamic-index.test.ts`.
+    test262, only the 756 runs picked for it (failed or crashed and index with their own `var`, plus the `ident-name-*` failures), against the
+    commit before: pass 12 to 64, crash 498 to 438, fail 246 to 254, no pass lost; the 24 `ident-name-*` failures pass.
   - [ ] Seen on the way, not fixed:
     - `fns[0]()` (a constant index) on an `any` array: "0 is not a function".
     - A `var` with a type annotation in `.tsn` is hoisted without it, so it is `any` (`var n: i32 = 1; n = 'x'` compiles).
     - In a runtime module, `x < a || y > (b)` is parsed as a generic call.
+    - A named write on an `any` that holds an array (`a.length = 20`, `a.foo = 1`) segfaults in `JSObject.set`.
+    - A non-index key written on an array (`a[obj] = 1`) throws "not supported yet".
   - [ ] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
