@@ -195,17 +195,25 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   object property value, numeric object keys, and `assert.throws(TypeError, ..)` (a constructor as a value). Some may be fixed since.
 
 - [ ] Phase A, plain JavaScript. Left: top-level statements as the entry point in the runner; `.js`
-  parsed without the TypeScript plugins; harness files compile unmodified; a local class that captures its function's
-  variables; unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
+  parsed without the TypeScript plugins; harness files compile unmodified;
+  unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
   a `.js` catch
   parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
-  - [ ] Local classes that capture (measured 2026-12-17): the 642 test262 runs (321 files) failing with "Unable to infer return type for call
-    expression C (semantic type: none)" were re-run one per program. All still fail with it, and all 642 declare a class that uses a variable of its
-    function (`callCount` in 504 class declarations). Naming `C` inside its own method is not the cause. `liftLocalClasses`
-    (`src/compiler/plugins/statements/local-classes.ts`) leaves such a class in place, where the backend does not know it. Failing test (todo):
-    `a class declared in a function may use the variables of the function` in `src/test/selfhost/javascript-syntax.test.ts`. Needs a lowering for
-    captured variables in methods; not started.
+  - [x] Local classes that capture (2026-12-17). Each evaluation of the declaration makes a new class; the constructor and methods are
+    closures over the function's variables (`src/compiler/llvm/plugins/statements/captured-class.ts`). Classes that capture nothing are
+    still moved to the module. Tests: `src/test/selfhost/captured-classes.test.ts`. The 642 test262 runs that failed on such a class went
+    from 0 to 94 pass (20 fail, 528 compile errors).
+    - `native` and `owned` classes cannot be declared in a function at all (parse error "Multiple plugins matched"), so they cannot capture.
+    - `super()` inside an arrow in the constructor of a class whose base captures does not compile.
+  - [ ] Found while measuring the runs above; all of them also happen without any captured variable:
+    - A destructuring parameter in a class method: "Unable to determine the signature of method" (408 of the 642 runs).
+    - A getter that returns nothing, read through an instance: internal TypeError in `convertResult`.
+    - Field initializers of a derived class run before `super()`.
+    - A static and an instance accessor of the same name: the types keep one of them, so a typed read of the other fails ("Unable to find the
+      static getter"), and untyped code finds only one (classes that capture define both).
+    - A static method called through a value typed `any` throws "Uncaught exception".
+    - `new a[0]()` and `x instanceof a[0]` do not compile.
   - [x] Object-literal `get` / `set` (`this` in them is typed `any`).
   - [x] `this` in an object-literal method (`{ f() { return this.n; } }`) is the literal, as in TypeScript; in a function expression it is the
     literal when the function is a property value, else `any`; `function f(this: T)` types it (2026-12-15). A call as `o.f()` leaves the
