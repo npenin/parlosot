@@ -163,7 +163,8 @@ Against 12-15, two tests stopped passing (`Math` as a value is now a compile err
   crash, 4 timeouts; of the 210 whose backtrace ended in string / RegExp code: 51 pass, 119 fail, 40 still crash. (Measured with `main` d3766d83
   merged, so other changes since the recorded run count too.) Whole suite not re-run.
 - [ ] `.tsn`: a number, boolean, object or function passed where a string is taken should be a compile error (decided, not committed). The inference
-  errors it met when compiling the compiler are fixed (`keyof typeof`, assignment in a guard, two `typeof` narrowings). Left: the runtime types must
+  errors it met when compiling the compiler are fixed (`keyof typeof`, two `typeof` narrowings). Keeping the guarded type after
+  `if (typeof x !== 'string') x = ..` (`parser.ts`) is not: a first fix broke a boolean default parameter and emitted invalid IR, and was reverted. Left: the runtime types must
   accept `new RegExp(regExp, flags)` (`parser.ts`) and a function replacer of `replace` / `replaceAll` (`class-member-utils.ts`).
 - [ ] A function replacer of `replace` / `replaceAll` gives a wrong result (`'x'.replace(/x/, () => 'y')` printed `undefined`); a `RegExp` passed to
   `new RegExp` is not copied.

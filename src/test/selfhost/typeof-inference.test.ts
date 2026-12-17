@@ -11,12 +11,6 @@ describe('types read through typeof and keyof', () =>
         assert.equal(out.trimEnd(), '6');
     });
 
-    it('a variable assigned in a guard keeps the guarded type after it', () =>
-    {
-        const out = runProgram(`import { puts } from 'std:libc';\ninterface Named { size: number; }\nfunction twice(value: number | Named): number { if (typeof value !== 'number') value = value.size; return value * 2; }\nexport function main(): i32 { puts('' + (twice(2) + twice({ size: 3 })) + '\\n'); return 0 as i32; }\n`);
-        assert.equal(out.trimEnd(), '10');
-    });
-
     it('`typeof` narrows a property declared with an imported generic alias', () =>
     {
         const out = runProgram(`import { puts } from 'std:libc';\nimport type { Param } from './b.js';\nfunction length(param: Param<i32>): i32 { if (typeof param.name !== 'string') return 0 as i32; return param.name.length as i32; }\nexport function main(): i32 { puts('' + length({ name: 'abc' }) + '\\n'); return 0 as i32; }\n`, {
