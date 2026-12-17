@@ -714,6 +714,20 @@ export class Value
         return "undefined";
     }
 
+    /**
+     * what plain JavaScript passes where a method takes a string: ToString, which refuses a symbol. `undefined` stays no string
+     * at all, so that a parameter with a default still takes it (the others read it as the text `undefined`)
+     */
+    static toArgumentText(value: Value): string
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 0)
+            return undefined as unknown as string;
+        if (tag === 12)
+            RuntimeFailure.typeError("Cannot convert a Symbol value to a string");
+        return Value.toString(value);
+    }
+
     /** ToNumber of a primitive value: `undefined` is NaN, `null` 0, a boolean 0 or 1, a string its numeric literal (an object: NaN for now) */
     static toNumberValue(value: Value): number
     {

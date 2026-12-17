@@ -5,7 +5,7 @@ import type { CompilerResult, ILLVMEmitPlugin, LLVMEmitPlugin } from '../../emit
 import { bytePointer } from '../statements/closure-types.js';
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { emitECMAScriptStringLiteral } from './string-emit.js';
-import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, dynamicMembersEnabled, isValuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, dynamicMembersEnabled, isValuePointer, textArgument } from '../value-emit.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 
@@ -1013,6 +1013,10 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                     restValues.push(actualValue);
                     continue;
                 }
+                // `'a'.concat(1)` in plain JavaScript
+                const restElement = restElementSemantic(restParameter.type);
+                const restElementType = restElement && typeContext ? lowerSemanticType(restElement, typeContext) : undefined;
+                actualValue = textArgument(context, actualValue, restElementType?.kind === 'native' ? restElementType.native : undefined) ?? actualValue;
                 // `"x" + anyValue`: a box is printed with its own `toString`, not unboxed to a pointer
                 if (emittedMethodName === 'ECMAScriptString.concat' && boxingEnabled(context) && isValuePointer(actualValue.type))
                     actualValue = callValueFunction(context, 'toString', [actualValue], { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } });
@@ -1022,6 +1026,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             }
 
             const parameterType = funcType.parameters[i + firstExplicitParameter]?.type;
+            actualValue = textArgument(context, actualValue, parameterType) ?? actualValue;
             // a C `...` parameter takes the remaining arguments as they are
             const variadic = funcType.parameters.length ? funcType.parameters[funcType.parameters.length - 1]!.type : undefined;
             if (variadic?.kind === 'vararg' && i + firstExplicitParameter >= funcType.parameters.length - 1)

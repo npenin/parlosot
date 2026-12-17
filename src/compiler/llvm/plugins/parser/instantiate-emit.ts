@@ -16,7 +16,7 @@ import { bytePointer, closurePointer } from '../statements/closure-types.js';
 import { emitAnyFunctionCall } from './call-emit.js';
 import { slotCodeOf } from '../../array-kinds.js';
 import { concreteForSlot, convertArgument, convertResult, isSlotType, padArguments } from '../erasure.js';
-import { callBoxRuntime, isValuePointer, valuePointer } from '../value-emit.js';
+import { callBoxRuntime, isValuePointer, valuePointer, textArgument } from '../value-emit.js';
 import { ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import type { ASTNoPhaseSupport, Located, LocatedASTNode, PipelineContext } from '../../../../index.js';
@@ -267,7 +267,8 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
 
             // convert to the constructor's declared parameter type (e.g. an `i32` literal to a `number`)
             const declaredParameter = declaredConstructor?.parameters[argValues.length]?.type;
-            argValues.push(declaredParameter && (irKind(declaredParameter) !== irKind(argValue.output.type) || isSlotType(declaredParameter) || isValuePointer(declaredParameter) !== isValuePointer(argValue.output.type))
+            const text = textArgument(context, argValue.output, declaredParameter);
+            argValues.push(text ? text : declaredParameter && (irKind(declaredParameter) !== irKind(argValue.output.type) || isSlotType(declaredParameter) || isValuePointer(declaredParameter) !== isValuePointer(argValue.output.type))
                 ? convertArgument(context, isSlotType(declaredParameter)
                     ? concreteForSlot(context, argValue.output, getSemanticType(context.executedPhases.llvmInferType as LLVMTypeInferenceContext, arg as ASTNode as LocatedASTNode))
                     : argValue.output, declaredParameter)
