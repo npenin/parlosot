@@ -480,10 +480,11 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
             //     continue;
             // }
 
-            // `a ~/ b`: a '/' inside the symbol of a registered operator starts neither a regex literal nor a comment
-            if (value.startsWith('/'))
+            // `a ~/ b`: what looks like a regex literal or a comment is neither when it starts inside the symbol of a
+            // registered operator
+            if (isIgnoredLexicalEvent(value, this.delimiterPairs))
             {
-                const symbolEnd = this.options.operators ? this.options.operators.endOfSymbolWithSlash(source.string, source.offset) : -1;
+                const symbolEnd = this.options.operators ? this.options.operators.endOfSymbolAround(source.string, source.offset) : -1;
                 if (symbolEnd > source.offset)
                 {
                     source.offset = symbolEnd;

@@ -78,19 +78,18 @@ export class OperatorRegistry<Kind>
     // what `getAllForSymbol` answered, until the next registration (the type checker asks for the same few symbols again and again)
     private readonly bySymbolCache = new Map<string, Operator<Kind>[]>();
 
-    /** the symbols that follow an operand and hold a '/' after their first character (`~/`), longest first */
-    private readonly slashSymbols: string[] = [];
+    /** the symbols of several characters that follow an operand, longest first */
+    private readonly longSymbols: string[] = [];
 
     /**
-     * Where the operator symbol ends whose '/' is at `offset` of `text`, or -1 when that '/' belongs to none.
-     * Only an operator that follows an operand counts: after a prefix operator a '/' starts a regex literal.
-     * (a symbol that starts with the '/' is not looked for: the caller knows a division from its operand)
+     * Where the operator symbol ends that starts before `offset` of `text` and goes on past it, or -1 when there is none.
+     * Only an operator that follows an operand counts: what comes after a prefix operator may be a literal.
      */
-    endOfSymbolWithSlash(text: string, offset: number): number
+    endOfSymbolAround(text: string, offset: number): number
     {
-        for (const symbol of this.slashSymbols)
+        for (const symbol of this.longSymbols)
         {
-            for (let index = symbol.indexOf('/', 1); index > 0; index = symbol.indexOf('/', index + 1))
+            for (let index = 1; index < symbol.length; index++)
             {
                 const start = offset - index;
                 if (start > 0 && text.startsWith(symbol, start) && endsWithOperand.test(text.slice(Math.max(0, start - 64), start)))
@@ -103,10 +102,10 @@ export class OperatorRegistry<Kind>
     register(op: Operator<Kind>): void
     {
         this.bySymbolCache.clear();
-        if ((op.type === 'infix' || op.type === 'suffix') && op.operator.indexOf('/', 1) > 0 && !this.slashSymbols.includes(op.operator))
+        if ((op.type === 'infix' || op.type === 'suffix') && op.operator.length > 1 && !this.longSymbols.includes(op.operator))
         {
-            this.slashSymbols.push(op.operator);
-            this.slashSymbols.sort((left, right) => right.length - left.length);
+            this.longSymbols.push(op.operator);
+            this.longSymbols.sort((left, right) => right.length - left.length);
         }
         const k = this.key(op.operator, op.type);
         const list = this.bySymbolAndType.get(k);
