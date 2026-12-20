@@ -152,12 +152,14 @@ Encoding and memory:
 
 → `TEST262_PLAN.md`, `SELF_HOST_PLAN.md` "Pending: ECMAScript runtime"
 
-Full run on 2026-12-17 (d4fd5a90): **6,947 (6.8%)**, run score 12.0%; 5,366 fail, 44,391 compile errors, 1,150 crashes, 8 timeouts; 22 min on 4 jobs,
-no hang. 745 more tests pass than on 12-16 (3bf0eacd: 6,202) and none of those stopped passing. Run one per program, the 1,158 crashes and timeouts
-are the same, so the crash column no longer over-counts. Two tests that passed on 12-15 still do not (`built-ins/Array/isArray/15.4.3.2-1-8.js`,
-`Math` as a value), and two more of `passing.txt` (`language/expressions/bitwise-not/S11.4.8_A3_T4.js`, `BigInt` not inferred), so it is not updated.
-Of the crashes, 798 have `JSObject.set` as their top frame (lldb, one test per program). `JSObject` code is the top frame of 905.
+Full run on 2026-12-20 (e6f6b7bd): **8,577 (8.4%)**, run score 14.8%; 5,150 fail, 43,015 compile errors, 1,112 crashes, 8 timeouts; 27 min on 4 jobs,
+no hang. Against 12-17 (d4fd5a90: 6,947), 1,638 tests pass now and 8 stopped passing (`Array/prototype/sort/S15.4.4.11_A2.1_T3.js`, `A2.2_T1`–`T3`):
+they passed only because `a[i]` with a `var` index read `undefined` (f9db1274). `passing.txt` not updated: 4 of its 1,350 tests still fail, the same
+as on 12-17. Crash top frames (lldb, one test per program, 1,110 of 1,112): `JSObject.set` 638, a frame with no symbol (jump to a data address) 189,
+of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Promise` 48, `ECMAScriptArray` 33. lldb needs its stdin closed
+(`</dev/null`), or it hangs when started from Node.
 
+- [ ] `a.sort(compare)` leaves an array of strings unchanged (`["a","c","b"]`, any compare function); an array of numbers is sorted (2026-12-20, `.js`).
 - [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
   script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
   not report run again in a fresh process (a test is blamed only when it was the first to run there; a program that dies before reaching it is rebuilt

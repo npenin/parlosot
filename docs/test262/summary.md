@@ -1,18 +1,20 @@
 # test262 results
 
-2026-12-17, 101775 tests (a file counts once per mode), 8767 compiles, 1327 s.
+2026-12-20, 101775 tests (a file counts once per mode), 8828 compiles, 1603 s.
 Score = pass / all tests, skipped ones included: the number that has to reach 100 %. Run score = pass / tests not skipped.
 
-Run on commit d4fd5a90. Every crash and timeout recorded here also happens with the test alone in a program (1,150 crashes, 8 timeouts).
+Run on commit e6f6b7bd. Against d4fd5a90: 1,638 tests pass now and 8 stopped passing (`Array/prototype/sort/S15.4.4.11_A2.1_T3.js` and
+`A2.2_T1`–`T3`, both modes). Those 8 passed only because `a[i]` with a `var` index read `undefined` (fixed by f9db1274); `sort` with a compare
+function leaves a string array unchanged, before and after. Each fails the same way with the test alone in a program.
 
 | Directory | Score | Run score | pass | fail | compile-error | crash | timeout | skip |
 |---|---|---|---|---|---|---|---|---|
 | annexB/built-ins | 2.5% | 4.0% | 12 | 46 | 238 | 6 | 0 | 180 |
 | annexB/language | 6.1% | 7.0% | 55 | 35 | 692 | 6 | 2 | 105 |
 | built-ins/AbstractModuleSource | 0.0% | - | 0 | 0 | 0 | 0 | 0 | 16 |
-| built-ins/AggregateError | 8.0% | 15.4% | 4 | 10 | 12 | 0 | 0 | 24 |
-| built-ins/Array | 5.1% | 5.9% | 315 | 367 | 4553 | 142 | 0 | 752 |
-| built-ins/ArrayBuffer | 0.0% | 0.0% | 0 | 86 | 206 | 16 | 0 | 134 |
+| built-ins/AggregateError | 12.0% | 23.1% | 6 | 8 | 12 | 0 | 0 | 24 |
+| built-ins/Array | 5.4% | 6.2% | 333 | 407 | 4477 | 160 | 0 | 752 |
+| built-ins/ArrayBuffer | 0.0% | 0.0% | 0 | 134 | 158 | 16 | 0 | 134 |
 | built-ins/ArrayIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 38 | 0 | 0 | 10 |
 | built-ins/AsyncDisposableStack | 0.0% | 0.0% | 0 | 0 | 88 | 0 | 0 | 120 |
 | built-ins/AsyncFromSyncIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 2 | 0 | 0 | 74 |
@@ -24,13 +26,13 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 | built-ins/BigInt | 9.1% | 13.2% | 14 | 16 | 76 | 0 | 0 | 48 |
 | built-ins/Boolean | 13.9% | 17.1% | 14 | 20 | 48 | 0 | 0 | 19 |
 | built-ins/DataView | 0.0% | 0.0% | 0 | 0 | 782 | 0 | 0 | 338 |
-| built-ins/Date | 3.9% | 5.9% | 48 | 454 | 292 | 22 | 0 | 404 |
+| built-ins/Date | 6.7% | 10.0% | 82 | 420 | 292 | 22 | 0 | 404 |
 | built-ins/decodeURI | 0.0% | 0.0% | 0 | 2 | 44 | 0 | 0 | 64 |
 | built-ins/decodeURIComponent | 0.0% | 0.0% | 0 | 2 | 46 | 0 | 0 | 64 |
 | built-ins/DisposableStack | 0.0% | 0.0% | 0 | 0 | 122 | 0 | 0 | 64 |
 | built-ins/encodeURI | 0.0% | 0.0% | 0 | 2 | 30 | 0 | 0 | 30 |
 | built-ins/encodeURIComponent | 0.0% | 0.0% | 0 | 2 | 30 | 0 | 0 | 30 |
-| built-ins/Error | 2.2% | 4.1% | 4 | 24 | 70 | 0 | 0 | 88 |
+| built-ins/Error | 4.3% | 8.2% | 8 | 20 | 70 | 0 | 0 | 88 |
 | built-ins/eval | 0.0% | 0.0% | 0 | 0 | 12 | 0 | 0 | 8 |
 | built-ins/FinalizationRegistry | 0.0% | 0.0% | 0 | 0 | 64 | 0 | 0 | 30 |
 | built-ins/Function | 2.4% | 3.0% | 21 | 77 | 589 | 2 | 0 | 204 |
@@ -41,20 +43,20 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 | built-ins/isFinite | 20.0% | 23.1% | 6 | 18 | 2 | 0 | 0 | 4 |
 | built-ins/isNaN | 13.3% | 16.7% | 4 | 18 | 2 | 0 | 0 | 6 |
 | built-ins/Iterator | 0.3% | 0.3% | 4 | 8 | 1186 | 0 | 0 | 170 |
-| built-ins/JSON | 18.7% | 21.7% | 62 | 100 | 122 | 2 | 0 | 46 |
+| built-ins/JSON | 19.3% | 22.4% | 64 | 114 | 104 | 4 | 0 | 46 |
 | built-ins/Map | 9.9% | 13.8% | 40 | 85 | 154 | 10 | 0 | 116 |
 | built-ins/MapIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 16 | 0 | 0 | 6 |
 | built-ins/Math | 25.7% | 50.0% | 168 | 4 | 164 | 0 | 0 | 318 |
 | built-ins/NaN | 50.0% | 62.5% | 5 | 2 | 1 | 0 | 0 | 2 |
 | built-ins/NativeErrors | 12.8% | 27.3% | 24 | 0 | 64 | 0 | 0 | 100 |
 | built-ins/Number | 18.5% | 22.5% | 126 | 14 | 420 | 0 | 0 | 120 |
-| built-ins/Object | 11.8% | 15.8% | 800 | 1174 | 2840 | 234 | 0 | 1754 |
+| built-ins/Object | 19.6% | 26.4% | 1332 | 662 | 2818 | 236 | 0 | 1754 |
 | built-ins/parseFloat | 68.5% | 72.5% | 74 | 12 | 14 | 2 | 0 | 6 |
 | built-ins/parseInt | 34.5% | 36.5% | 38 | 46 | 20 | 0 | 0 | 6 |
 | built-ins/Promise | 1.6% | 5.2% | 24 | 56 | 326 | 56 | 0 | 996 |
 | built-ins/Proxy | 14.8% | 16.0% | 90 | 195 | 253 | 24 | 0 | 46 |
-| built-ins/Reflect | 3.9% | 6.2% | 12 | 36 | 142 | 4 | 0 | 112 |
-| built-ins/RegExp | 3.4% | 6.3% | 128 | 430 | 1046 | 442 | 0 | 1710 |
+| built-ins/Reflect | 4.6% | 7.2% | 14 | 34 | 142 | 4 | 0 | 112 |
+| built-ins/RegExp | 3.6% | 6.5% | 134 | 424 | 1046 | 442 | 0 | 1710 |
 | built-ins/RegExpStringIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 20 | 0 | 0 | 14 |
 | built-ins/Set | 11.0% | 13.5% | 84 | 34 | 494 | 12 | 0 | 140 |
 | built-ins/SetIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 16 | 0 | 0 | 6 |
@@ -62,8 +64,8 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 | built-ins/SharedArrayBuffer | 0.0% | 0.0% | 0 | 0 | 162 | 0 | 0 | 46 |
 | built-ins/String | 12.0% | 13.5% | 293 | 341 | 1519 | 12 | 0 | 278 |
 | built-ins/StringIteratorPrototype | 0.0% | 0.0% | 0 | 0 | 8 | 0 | 0 | 6 |
-| built-ins/SuppressedError | 9.1% | 16.7% | 4 | 8 | 12 | 0 | 0 | 20 |
-| built-ins/Symbol | 8.3% | 14.5% | 16 | 10 | 82 | 2 | 0 | 82 |
+| built-ins/SuppressedError | 13.6% | 25.0% | 6 | 6 | 12 | 0 | 0 | 20 |
+| built-ins/Symbol | 8.3% | 14.5% | 16 | 10 | 80 | 4 | 0 | 82 |
 | built-ins/Temporal | 0.0% | 0.0% | 0 | 0 | 5170 | 0 | 0 | 4082 |
 | built-ins/ThrowTypeError | 0.0% | 0.0% | 0 | 0 | 24 | 0 | 0 | 4 |
 | built-ins/TypedArray | 0.0% | 0.0% | 0 | 0 | 30 | 2 | 0 | 2858 |
@@ -98,12 +100,12 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 | language/asi | 39.2% | 59.7% | 80 | 10 | 44 | 0 | 0 | 70 |
 | language/block-scope | 18.8% | 62.8% | 54 | 0 | 32 | 0 | 0 | 201 |
 | language/comments | 29.6% | 60.0% | 24 | 4 | 12 | 0 | 0 | 41 |
-| language/computed-property-names | 33.3% | 33.3% | 32 | 20 | 44 | 0 | 0 | 0 |
+| language/computed-property-names | 37.5% | 37.5% | 36 | 18 | 42 | 0 | 0 | 0 |
 | language/destructuring | 54.1% | 57.1% | 20 | 4 | 11 | 0 | 0 | 2 |
 | language/directive-prologue | 24.2% | 29.4% | 15 | 5 | 31 | 0 | 0 | 11 |
 | language/eval-code | 0.0% | 0.0% | 0 | 0 | 375 | 12 | 0 | 71 |
 | language/export | 0.0% | - | 0 | 0 | 0 | 0 | 0 | 6 |
-| language/expressions | 8.6% | 15.4% | 1852 | 728 | 9352 | 99 | 0 | 9599 |
+| language/expressions | 11.0% | 19.8% | 2380 | 894 | 8720 | 37 | 0 | 9599 |
 | language/function-code | 56.9% | 56.9% | 160 | 39 | 82 | 0 | 0 | 0 |
 | language/future-reserved-words | 60.0% | 100.0% | 51 | 0 | 0 | 0 | 0 | 34 |
 | language/global-code | 2.7% | 5.0% | 2 | 4 | 34 | 0 | 0 | 35 |
@@ -112,21 +114,21 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 | language/import | 0.0% | - | 0 | 0 | 0 | 0 | 0 | 258 |
 | language/keywords | 0.0% | - | 0 | 0 | 0 | 0 | 0 | 50 |
 | language/line-terminators | 29.3% | 50.0% | 24 | 6 | 18 | 0 | 0 | 34 |
-| language/literals | 29.0% | 71.6% | 302 | 37 | 81 | 2 | 0 | 619 |
+| language/literals | 30.0% | 73.9% | 312 | 27 | 81 | 2 | 0 | 619 |
 | language/module-code | 0.0% | 0.0% | 0 | 0 | 2 | 0 | 0 | 1195 |
 | language/punctuators | 0.0% | 0.0% | 0 | 0 | 2 | 0 | 0 | 20 |
-| language/reserved-words | 7.4% | 14.3% | 4 | 24 | 0 | 0 | 0 | 26 |
-| language/rest-parameters | 9.5% | 10.0% | 4 | 6 | 30 | 0 | 0 | 2 |
+| language/reserved-words | 51.9% | 100.0% | 28 | 0 | 0 | 0 | 0 | 26 |
+| language/rest-parameters | 14.3% | 15.0% | 6 | 8 | 26 | 0 | 0 | 2 |
 | language/source-text | 0.0% | 0.0% | 0 | 2 | 0 | 0 | 0 | 0 |
 | language/statementList | 33.8% | 33.8% | 54 | 0 | 106 | 0 | 0 | 0 |
-| language/statements | 7.4% | 14.9% | 1352 | 594 | 7122 | 16 | 6 | 9154 |
+| language/statements | 9.9% | 19.9% | 1812 | 706 | 6550 | 16 | 6 | 9154 |
 | language/types | 40.3% | 45.0% | 85 | 12 | 92 | 0 | 0 | 22 |
 | language/white-space | 67.2% | 73.8% | 90 | 0 | 32 | 0 | 0 | 12 |
-| **total** | 6.8% | 12.0% | 6947 | 5366 | 44391 | 1150 | 8 | 43913 |
+| **total** | 8.4% | 14.8% | 8577 | 5150 | 43015 | 1112 | 8 | 43913 |
 
 ## Most common failure and skip categories
 
-- 17045 × compile-error: Could not infer type for …
+- 17037 × compile-error: Could not infer type for …
 - 10739 × skip: flag async
 - 8806 × skip: harness propertyHelper.js
 - 8720 × skip: negative parse
@@ -135,20 +137,17 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 - 3019 × compile-error: cannot access prototype on Array
 - 2649 × compile-error: A … is only supported at the top level of a module
 - 2444 × compile-error: A generator method (…) is not supported yet
-- 2411 × compile-error: … cannot be used as a value
+- 2415 × compile-error: … cannot be used as a value
 - 1658 × skip: flag module
 - 1200 × skip: harness isConstructor.js
-- 1150 × crash: S N
 - 1148 × skip: harness regExpUtils.js
+- 1112 × crash: S N
 - 978 × compile-error: Fatal error: Error: Failed to find overload at (N)
-- 920 × compile-error: Unable to determine the signature of method …
-- 811 × fail:  Expected an exception to be thrown but no exception was thrown at all
-- 758 × fail: hasOwnProperty is not a function
+- 873 × fail:  Expected an exception to be thrown but no exception was thrown at all
 - 715 × compile-error: Unable to infer return type for call expression String
+- 590 × fail:  Expected a different error constructor
 - 544 × compile-error: Cannot resolve base class …
-- 480 × fail:  Expected a different error constructor
 - 460 × compile-error: No plugin handled the input ([) at phase parse
-- 429 × compile-error: Failed to emit the initializer of variable …
 - 391 × compile-error: … is a native class: it exists only at compile time and cannot be used as a value
 - 370 × skip: harness resizableArrayBufferUtils.js
 - 364 × skip: harness testIntl.js
@@ -156,3 +155,6 @@ Run on commit d4fd5a90. Every crash and timeout recorded here also happens with 
 - 354 × skip: harness testTypedArray.js, detachArrayBuffer.js
 - 329 × compile-error: No plugin handled the input ({) at phase parse
 - 326 × compile-error: No plugin handled the input (s) at phase parse
+- 324 × compile-error: Could not determine the type of property … of class C$tN
+- 300 × compile-error: cannot access prototype on Number
+- 285 × compile-error: Unable to infer return type for call expression Object
