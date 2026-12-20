@@ -566,7 +566,8 @@ export class AnyMembers
     private static sort(items: ECMAScriptArray<JSValue>, compare: any): void
     {
         const slots = items as ptr as JSValue[];
-        for (let i = 1; i < items.length; i++)
+        const count = ECMAScriptArray.absentLast(items);
+        for (let i = 1; i < count; i++)
         {
             const slot = slots[i];
             const value = Value.element(items, i);

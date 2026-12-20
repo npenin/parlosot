@@ -489,6 +489,17 @@ export function coerceBooleanResult<Kind>(lambda: ExpressionLite, expected: Type
     visit(node.body);
 }
 
+/**
+ * `xs.sort((a, b) => a.n - b.n)` with `i32` operands: where a `number` result is expected, an arrow that returns another numeric
+ * type returns a `number`. The caller of a callback reads the result as the type it expects, whatever the arrow gave.
+ */
+export function expectNumberResult<Kind>(lambda: ExpressionLite, expected: Type<Kind> | undefined): void
+{
+    const node = lambda as unknown as { returnType?: unknown; numberResult?: boolean };
+    if (expected?.kind === 'primitive' && expected.name === 'number' && !node.returnType)
+        node.numberResult = true;
+}
+
 export function contextualizeLambdas<Kind>(expression: ExpressionLite | undefined, targetType: Type<Kind> | undefined, context: TypeInferenceContext<Kind>, depth = 0): void
 {
     if (!expression || !targetType || depth > 4)
@@ -509,6 +520,7 @@ export function contextualizeLambdas<Kind>(expression: ExpressionLite | undefine
         if (expected?.kind !== 'function')
             return;
         coerceBooleanResult(expression, expected.returnType);
+        expectNumberResult(expression, expected.returnType);
         const wanted = expected.parameters;
         node.parameters?.forEach((parameter, index) =>
         {

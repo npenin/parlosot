@@ -368,10 +368,32 @@ export class ECMAScriptArray<T>
         return acc;
     }
 
+    /**
+     * What `sort` does before comparing anything: `undefined` (and what holes hold) goes to the end, never to the comparator.
+     * The others keep their order; the result is how many there are.
+     */
+    static absentLast(items: ECMAScriptArray<JSValue>): number
+    {
+        const slots = items as ptr as JSValue[];
+        const absent: JSValue[] = [];
+        let count = 0;
+        for (let i = 0; i < slots.length; i++)
+        {
+            if (Value.element(items, i) === undefined)
+                absent.push(slots[i]);
+            else
+                slots[count++] = slots[i];
+        }
+        for (let i = 0; i < absent.length; i++)
+            slots[count + i] = absent[i];
+        return count;
+    }
+
     sort(compare: (a: T, b: T) => number): T[]
     {
         const slots = this as ptr as JSValue[];
-        for (let i = 1; i < slots.length; i++)
+        const count = ECMAScriptArray.absentLast(this as ptr as ECMAScriptArray<JSValue>);
+        for (let i = 1; i < count; i++)
         {
             const key = slots[i];
             let j = i - 1;

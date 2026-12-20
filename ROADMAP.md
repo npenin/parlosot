@@ -92,7 +92,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 → `agent-guide/state-glossary.md` §13b
 
 - [ ] `new Float64Array([1, 2, 3]).map(v => v * 2)` does not compile (`OverloadNotFoundError`, operands `native double` and `number=2`; seen 2026-12-13).
-- [ ] `xs.sort((a, b) => a.n - b.n)` with `i32` operands leaves the array unsorted, with no error; a `number` or `-1 : 1` comparator sorts (seen 2026-12-14, also on arrays that own nothing).
+- [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
+- [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).
+- [ ] `n < "9"` with `n: any` crashes the program (the string operator overload takes the `any` as a string; also before 2026-12-20).
+- [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [ ] A barrel module that only re-exports still compiles and links what it re-exports (needs tree shaking).
 - [ ] Classes reached through a re-export or through `import * as ns` / `new ns.Node()` are not renamed (`_qualify-classes.ts`). Neither are exported functions reached that way.
@@ -159,7 +162,9 @@ as on 12-17. Crash top frames (lldb, one test per program, 1,110 of 1,112): `JSO
 of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Promise` 48, `ECMAScriptArray` 33. lldb needs its stdin closed
 (`</dev/null`), or it hangs when started from Node.
 
-- [ ] `a.sort(compare)` leaves an array of strings unchanged (`["a","c","b"]`, any compare function); an array of numbers is sorted (2026-12-20, `.js`).
+- [x] `a.sort(compare)` left an array of strings unchanged (2026-12-20). Two causes: an arrow returning `c ? -1 : 1` was lowered as `i32` while the caller read a `number`, and `<`, `>`, `<=`, `>=` on two `any` values converted both to numbers (`Value.order` now compares two strings by text). `undefined` elements also go last without reaching the comparator. `Array/prototype/sort`: 14 → 18 pass, none lost.
+- [ ] ToString of an object held as `any` ignores its `toString` (`String(o)`, default `sort()` of objects): `S15.4.4.11_A2.1_T3`, `A2.2_T3` and `bug_596_1` still fail for that.
+- [ ] `join` on an `any[]` holding `undefined` prints `undefined` (JavaScript prints nothing); an array literal with a hole (`[3, , 1]`) does not compile.
 - [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
   script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
   not report run again in a fresh process (a test is blamed only when it was the first to run there; a program that dies before reaching it is rebuilt
@@ -369,7 +374,7 @@ drop it here if it already passes.
 - [ ] Plain objects: dynamic keys on class instances, `o[k] += 1`, number keys, property order.
 - [ ] Closures: `this` in arrows inside methods, mutated captured parameters, `arguments`, `const f = obj.method; f()`, calling a field typed by a generic function alias.
 - [ ] Exceptions: `catch (e)` is always `Error`; `e.name`; stack traces.
-- [ ] Arrays: `sort` without a comparator; `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
+- [ ] Arrays: `indexOf` / `lastIndexOf` compare by identity; a `reduce` returning a string element from `""`.
 - [ ] Map / Set: `forEach`, WeakMap, iteration beyond `for..of`.
 - [x] Strings: empty string is truthy; the `substring()` length bug; `u32.toString()`; `toString()` on a number in an imported module (2026-12-13; only `&&` still needed a fix, see `SELF_HOST_PLAN.md`).
 - [x] `||=` / `&&=` follow JavaScript, and `a || b` / `a && b` on numbers give an operand instead of a boolean (2026-12-13; the compound is `a || (a = b)`; `src/test/logical-assign.test.ts`). Not tested on `owned` targets.
