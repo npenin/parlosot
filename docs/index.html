@@ -15,9 +15,9 @@
 <p class="lead">TSN compiles a TypeScript-like language to LLVM IR, then to a native executable, WebAssembly or JavaScript. The compiler is built from plugins, and it compiles itself.</p>
 <div class="doors">
 <a class="door" href="user.html"><span class="who u">I want to use it</span><h2>Use TSN</h2><p>Install, compile and run programs.</p>
-<ul><li>Install and first program</li><li>CLI flags and targets</li><li>Language reference, with ownership</li><li>Call C, no runtime needed</li></ul></a>
+<ul><li>Install and first program</li><li>CLI flags and targets</li><li>Language reference, with ownership</li><li>Call C libraries from their headers</li></ul></a>
 <a class="door b" href="builder.html"><span class="who b">I want to extend it</span><h2>Build on TSN</h2><p>Add syntax, operators, backends. Work on the compiler.</p>
-<ul><li>Repo map and the rules that matter</li><li>Recipes: operator, statement, phase</li><li>Writing and running tests</li><li>Internals: phases, plugins, types</li></ul></a>
+<ul><li>Repo map and the rules that matter</li><li>Recipes: operator, statement, phase</li><li>Writing and running tests</li><li>Internals: phases, values, caches</li></ul></a>
 </div></div>
 
 <section><div class="wrap"><h2>Thirty seconds</h2>
@@ -37,13 +37,24 @@ node dist/cli.js hello-world.tsn -r
 
 node dist/cli.js hello-world.tsn --arch arm64 -o hello
 node dist/cli.js hello-world.tsn --arch any -o out.wasm
+node dist/cli.js hello-world.tsn -t compiler/javascript -o hello.js
 </code></pre></div></div></div></section>
+
+<section><div class="wrap"><h2>What is in it</h2>
+<p class="sub">Two kinds of code in one program: fixed layouts and C calls where you want control, JavaScript semantics everywhere else.</p>
+<div class="grid">
+<div class="card"><h3>JavaScript semantics, compiled</h3><p>Closures, classes, generators, <code>async</code>, <code>Map</code>, <code>RegExp</code>, <code>JSON</code>, <code>BigInt</code>, and the common <code>node:</code> modules. <a href="language.html#ecmascript">See the list</a>.</p></div>
+<div class="card"><h3>Native types</h3><p>Fixed-width integers, <code>struct</code> values, <code>native</code> classes with a C layout, typed arrays with checked indexes. <a href="language.html#types">Native types</a>.</p></div>
+<div class="card"><h3>C libraries, no bindings</h3><p><code>import { zlibVersion } from 'lib:z'</code> reads the C header and links the library. <a href="language.html#libc">Calling C</a>.</p></div>
+<div class="card"><h3>Opt-in ownership</h3><p>Mark code <code>owned</code> and the compiler checks moves and borrows and frees memory at the end of scope. <a href="language.html#ownership">Ownership</a>.</p></div>
+</div></div></section>
 
 <section><div class="wrap"><h2>Where it stands</h2>
 <div class="stats">
-<div class="stat"><b>391</b><span>IR files, identical across two compiler generations</span></div>
-<div class="stat"><b>3</b><span>targets: native, WebAssembly, JavaScript</span></div></div>
-<p class="sub" style="margin-top:20px">Checked 2026-12-09. <a href="status.html">What works, what doesn't</a>.</p></div></section>
+<div class="stat"><b>3</b><span>targets: native, WebAssembly, JavaScript</span></div>
+<div class="stat"><b>2</b><span>ways to run the compiler: on Node, or as the native program it compiles itself into</span></div>
+<div class="stat"><b data-t262="score">8.4%</b><span>of <a href="test262/index.html">test262</a>, the whole suite, skipped tests counted as failures</span></div></div>
+<p class="sub" style="margin-top:20px">This is an experimental compiler, not a Node replacement. <a href="status.html">What works, what doesn't</a>.</p></div></section>
 </main>
 <footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
 <script src="site.js"></script>

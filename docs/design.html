@@ -9,7 +9,7 @@
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
-<div class="wrap doc"><div class="toc"><a href="#phases">Phases and plugins</a><a href="#worlds">Two worlds</a><a href="#values">Values and memory</a><a href="#generics">Generics</a><a href="#facets">Facets</a><a href="#port">Porting C</a></div>
+<div class="wrap doc"><div class="toc"><a href="#phases">Phases and plugins</a><a href="#order">Phase order</a><a href="#caches">Modules and caches</a><a href="#worlds">Two worlds</a><a href="#values">Values and memory</a><a href="#generics">Generics</a><a href="#facets">Facets</a><a href="#port">Porting C</a></div>
 <article><span class="who b">For builders</span><h1>Design</h1>
 <p class="lead">A small core that knows nothing about the language it compiles, and extensions that supply everything else.</p>
 
@@ -24,18 +24,42 @@
 </code></pre>
 <p>Three rules keep this honest. New features are added as plugins or operator declarations, never in the core. Narrowing stays local to the operator, through its <code>narrow</code> hook, instead of a central pattern-matcher. And the core must not know runtime types: no per-type emitters for <code>Array</code>, <code>Map</code> or <code>string</code>.</p>
 
+<h2 id="order">Phase order</h2>
+<p>An extension declares the phases it needs, in order. The compiler merges the lists and sorts them. With the LLVM target:</p>
+<div class="pipe"><span>parse</span><i>&rarr;</i><span>resolveImport</span><i>&rarr;</i><span>inferType</span><i>&rarr;</i><span>ownership</span><i>&rarr;</i><span>llvm-lower</span><i>&rarr;</i><span>llvm-stdlib-usage</span><i>&rarr;</i><span>llvm-string-usage</span><i>&rarr;</i><span>llvmInferType</span><i>&rarr;</i><span class="hl">emit</span></div>
+<table><tr><th>Phase</th><th>Does</th></tr>
+<tr><td><code>parse</code></td><td>source to AST, with a Pratt parser driven by the registered operators</td></tr>
+<tr><td><code>resolveImport</code></td><td>finds the imported modules and loads them; import cycles are allowed</td></tr>
+<tr><td><code>inferType</code></td><td>types, overloads, narrowing; copies generic native classes per type argument</td></tr>
+<tr><td><code>ownership</code></td><td>checks moves and borrows in <code>owned</code> code and marks where to release</td></tr>
+<tr><td><code>llvm-lower</code></td><td>rewrites the AST into simpler nodes</td></tr>
+<tr><td><code>llvm-stdlib-usage</code>, <code>llvm-string-usage</code></td><td>find which C functions and runtime modules the program needs, and import them</td></tr>
+<tr><td><code>llvmInferType</code></td><td>language types to LLVM types</td></tr>
+<tr><td><code>emit</code></td><td>AST to LLVM IR, as plain objects; a serializer then writes the text</td></tr></table>
+<p>The JavaScript target has three phases: <code>parse</code>, <code>resolveImport</code> and <code>emit</code>. It has no <code>inferType</code>, so it does not check types.</p>
+
+<h2 id="caches">Modules and caches</h2>
+<p>Most of what a small program compiles is the runtime, which is TSN source like any other module. Two mechanisms avoid doing that work again:</p>
+<ul>
+<li><strong>The module cache</strong> (<code>build/module-cache</code>) keeps the result of the phases after <code>inferType</code> for each runtime module. Its key covers the compiler, the configuration and the runtime modules loaded before it. The front end always runs, because your program needs the runtime's types.</li>
+<li><strong>A compile session</strong> (<code>--batch</code>) compiles many programs in one process against one copy of the runtime.</li>
+</ul>
+<p>Both depend on one rule: a module compiles to the same text whatever was compiled before it. That is why counters belong to a module and global state is registered.</p>
+
 <h2 id="worlds">Two worlds</h2>
 <table><tr><th>Native</th><th>ECMAScript</th></tr>
 <tr><td>Strong static types, C layout, no object header. <code>Map</code> and <code>Set</code> included.</td><td>Behaves like a JavaScript engine (JavaScriptCore-like), with <code>any</code>, objects, closures.</td></tr>
-<tr><td><code>native</code> classes, fixed-width integers, <code>ptr</code></td><td>NaN-boxed values, <code>JSObject</code>, <code>ECMAScriptArray</code>, <code>ECMAScriptString</code></td></tr>
+<tr><td><code>native</code> classes, <code>struct</code> values, fixed-width numbers, typed arrays</td><td>NaN-boxed values, <code>JSObject</code>, <code>ECMAScriptArray</code>, <code>ECMAScriptString</code></td></tr>
 <tr><td>FFI is a <code>native function</code>, a plain C function</td><td>Glue between the two worlds is <code>JSNative</code></td></tr></table>
 
 <h2 id="values">Values and memory</h2>
-<p>One rule: <strong>the stored form of a value must not depend on the static type of whoever reads it.</strong> Types are erased and can be wrong, so a typed fast path is only valid where nothing else can reach the storage: locals, registers, <code>native</code> classes. An <code>any</code> value is NaN-boxed, and the box, not a header on the string, says what it is.</p>
+<p>One rule: <strong>the stored form of a value must not depend on the static type of whoever reads it.</strong> Types are erased and can be wrong, so a typed fast path is only valid where nothing else can reach the storage: locals, registers, <code>native</code> classes. An <code>any</code> value is NaN-boxed, and the box, not a header on the string, says what it is. <code>Symbol</code> and <code>BigInt</code> have a tag of their own.</p>
+<p>Objects have shapes, as in JavaScript engines: each property access in the code remembers the last shape it saw, and the first four properties of an object are stored inside it.</p>
+<p>The language is losing its raw pointers. Memory is an <code>ArrayBuffer</code> seen through typed arrays, and only <code>std:unsafe</code>, at the C boundary, names a pointer. The runtime still uses <code>ptr</code> inside. <code>SPAN_PLAN.md</code> has the steps.</p>
 <p>By default native programs link the Boehm collector (bdwgc, built once from a submodule). <code>--no-gc</code> drops it, and <code>owned</code> code frees deterministically.</p>
 
 <h2 id="generics">Generics <span class="from">Java + C#</span></h2>
-<p>TSN takes both classic approaches and applies each where it fits. Members that do not depend on <code>T</code> use <strong>erasure</strong>, an idea <span class="from">borrowed from Java</span>: one shared copy of the code. Members that do depend on it use <strong>specialisation</strong>, an idea <span class="from">borrowed from C#</span>: one copy per concrete type. Map and Set specialisation is under revision toward that mode.</p>
+<p>TSN takes both classic approaches and applies each where it fits. Members that do not depend on <code>T</code> use <strong>erasure</strong>, an idea <span class="from">borrowed from Java</span>: one shared copy of the code. Members that do depend on it use <strong>specialisation</strong>, an idea <span class="from">borrowed from C#</span>: one copy per concrete type.</p>
 
 <h2 id="facets">Facets <span class="tag plan">design only</span></h2>
 <p>A facet is a unit of data and behaviour that a host class is composed from, with no hierarchy and no hand-written forwarding. A bat and a bird both have <code>Flies</code>, a platypus and a bird both have <code>LaysEggs</code>. A facet declares what it requires of its host, so it can be checked alone.</p>

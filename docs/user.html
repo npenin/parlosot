@@ -10,9 +10,9 @@
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
 
-<div class="wrap doc"><div class="toc"><a href="#install">Install</a><a href="#first">First program</a><a href="#cli">CLI</a><a href="#targets">Targets</a><a href="#config">Config and presets</a><a href="#memory">Memory</a><a href="#editor">Editor</a><a href="#trouble">Troubleshooting</a><a href="language.html">Language reference &rarr;</a></div>
+<div class="wrap doc"><div class="toc"><a href="#install">Install</a><a href="#first">First program</a><a href="#cli">CLI</a><a href="#targets">Targets</a><a href="#config">Config and presets</a><a href="#batch">Many programs, caches</a><a href="#memory">Memory</a><a href="#tsn">Native compiler</a><a href="#editor">Editor</a><a href="#trouble">Troubleshooting</a><a href="language.html">Language reference &rarr;</a></div>
 <article><span class="who u">For users</span><h1>Use TSN</h1>
-<p class="lead">Compile a <code>.tsn</code> file to LLVM IR, a native executable, WebAssembly or JavaScript.</p>
+<p class="lead">Compile a <code>.tsn</code>, <code>.ts</code> or <code>.js</code> file to LLVM IR, a native executable, WebAssembly or JavaScript.</p>
 
 <h2 id="install">Install</h2>
 <p>There is no packaged release: you build the compiler from source.</p>
@@ -43,31 +43,53 @@ export function main(): i32
 node dist/cli.js examples/hello-world.tsn -r      # build and run
 </code></pre>
 <p><strong>Run the CLI from the repository root.</strong> It loads <code>./compiler.config.json</code> from the current directory, and without it no syntax is registered.</p>
+<p><strong>A <code>.tsn</code> program starts at an exported <code>main</code>.</strong> Top-level statements in a <code>.tsn</code> file are not an entry point: linking fails with <code>Undefined symbols: _main</code>. A <code>.js</code> file runs from the top, with <a href="language.html#js">a limit</a>.</p>
 
 <h2 id="cli">CLI</h2>
 <table><tr><th>Flag</th><th>Meaning</th></tr>
 <tr><td><code>-o, --output</code></td><td>output file</td></tr>
 <tr><td><code>-r, --run</code></td><td>build, then run</td></tr>
-<tr><td><code>--arch any|x64|arm64</code></td><td>LLVM: none writes IR, <code>any</code> is WebAssembly, <code>x64</code> and <code>arm64</code> are executables</td></tr>
+<tr><td><code>--arch any|x64|arm64|wasm32</code></td><td>LLVM: none writes IR, <code>any</code> is WebAssembly (wasm64), <code>x64</code> and <code>arm64</code> are executables, <code>wasm32</code> needs <code>--object</code></td></tr>
 <tr><td><code>-t, --target</code></td><td><code>compiler/llvm</code> (default) or <code>compiler/javascript</code></td></tr>
+<tr><td><code>--object</code></td><td>one relocatable object with no <code>main</code>, for a C program to link</td></tr>
+<tr><td><code>--freestanding</code></td><td>an object that refuses any code needing the runtime (strings, arrays, closures, the collector)</td></tr>
 <tr><td><code>--runtime libc|musl</code></td><td>C runtime to link</td></tr>
 <tr><td><code>--no-gc</code></td><td>native output without the collector</td></tr>
-<tr><td><code>-O</code>, <code>-g</code></td><td>optimise, debug info</td></tr>
-<tr><td><code>-p, --preset</code></td><td><code>none</code>, <code>minimal</code>, <code>basic</code>, <code>full</code></td></tr>
+<tr><td><code>-O</code>, <code>-g</code></td><td>optimise the whole program at link time, debug info</td></tr>
+<tr><td><code>--no-cache</code></td><td>recompile the runtime modules instead of reusing them</td></tr>
+<tr><td><code>--batch &lt;file&gt;</code>, <code>--log &lt;file&gt;</code></td><td><a href="#batch">compile many programs in one process</a></td></tr>
+<tr><td><code>-p, --preset</code></td><td><code>none</code> (default), <code>minimal</code>, <code>basic</code>, <code>full</code></td></tr>
 <tr><td><code>-c, --config &lt;file&gt;</code></td><td>config file instead of <code>./compiler.config.json</code></td></tr>
 <tr><td><code>-e, --extension &lt;path&gt;</code></td><td>load an extension (repeatable)</td></tr>
-<tr><td><code>--import-tree</code></td><td>print the import graph, exit 1 on cycles</td></tr></table>
+<tr><td><code>--import-tree</code></td><td>print the import graph, exit 1 on cycles</td></tr>
+<tr><td><code>--check-values</code></td><td>for work on the runtime: list where a <code>JSValue</code> and a <code>ptr</code> meet without a conversion</td></tr></table>
 
 <h2 id="targets">Targets</h2>
 <pre><code class="lang-bash">
-node dist/cli.js app.tsn -o out.ll                    # LLVM IR
+node dist/cli.js app.tsn -o out.ll                    # LLVM IR, one .ll per module
 node dist/cli.js app.tsn --arch arm64 -o app          # native (or x64)
 node dist/cli.js app.tsn --arch any -o out.wasm       # WebAssembly
-node dist/cli.js app.tsn -t compiler/javascript --arch any
+node dist/cli.js app.tsn -t compiler/javascript -o app.js   # JavaScript, .d.ts and source maps
+node dist/cli.js lib.tsn --freestanding --arch arm64 -o lib.o   # an object for a C program
 </code></pre>
+<table><tr><th>Target</th><th>Good to know</th></tr>
+<tr><td>Native</td><td>Includes the collector and the parts of the runtime the program uses.</td></tr>
+<tr><td>WebAssembly</td><td>wasm64, no collector. The C functions the program calls are imports from <code>env</code>: the host supplies them.</td></tr>
+<tr><td>JavaScript</td><td><strong>No type checking.</strong> This target removes the types and writes the code. An undefined name or a wrong type compiles without an error, so check with the LLVM target first.</td></tr></table>
 
 <h2 id="config">Config and presets</h2>
-<p>The help text says the default preset is <code>full</code>, but it is <code>none</code>. The CLI still works because <code>compiler.config.json</code> in the working directory loads the usual bundles. To be explicit, pass <code>-p full</code> or <code>-c your.json</code>.</p>
+<p>The default preset is <code>none</code>: no syntax at all. The CLI works because <code>compiler.config.json</code> in the working directory loads the usual extensions. To be explicit, pass <code>-p full</code> or <code>-c your.json</code>.</p>
+
+<h2 id="batch">Many programs, and the caches</h2>
+<p>The runtime (strings, arrays, objects, …) is written in TSN and compiled with your program. Its compiled form is kept in <code>build/module-cache</code> and <code>build/object-cache</code>, so the first build after a change to the compiler is slower than the next ones. <code>--no-cache</code> ignores both.</p>
+<p>To compile many programs, list them in a file, one JSON array of arguments per line. The runtime is then compiled once for all of them:</p>
+<pre><code class="lang-plain">
+["a.tsn", "-o", "a", "--arch", "arm64"]
+["b.tsn", "-o", "b", "--arch", "arm64", "--log", "b.log"]
+</code></pre>
+<pre><code class="lang-bash">
+node dist/cli.js --batch jobs.jsonl      # prints one "tsn-batch {...}" line per program
+</code></pre>
 
 <h2 id="memory">Memory</h2>
 <table><tr><th>Mode</th><th>How</th></tr>
@@ -75,15 +97,26 @@ node dist/cli.js app.tsn -t compiler/javascript --arch any
 <tr><td>No collector</td><td><code>--no-gc</code>; the runtime frees nothing on its own</td></tr>
 <tr><td>Deterministic</td><td>mark code <code>owned</code>: freed at the end of scope, checked for use after move. <a href="language.html#ownership">Ownership</a></td></tr></table>
 
+<h2 id="tsn">The native compiler</h2>
+<pre><code class="lang-bash">
+pnpm build:native                                     # a few minutes; writes build/tsn
+./build/tsn examples/hello-world.tsn -r
+</code></pre>
+<p>This is the compiler compiled by itself. It has the built-in extensions linked in, so it refuses <code>-e</code> and the JavaScript target. It reads the runtime sources from the checkout it was built in, and it is still slower than the compiler on Node (<a href="status.html#speed">figures</a>). Use Node unless you are working on self-hosting.</p>
+
 <h2 id="editor">Editor</h2>
-<p>A VS Code extension in <code>vscode/extension</code> gives live diagnostics and semantic highlighting for <code>.tsn</code> files, using the compiler of the folder you open. It is not published; build it from the repo (see its <code>README.md</code>).</p>
+<p>A VS Code extension in <code>vscode/extension</code> gives live diagnostics and semantic highlighting for <code>.tsn</code> files, using the compiler of the folder you open. There is no hover, completion or go-to-definition yet. It is not published; package it as a <code>.vsix</code> from the repo (see its <code>README.md</code>).</p>
 
 <h2 id="trouble">Troubleshooting</h2>
 <table><tr><th>Symptom</th><th>Cause</th></tr>
+<tr><td><code>Undefined symbols: _main</code></td><td>The <code>.tsn</code> file has no exported <code>main</code> function.</td></tr>
+<tr><td><code>No module found for import: ./util.tsn</code></td><td>Leave the extension out: <code>'./util'</code>. Only <code>.js</code> may be written, and it finds the <code>.tsn</code> file too.</td></tr>
 <tr><td>Nothing parses</td><td>You are not in the repository root, so no config was loaded.</td></tr>
 <tr><td>Stale or broken behaviour after editing</td><td>Tests and CLI run from <code>dist/</code>. Run <code>pnpm build</code> and read its output.</td></tr>
 <tr><td><code>starting phase …</code> lines</td><td>Normal pipeline output.</td></tr>
-<tr><td>Literal type errors</td><td>Native integers need a cast: <code>0 as i32</code>.</td></tr>
+<tr><td><code>Failed to find overload</code> … <code>native i32</code></td><td>A literal in an expression is a <code>number</code>, and an <code>i32</code> does not mix with it: write <code>n * (2 as i32)</code>. The same goes for <code>n++</code> on an <code>i32</code>.</td></tr>
+<tr><td><code>Fatal error: Command failed with code N</code> after <code>-r</code></td><td>Your program ended with exit code <code>N</code>. The CLI itself then exits with 1.</td></tr>
+<tr><td><code>ld: warning: no platform load command</code></td><td>Harmless, on macOS.</td></tr>
 <tr><td>Native exe killed or crashing at start</td><td>Linked without the collector. Do not pass <code>--no-gc</code> unless the program is <code>owned</code>.</td></tr></table>
 </article></div>
 <footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>

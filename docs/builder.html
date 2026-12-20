@@ -16,24 +16,29 @@
 
 <h2 id="setup">Setup</h2>
 <pre><code class="lang-bash">
-pnpm build                                   # tsc -> dist/ ; check for "error TS"
-pnpm test                                    # node --test dist/**/*.test.js
-node --enable-source-maps --test dist/test/precedence.test.js   # one file
-node --test --test-timeout=300000            # add a timeout: one compile once hung for hours
+pnpm build                                          # tsc -> dist/ ; check for "error TS"
+pnpm test                                           # every test file, each in its own process
+pnpm test-specific dist/test/precedence.test.js     # one file (or a glob)
+pnpm test-specific dist/test/class.test.js --test-name-pattern=static
 </code></pre>
+<p>Use these scripts, not plain <code>node --test</code>: its parent process can loop forever when a test process ends in the middle of a message. The project's runner also stops a test that hangs.</p>
 
 <h2 id="map">Repo map</h2>
 <table><tr><th>Path</th><th>What</th></tr>
 <tr><td><code>src/pipeline/</code></td><td>the generic phase and plugin engine; read first</td></tr>
-<tr><td><code>src/shared/</code></td><td><code>ExtensionLoader</code>, <code>OperatorRegistry</code>, <code>operatorPlugin(...)</code></td></tr>
+<tr><td><code>src/cli/driver.ts</code></td><td>the command line, shared by the Node entry (<code>cli.ts</code>) and the native one (<code>cli-native.ts</code>)</td></tr>
+<tr><td><code>src/shared/</code></td><td><code>ExtensionLoader</code>, <code>OperatorRegistry</code>, <code>operatorPlugin(...)</code>, the module cache</td></tr>
 <tr><td><code>src/parser/</code></td><td>Pratt parser and AST</td></tr>
-<tr><td><code>src/compiler/plugins/</code></td><td>statement plugins, operator declarations (<code>ecmascript-base/</code>), runtime sources (<code>string.ts</code>, <code>uint8array.ts</code>)</td></tr>
+<tr><td><code>src/compiler/plugins/</code></td><td>statement plugins, operator declarations and their code (<code>operator-emit/</code>, <code>operator-types/</code>)</td></tr>
+<tr><td><code>src/compiler/plugins/ecmascript-base/</code></td><td>the runtime, written in TSN: strings, arrays, objects, <code>Map</code>, <code>RegExp</code>, <code>async</code>, the <code>node:</code> modules</td></tr>
 <tr><td><code>src/compiler/semantic/</code></td><td>type inference, narrowing, import resolution</td></tr>
 <tr><td><code>src/compiler/llvm/</code></td><td>lowering, emit, ownership checks and drops</td></tr>
+<tr><td><code>src/compiler/javascript/</code></td><td>the JavaScript backend</td></tr>
 <tr><td><code>src/llvm-adapter/</code></td><td>LLVM IR as plain TS objects, and the serializer</td></tr>
-<tr><td><code>src/extensions/</code></td><td>bundles: <code>base</code>, <code>math</code>, <code>logic</code>, <code>core-statements</code>, <code>typescript</code>, <code>llvm</code>, <code>native-class</code></td></tr>
-<tr><td><code>extensions/</code></td><td>examples of external extensions: <code>power-operator.ts</code>, <code>print-statement.ts</code></td></tr>
-<tr><td><code>src/test/</code></td><td>tests; <code>test/turtle/</code> builds a toy language from plugins</td></tr></table>
+<tr><td><code>src/ffi/</code></td><td>C headers to types, <code>lib:</code> imports</td></tr>
+<tr><td><code>src/extensions/</code></td><td>bundles: <code>base</code>, <code>math</code>, <code>logic</code>, <code>core-statements</code>, <code>typescript</code>, <code>llvm</code>, <code>javascript</code>, <code>decorators</code>, <code>wasm-interop</code></td></tr>
+<tr><td><code>src/test/</code></td><td>tests; <code>turtle/</code> builds a toy language from plugins, <code>conformance/</code> compares programs with Node</td></tr>
+<tr><td><code>samples/bench/</code>, <code>tools/</code></td><td>benchmarks; the native build, the self-host check and the test262 page</td></tr></table>
 
 <h2 id="rules">Rules that bite</h2>
 <ul>
@@ -42,25 +47,57 @@ node --test --test-timeout=300000            # add a timeout: one compile once h
 <li>Each phase has exactly one root plugin; a second one fails with "Multiple root plugins registered".</li>
 <li>Every <code>enterScope(node)</code> needs a matching <code>exitScope(node)</code> with the same node, in LIFO order.</li>
 <li>Narrowing is local to the operator, through its <code>narrow</code> hook. No central pattern-matcher.</li>
-<li>The core knows no runtime types. <code>Array</code>, <code>Map</code> and <code>string</code> are dialect classes (<code>.tsn</code>) registered by an extension.</li>
+<li>The core knows no runtime types. <code>Array</code>, <code>Map</code> and <code>string</code> are dialect classes registered by an extension.</li>
+<li>What an operator does is in its declaration. Do not test for an operator's symbol in an emit or inference plugin.</li>
+<li>A module-level <code>Map</code>, <code>Set</code> or <code>let</code> that a compile fills must be registered with <code>registerCompilationState</code>, or the programs of a batch see each other's entries.</li>
+<li>Numbers that end up in emitted names come from <code>nextInModule(name)</code>, never from a global counter: the module cache relies on it.</li>
 <li>Files ending in <code>._ts</code> are disabled legacy.</li>
-<li>Keep <code>src/</code> next to <code>dist/</code>: the string runtime is compiled from source by the compiler itself.</li>
+<li>Keep <code>src/</code> next to <code>dist/</code>: the runtime is compiled from source by the compiler itself.</li>
 <li>Recurse into children with <code>root.&lt;phase&gt;(child, context, root)</code>, never by calling a child plugin directly.</li>
 </ul>
 
 <h2 id="op">Recipe: add an operator</h2>
-<p>Example: <code>**</code>.</p>
-<ol class="steps">
-<li>Declare it, in an operators array or a new file:
-<pre><code>
-{ kind:'function', operator:'**', type:'infix', tokenType:'operator',
-  precedence: 80, associativity:'right', parsingModes:['expressions'],
-  parameters:[{name:'left', type:numberType},{name:'right', type:numberType}],
-  returnType:numberType, follow: /(?!\*)/ }
-</code></pre>The <code>follow</code> regex stops the shorter <code>*</code> from stealing the match.</li>
-<li>Register it with <code>operatorPlugin(...)</code> in an extension's <code>plugins</code>.</li>
-<li>Make codegen work: extend <code>getBinaryOp</code> in <code>binary-emit.ts</code>, or give the operator a <code>replace</code> hook that desugars it to existing nodes, such as a runtime call.</li>
-<li>Add a test, build, run that file.</li></ol>
+<p>Example: <code>~/</code>, a division that drops the remainder. An operator is one object: how it parses, what it accepts, what it returns, and what it compiles to. This file is complete; save it as <code>int-divide.js</code> in the repository root.</p>
+<pre><code class="lang-ts">
+import { operatorPlugin } from './dist/shared/operator-registry.js';
+import { numberType } from './dist/compiler/semantic/plugins/type-inference/_types.js';
+import { emitDivide } from './dist/compiler/plugins/operator-emit/scalar.js';
+
+const intDivide = {
+    kind: 'function', operator: '~/', type: 'infix', tokenType: 'operator',
+    precedence: 70, associativity: 'left', parsingModes: ['expressions'],
+    parameters: [{ name: 'left', type: numberType }, { name: 'right', type: numberType }],
+    returnType: numberType,
+    // what it compiles to: a division, then double -> i64 -> double
+    emit(context, operands, expression)
+    {
+        const quotient = emitDivide(context, operands, expression);
+        if (!quotient.success)
+            return quotient;
+        const i64 = { kind: 'i64' }, double = { kind: 'double' };
+        const whole = context.nextSSA();
+        const result = context.nextSSA();
+        context.currentBlock.instructions.push(
+            { kind: 'cast', op: 'fptosi', result: whole, value: quotient.output, toType: i64 },
+            { kind: 'cast', op: 'sitofp', result, value: { kind: 'ssa', name: whole, type: i64 }, toType: double });
+        return context.pass({ kind: 'ssa', name: result, type: double });
+    },
+};
+
+export default {
+    metadata: { name: 'int-divide', version: '1.0.0' },
+    plugins: [operatorPlugin(intDivide)],
+};
+</code></pre>
+<pre><code class="lang-bash">
+node dist/cli.js app.tsn -e ./int-divide.js -r      # console.log(17 ~/ 5) prints 3
+</code></pre>
+<ul>
+<li>Instead of <code>emit</code>, a <code>replace(context, left, right)</code> hook can return existing nodes, such as a call to a runtime function. It runs during type inference, so it applies to the LLVM targets only: the JavaScript target has no inference phase.</li>
+<li>If your symbol starts like a longer one, give the shorter one a <code>follow</code> regex so it does not match first: <code>+</code> has <code>/(?!\+)/</code> because of <code>++</code>.</li>
+<li>All the declarations of one symbol must agree on precedence and associativity.</li>
+<li>For an operator of the language itself, put the object in an array such as <code>number.operators.ts</code> and its code in <code>operator-emit/</code>.</li>
+</ul>
 
 <h2 id="stmt">Recipe: add a statement</h2>
 <p>Example: <code>loop { … }</code>.</p>
@@ -80,17 +117,24 @@ node --test --test-timeout=300000            # add a timeout: one compile once h
 
 <h2 id="ext">Extensions</h2>
 <p>An extension is <code>{ metadata: { name, version }, phases?, plugins }</code>. Register it with <code>loader.registerExtension(ext)</code>, or list it in <code>compiler.config.json</code>; <code>compiler/&lt;name&gt;</code> resolves through <code>package.json</code> <code>exports</code> to <code>dist/extensions/&lt;name&gt;.js</code>. From the CLI, <code>-e path/to/ext.js</code> loads one more.</p>
-<p><code>native-class.ts</code> is the best small example of adding a feature without touching the core: a modifier registered with <code>parser.registerScopedModifier</code> plus its own inference and emit plugins.</p>
+<p>Two small extensions to read first: <code>decorators.ts</code>, which parses <code>@name(…)</code> and lets others handle it, and <code>wasm-interop.ts</code>, which uses it for <code>@wasmInterop</code>, a function a wasm3 guest can call. For a larger one, ownership (<code>src/compiler/llvm/plugins/ownership/</code>) adds keywords, operators, a phase and generated code without touching the core.</p>
+<p class="note">The <code>~/</code> operator above is also in the repository, as <code>extensions/int-divide.js</code>, with a program that uses it in <code>extensions/int-divide.tsn</code>.</p>
 <p>New built-in global or type: add to <code>BuiltInTypes</code> in <code>_types.ts</code>. New C function: add to <code>StandardLibraries['std:libc']</code> in <code>stdlib-handler.ts</code>.</p>
 
 <h2 id="test">Testing</h2>
-<p>Tests are <code>src/test/*.test.ts</code>, run from <code>dist/</code> with <code>node:test</code>. The recommended pattern goes end to end through the CLI:</p>
+<p>Tests are <code>src/test/**/*.test.ts</code>, written with <code>node:test</code> and run from <code>dist/</code>. The recommended pattern goes end to end through the CLI:</p>
 <ol class="steps">
 <li>Write a temporary <code>.tsn</code> file inside the repository so relative imports and the config resolve.</li>
 <li><code>spawnSync(process.execPath, ['dist/cli.js', file, '-o', out], { cwd: repoRoot })</code>.</li>
 <li>Assert on the <code>.ll</code> text with regexes, or run the executable.</li>
 <li>Clean up in <code>finally</code>.</li></ol>
-<p>See <code>src/test/ecmascript-string-cstring.test.ts</code>. For in-process tests, <code>pipeline-runner.test.ts</code>, <code>precedence.test.ts</code> and <code>native-class.test.ts</code> are current. Do not copy <code>e2e-compiler.test.ts</code>: it uses removed APIs.</p>
+<p>See <code>src/test/ecmascript-string-cstring.test.ts</code>. For in-process tests, <code>pipeline-runner.test.ts</code>, <code>precedence.test.ts</code> and <code>native-class.test.ts</code> are current.</p>
+<table><tr><th>Command</th><th>Checks</th></tr>
+<tr><td><code>pnpm conformance</code></td><td>small programs give the same output as on Node</td></tr>
+<tr><td><code>pnpm test262 built-ins/Math</code></td><td>a folder of the ECMAScript suite (the <code>vendor/test262</code> submodule)</td></tr>
+<tr><td><code>pnpm test262:smoke</code></td><td>every 25th test, compared with the recorded passes: run it on each change to the language</td></tr>
+<tr><td><code>pnpm selfhost:check</code></td><td>the compiler built by itself writes the same IR as on Node. Run it when you add code to <code>src/</code>: the other tests can pass without it.</td></tr>
+<tr><td><code>pnpm bench</code></td><td>11 workloads, native against Node</td></tr></table>
 <p class="note">Do not trust older top-level markdown (<code>PROJECT_SUMMARY.md</code>, <code>CHEAT_SHEET.md</code>, most of <code>docs/</code>). Trust the code, then <code>AGENTS.md</code> and <code>agent-guide/</code>.</p>
 </article></div>
 <footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
