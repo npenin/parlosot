@@ -224,6 +224,17 @@ function isIgnoredLexicalEvent(value: string, pairs: ReadonlyMap<string, { end: 
     return !pairs.has(value) && !pairsHasClose(pairs, value);
 }
 
+/** a whole string, regex literal or comment; not a lone bracket, delimiter or end of statement */
+function isLiteralOrComment(value: string, pairs: ReadonlyMap<string, { end: string, exclusive: boolean }>): boolean
+{
+    if (value.startsWith('//') || value.startsWith('/*'))
+        return true;
+    for (const [start, close] of pairs.entries())
+        if (close.exclusive && value.length >= start.length + close.end.length && value.startsWith(start) && value.endsWith(close.end))
+            return true;
+    return false;
+}
+
 function pairsHasClose(pairs: ReadonlyMap<string, { end: string, exclusive: boolean }>, character: string): boolean
 {
     for (const close of pairs.values())
@@ -479,6 +490,18 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
             //     source.offset += value.length;
             //     continue;
             // }
+
+            // `a ~/ b`: what looks like a regex literal or a comment is neither when it starts inside the symbol of a
+            // registered operator
+            if (isLiteralOrComment(value, this.delimiterPairs))
+            {
+                const symbolEnd = this.options.operators ? this.options.operators.endOfSymbolAround(source.string, source.offset) : -1;
+                if (symbolEnd > source.offset)
+                {
+                    source.offset = symbolEnd;
+                    continue;
+                }
+            }
 
             // `a / b`: a '/' after an operand is a division, not the start of a regex literal (which would swallow
             // everything up to the next '/', including the closing ')')
