@@ -1,5 +1,8 @@
 packages:
   - 'vscode/*'
 
-onlyBuiltDependencies:
-  - llvm-node
+# Neither script is needed: both packages get their binary from an optional
+# dependency. pnpm fails the install when a build script is not listed here.
+allowBuilds:
+  '@vscode/vsce-sign': false
+  esbuild: false
