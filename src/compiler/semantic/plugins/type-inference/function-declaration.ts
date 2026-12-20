@@ -11,7 +11,7 @@ import type { TypeInferenceContext } from '../type-inference.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { extendWalker } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { generatorClassName, yieldedType } from './generator.js';
+import { generatorName, yieldedType } from './generator.js';
 import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../../llvm/generator-lowering.js';
 import { typesEqual } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
@@ -66,12 +66,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             if (!context.functionStack)
                 context.functionStack = [];
             const functionStack = context.functionStack;
-            // a generator method needs its receiver in the state machine: not supported yet
-            if (statement.isGenerator && 'static' in statement)
-                return context.reportRecoverableError("A generator method ('*name() {}') is not supported yet", statement.loc) as never;
-            // its class has to be a declaration of the module
-            if (statement.isGenerator && functionStack.length)
-                return context.reportRecoverableError("A 'function*' is only supported at the top level of a module", statement.loc) as never;
+            if (statement.isGenerator && statement.isAsync)
+                return context.reportRecoverableError("'async function*' is not supported yet", statement.loc) as never;
+            // a method or a function inside another has a class name of its own (see `generatorName`)
+            const isNested = !!statement.isGenerator && (functionStack.length > 0 || 'static' in statement);
             const yields: Type<any>[] = [];
             const declaredReturn = statement.returnType;
             let returned: Type<any>[] = [];
@@ -243,9 +241,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             if (statement.isGenerator)
             {
                 const options = (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options;
-                const declaration = generatorClass(options, statement.name, yieldedType(yields));
+                const className = generatorName(statement.name, isNested, (context.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName ?? '');
+                const declaration = generatorClass(options, className, yieldedType(yields));
                 augmentResults(context, walker.inferType(declaration as unknown as LocatedASTNode, context, walker));
-                const declared = context.lookupVariable(generatorClassName(statement.name))?.type;
+                const declared = context.lookupVariable(className)?.type;
                 if (!declared)
                     return context.reportRecoverableError(`Could not declare the class of the generator '${statement.name}'`, statement.loc) as never;
                 // callers see the class; then the body becomes the state machine, which is inferred like written code
@@ -257,7 +256,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     bound.type = { ...bound.type, returnType: declared };
                 try
                 {
-                    lowerGenerator(statement as unknown as Record<string, any>, options, context as unknown as { getType(node: unknown): unknown });
+                    lowerGenerator(statement as unknown as Record<string, any>, options, context as unknown as { getType(node: unknown): unknown }, className);
                 }
                 catch (error)
                 {
@@ -265,8 +264,16 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                         return context.reportRecoverableError(error.message, error.node['loc']) as never;
                     throw error;
                 }
-                Object.assign(statement, { generatorClass: declaration });
-                return walker.inferType(statement as unknown as LocatedASTNode, context, walker) as never;
+                // the program's walk declares it at the top level of the module (type-inference.ts)
+                ((context as { generatorClasses?: unknown[] }).generatorClasses ??= []).push(Object.assign(declaration, { generatorAt: statement.loc?.start.offset ?? 0, generatorBinding: context.lookupVariable(className) }));
+                // (what a class registers as the signature of its generator method)
+                (statement as { generatorType?: Type<any> }).generatorType = declared;
+                const lowered = walker.inferType(statement as unknown as LocatedASTNode, context, walker);
+                // as for `async` below: the walk of the rewritten function types it by the written name of the class
+                const type = context.getType(statement) as Type<any> | undefined;
+                if (type?.kind === 'function')
+                    context.setType(statement, { ...type, returnType: declared });
+                return lowered as never;
             }
 
             if (statement.isAsync)
@@ -289,7 +296,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     bound.type = { ...bound.type, returnType: result };
                 try
                 {
-                    lowerGenerator(statement as unknown as Record<string, any>, options, context as unknown as { getType(node: unknown): unknown });
+                    lowerGenerator(statement as unknown as Record<string, any>, options, context as unknown as { getType(node: unknown): unknown }, 'AsyncTask');
                 }
                 catch (error)
                 {
