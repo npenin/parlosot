@@ -759,6 +759,26 @@ export class Value
         return zero / zero;
     }
 
+    /**
+     * The order `<`, `>`, `<=` and `>=` read on values known at run time (ECMAScript 7.2.13): two strings by their text,
+     * anything else as numbers. -1, 0 or 1, NaN when unordered, which every relation then reads as false.
+     */
+    static order(left: Value, right: Value): number
+    {
+        if (Value.tagOf(left) === 3 && Value.tagOf(right) === 3)
+            return ECMAScriptString.compare(Value.toString(left) as ECMAScriptString, Value.toString(right) as ECMAScriptString);
+        const first = Value.toDouble(left);
+        const second = Value.toDouble(right);
+        if (first < second)
+            return 0 - 1;
+        if (first > second)
+            return 1;
+        if (first === second)
+            return 0;
+        const zero = 0;
+        return zero / zero;
+    }
+
     /** the global `isNaN(value)`: NaN once converted to a number */
     static isNaNOf(value: Value): boolean
     {

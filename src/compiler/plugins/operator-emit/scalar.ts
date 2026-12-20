@@ -48,6 +48,10 @@ function emitScalar(context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMI
         && (rightType.kind === 'float' || rightType.kind === 'double')
         && operandType.kind !== 'float' && operandType.kind !== 'double' && !isPointer(operandType))
         operandType = rightType;
+    // two operands that may both be text (`any < any`, `any < string`): the runtime orders them
+    if (kind.ordering && boxingEnabled(context) && (isValuePointer(left.type) || isValuePointer(right.type))
+        && isPointer(left.type) && isPointer(right.type))
+        return boxedOrdering(context, expression, left, right, kind);
     // `<` on a boxed operand (`number | undefined`, `any`) compares numbers, not the words: `undefined < 1` is false
     if (kind.ordering && boxingEnabled(context)
         && (isValuePointer(left.type) || isValuePointer(right.type)))
@@ -89,6 +93,19 @@ function emitScalar(context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMI
         return context.reportRecoverableError(`Unable to determine result type for '${expression.operator}'`, expression.loc);
 
     return kind.emit({ context, expression, left, right, operandType, resultType, coercedLeft: coercedLeftValue, coercedRight: rightValue });
+}
+
+/** `Value.order` of the two boxes, then the relation against 0 (false for the NaN of an unordered pair) */
+function boxedOrdering(context: LLVMCodeGenContext, expression: BinaryExpression<ExpressionLite>, leftValue: LLVMIRValue, rightValue: LLVMIRValue, kind: ScalarKind): CompilerResult
+{
+    const left = boxValue(context, leftValue);
+    const right = boxValue(context, rightValue);
+    const resultType = context.getType(expression);
+    if (!left || !right || !resultType)
+        return context.reportRecoverableError(`Operands of '${expression.operator}' cannot be boxed`, expression.loc);
+    const order = callValueFunction(context, 'order', [left, right], f64Type);
+    const zero: LLVMIRValue = { kind: 'const-float', value: 0, type: f64Type };
+    return kind.emit({ context, expression, left: order, right: zero, operandType: f64Type, resultType, coercedLeft: order, coercedRight: zero });
 }
 
 /** an operator on two scalars: both evaluated, brought to one type, then `kind` */

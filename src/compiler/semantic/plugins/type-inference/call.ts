@@ -16,7 +16,7 @@ import { memberTypeOf, namespaceMember } from './member.js';
 import { UnaryExpression, ParameterExpression, ConstantExpression, BinaryExpression, TernaryExpression, MemberExpression, CallExpression } from '../../../../parser/expressions/index.js';
 import { TernaryOperator } from '../../../../parser/expressions/ternary-operator.js';
 import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTypeParams } from './_type-match.js';
-import { coerceBooleanResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
+import { coerceBooleanResult, expectNumberResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
@@ -694,7 +694,10 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     }
                     const lambda = expression.arguments[i] as unknown as { parameters: { declaredType?: Type<any> }[] };
                     if (callback?.kind === 'function')
+                    {
                         coerceBooleanResult(expression.arguments[i] as never, callback.returnType);
+                        expectNumberResult(expression.arguments[i] as never, callback.returnType);
+                    }
                     if (callback?.kind === 'function')
                         lambda.parameters.forEach((parameter, j) =>
                         {

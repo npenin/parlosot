@@ -16,7 +16,7 @@ import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../..
 import { typesEqual } from './_type-match.js';
 import { declareFromAnyModule } from './_declare.js';
 import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
-import { anyType, enclosingClassVariable, undefinedType, unknownType, voidType, type Type } from './_types.js';
+import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { resolveTypeQuery } from './member.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
@@ -218,7 +218,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                 {
                     // no annotation (arrow / function expression): the type of what the body returns, `void` if nothing
                     const returned = (functionStack.at(-1)?.returnTypes ?? []).filter((type): type is Type<any> => !!type && !(type.kind === 'primitive' && type.name === 'void'));
-                    const widened = returned.map(type => type.kind === 'literal' ? type.parent as Type<any> : type);
+                    // (`c ? -1 : 1` returns the union of its literals, which widens like each of them: a union of them alone would be
+                    // lowered as `i32`, which a caller of `(a, b) => number` reads as something else)
+                    const widened = returned.flatMap(type => type.kind === 'union' && type.members.every(member => member.kind === 'literal') ? type.members : [type])
+                        .map(type => type.kind === 'literal' ? type.parent as Type<any> : type);
                     const distinct = widened.filter((type, index) => widened.findIndex(other => other === type || typesEqual(other, type)) === index);
                     // `if (c) return 1;` then the end, or a bare `return;`: the result may be absent, which a number or a boolean
                     // can only say in the union (the other types are pointers, which can be null)
@@ -228,7 +231,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                         && (returned.length < (functionStack.at(-1)?.returnTypes ?? []).filter(type => !!type).length || canReachEnd(statement.body));
                     if (mayBeAbsent)
                         distinct.push(undefinedType);
-                    statement.returnType = distinct.length === 0 ? voidType : distinct.length === 1 ? distinct[0]! : { kind: 'union', members: distinct };
+                    const numeric = (statement as { numberResult?: boolean }).numberResult && distinct.length > 0
+                        && distinct.every(type => type.kind === 'primitive' && type.name === 'number'
+                            || type.kind === 'native' && /^([iu](8|16|32|64)|float|double)$/.test((type.native as { kind: string }).kind));
+                    statement.returnType = numeric ? numberType : distinct.length === 0 ? voidType : distinct.length === 1 ? distinct[0]! : { kind: 'union', members: distinct };
                 }
             }
             finally
