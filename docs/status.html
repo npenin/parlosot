@@ -9,35 +9,66 @@
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
-<div class="wrap doc"><div class="toc"><a href="#now">Now</a><a href="#test262">test262</a><a href="#open">Known open</a><a href="#next">Next</a><a href="#try">Try it</a></div>
+<div class="wrap doc"><div class="toc"><a href="#now">Now</a><a href="#test262">test262</a><a href="#speed">Speed</a><a href="#open">Known open</a><a href="#next">Next</a><a href="#try">Try it</a></div>
 <article><h1>Status</h1>
-<p class="lead">Honest numbers, taken from the project's own notes on 2026-12-09.</p>
+<p class="lead">What works and what does not, checked against the code on 2026-12-20. Older figures carry their own date.</p>
 
 <h2 id="now">Now</h2>
 <table><tr><th>Area</th><th></th><th>Notes</th></tr>
-<tr><td>Self-hosting</td><td><span class="tag done">fixed point</span></td><td>Stage 1 and stage 2 emit the same 391 IR files.</td></tr>
-<tr><td>LLVM backend</td><td><span class="tag done">working</span></td><td>x64 and arm64 executables, WebAssembly via <code>llc</code> and <code>wasm-ld</code>.</td></tr>
-<tr><td>JavaScript backend</td><td><span class="tag done">working</span></td><td><code>-t compiler/javascript --arch any</code></td></tr>
-<tr><td>Ownership</td><td><span class="tag done">LLVM only</span></td><td>Moves, borrows, <code>drop</code>, <code>clone</code>.</td></tr>
+<tr><td>LLVM backend</td><td><span class="tag done">working</span></td><td>arm64 and x64 executables, WebAssembly (wasm64), and objects for C programs, wasm32 included.</td></tr>
+<tr><td>JavaScript backend</td><td><span class="tag wip">untyped</span></td><td>Writes JavaScript, <code>.d.ts</code> and source maps. It reports syntax errors, not type errors.</td></tr>
+<tr><td>Self-hosting</td><td><span class="tag done">working</span></td><td><code>pnpm build:native</code> builds the compiler with itself. The native compiler writes the same IR as the one on Node for the example programs, except one module of <code>hello-libc.tsn</code> (2026-12-14).</td></tr>
+<tr><td>JavaScript semantics</td><td><span class="tag wip">partial</span></td><td><span data-t262="score">8.4%</span> of test262, see below.</td></tr>
+<tr><td>Ownership</td><td><span class="tag done">LLVM only</span></td><td>Moves, borrows, <code>drop</code>, <code>clone</code>, arrays of owned objects, checks across modules, C functions.</td></tr>
+<tr><td>C libraries</td><td><span class="tag done">working</span></td><td><code>lib:</code> imports take their types from the C header. Importing a Rust crate is written but has never been run.</td></tr>
+<tr><td>Memory without pointers</td><td><span class="tag wip">3 of 7 steps</span></td><td><code>struct</code>, <code>ArrayBuffer</code> with typed arrays, and <code>std:unsafe</code> are done. <code>ptr</code> still exists.</td></tr>
 <tr><td>Editor support</td><td><span class="tag wip">basic</span></td><td>VS Code extension: live diagnostics and semantic highlighting. No hover, go-to-definition or completion yet.</td></tr>
-<tr><td>Facets</td><td><span class="tag plan">design</span></td><td>Not started.</td></tr>
-<tr><td>Porting C to TSN</td><td><span class="tag wip">started</span></td><td>First modules ported as a trial.</td></tr></table>
+<tr><td>Porting C to TSN</td><td><span class="tag wip">started</span></td><td>First modules ported as a trial.</td></tr>
+<tr><td>Facets</td><td><span class="tag plan">design</span></td><td>Not started.</td></tr></table>
 
 <h2 id="test262">test262</h2>
-<p>The whole suite ran on 2026-12-15: <strong>5,349 of 101,775 tests pass (5.3%)</strong>, up from 1.2% on 2026-12-10. Skipped tests (43,913) count as not passed. Most of the rest are compile errors (48,697), mainly untyped code the compiler cannot infer yet. The <a href="test262/index.html">test262 results page</a> has the history graph, the breakdown by directory, the failure categories and every test.</p>
+<p>The last run of the whole suite was on <span data-t262="date">2026-12-20</span>: <strong><span data-t262="passed">8,577</span> of <span data-t262="total">101,775</span> tests pass (<span data-t262="score">8.4%</span>)</strong>, up from 1.2% on 2026-12-10.</p>
+<table><tr><th>Outcome</th><th>Tests</th><th></th></tr>
+<tr><td>Pass</td><td data-t262="passed">8,577</td><td><span data-t262="runScore">14.8%</span> of the tests that were run</td></tr>
+<tr><td>Compile error</td><td data-t262="compileErrors">43,015</td><td>mostly values whose type cannot be inferred, and built-ins that do not exist yet</td></tr>
+<tr><td>Skipped</td><td data-t262="skipped">43,913</td><td>async tests, modules, expected syntax errors, and helpers that do not compile yet</td></tr>
+<tr><td>Wrong result</td><td data-t262="failed">5,150</td><td></td></tr>
+<tr><td>Crash</td><td data-t262="crashed">1,112</td><td>mostly property access on something that is not a plain object</td></tr></table>
+<p>The <a href="test262/index.html">results page</a> has the history, the breakdown by directory and every test.</p>
+
+<h2 id="speed">Speed</h2>
+<p>Time of 11 small programs compiled by TSN, as a multiple of Node's time, start-up excluded. Lower is better and 1&times; is as fast as Node (<code>pnpm bench</code>, macOS arm64, 2026-12-15).</p>
+<table><tr><th>Program</th><th>Default</th><th>With -O</th></tr>
+<tr><td>fib (calls)</td><td>1.1&times;</td><td>1.1&times;</td></tr>
+<tr><td>array</td><td>1.7&times;</td><td>1.1&times;</td></tr>
+<tr><td>collections</td><td>2.3&times;</td><td>1.5&times;</td></tr>
+<tr><td>string</td><td>2.8&times;</td><td>1.8&times;</td></tr>
+<tr><td>closures</td><td>3.0&times;</td><td>2.3&times;</td></tr>
+<tr><td>json</td><td>5.3&times;</td><td>3.7&times;</td></tr>
+<tr><td>regexp</td><td>7.1&times;</td><td>4.2&times;</td></tr>
+<tr><td>objects</td><td>14&times;</td><td>12&times;</td></tr>
+<tr><td>loop (<code>%</code> and <code>*</code> on <code>number</code>)</td><td>15&times;</td><td>9.4&times;</td></tr>
+<tr><td>classes</td><td>15&times;</td><td>9.7&times;</td></tr>
+<tr><td>sort, with a comparison function</td><td>83&times;</td><td>32&times;</td></tr></table>
+<p>So today native output is not a way to make ordinary JavaScript faster. It is a way to get a standalone executable, C interoperability and memory you control.</p>
+<p>The compiler itself: <code>hello-world.tsn</code> to IR takes about 1.5 s on Node (2026-12-20). When the native compiler was first measured, built with <code>-O</code>, it took 3.1 s against 1.1 to 1.3 s on Node (2026-12-14). It has been made faster since, and the two have not been compared again.</p>
 
 <h2 id="open">Known open</h2>
 <ul>
-<li>Stage 2 is slow to build: about 30 minutes and 13.7 GB of memory, without optimisation. Not yet investigated.</li>
-<li>Stage 2 has no command; it was linked by hand, in dependency order, with the collector.</li>
-<li>Native output is not byte-identical to Node's output (306 of 391 files differ; numbering is one known cause).</li>
-<li>A named recursive function expression cannot be typed, and <code>A.prototype</code> is unsupported.</li>
-<li>Re-exported classes and <code>import * as ns</code> are not covered by same-name renaming.</li>
-<li>The <code>web</code> target serialises the LLVM module and calls <code>wat2wasm</code>; there is no real WAT generator.</li>
+<li>Setting or reading a property through <code>any</code> on a function, array, <code>RegExp</code> or primitive can crash.</li>
+<li>Sorting with a comparison function is quadratic: 200,000 numbers take 38 s. A named function that returns <code>i32</code>, passed as the comparison, leaves the array unsorted without an error; an arrow function works.</li>
+<li>A typed <code>string | null | undefined</code> cannot tell <code>null</code> from <code>undefined</code>.</li>
+<li>Top-level statements in a <code>.tsn</code> program do not run: a program needs an exported <code>main</code>. A <code>.js</code> script may have them, but not together with a top-level function or class.</li>
+<li><code>A.prototype</code> on a built-in, <code>extends Array</code> and <code>toString(radix)</code> are refused.</li>
+<li>A module that only re-exports others still compiles and links all of them.</li>
+<li>Re-exported classes, and <code>new ns.Node()</code> after <code>import * as ns</code>, are not covered by the renaming of classes that share a name.</li>
+<li>The collector is verified on macOS arm64 only. musl builds do not collect.</li>
+<li>The native compiler has no JavaScript target and no external extensions.</li>
 </ul>
+<p><code>ROADMAP.md</code> in the repository has the full list.</p>
 
 <h2 id="next">Next</h2>
-<ul><li>A full ECMAScript runtime written in the dialect.</li><li>Facets.</li><li>Porting a C code base file by file.</li></ul>
+<ul><li>More of test262: classes as values, the missing built-ins, fewer crashes.</li><li>One representation for every value (the <code>JSValue</code> work), then removing <code>ptr</code>.</li><li>A faster native compiler.</li><li>Porting a C code base file by file.</li></ul>
 
 <h2 id="try">Try it</h2>
 <p>You need Node 24 and pnpm. Native output also needs <code>llc</code> and <code>clang</code> (or <code>musl-gcc</code>); the collector needs <code>cmake</code> once.</p>

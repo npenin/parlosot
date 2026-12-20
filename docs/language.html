@@ -9,41 +9,134 @@
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
-<div class="wrap doc"><div class="toc"><a href="#types">Native types</a><a href="#libc">Calling C</a><a href="#classes">Classes</a><a href="#modules">Modules</a><a href="#ownership">Ownership</a><a href="#ops">Custom operators</a></div>
+<div class="wrap doc"><div class="toc"><a href="#types">Native types</a><a href="#struct">Structs and memory</a><a href="#classes">Classes</a><a href="#libc">Calling C</a><a href="#ecmascript">JavaScript features</a><a href="#node">Node modules</a><a href="#js">JavaScript files</a><a href="#modules">Modules</a><a href="#ownership">Ownership</a><a href="#ops">Custom operators</a><a href="#limits">Limits</a></div>
 <article><span class="who u">For users</span><h1>The language</h1>
 <p class="lead">TSN looks like TypeScript. Files end in <code>.tsn</code>. The differences come from compiling ahead of time to LLVM.</p>
+<p>This page describes the LLVM target. The examples were compiled and run on 2026-12-20.</p>
 
 <h2 id="types">Native types</h2>
-<p>Integers are written <code>i32</code>, <code>u32</code>, <code>u8</code>, plus <code>ptr</code>. They are declared as branded numbers, so a literal often needs a cast. <code>number</code> is a <code>double</code>.</p>
+<table><tr><th>Kind</th><th>Types</th></tr>
+<tr><td>Integers</td><td><code>u8</code>, <code>i16</code>, <code>u16</code>, <code>i32</code>, <code>u32</code>, <code>i64</code>, <code>u64</code>, <code>usize</code></td></tr>
+<tr><td>Floating point</td><td><code>f32</code>, <code>f64</code>; <code>number</code> is a <code>double</code></td></tr>
+<tr><td>For C</td><td><code>cstring</code>, <code>ptr</code> (being removed from the language: prefer typed arrays and <code>std:unsafe</code>)</td></tr></table>
+<p>A literal takes the type of a declaration or a return. Inside an expression it is a <code>number</code>, and native integers do not mix with <code>number</code>, so it needs a cast there.</p>
 <pre><code>
+const n: i32 = 5;              // fine
+let m = 0 as i32;
+m = m + (1 as i32);            // m + 1 is an error: i32 + number
 const half: number = 0.5;
-let n = 0 as i32;
-n = n + (1 as i32);
+</code></pre>
+<p><code>inline function</code> declares a pure function that optimised builds copy into its callers. <code>bitcast&lt;T&gt;(x)</code> reads the bits of a value as another type of the same size.</p>
+
+<h2 id="struct">Structs and memory</h2>
+<p>A <code>struct</code> is a value: assigning it, passing it or returning it copies it, and creating one allocates nothing.</p>
+<pre><code>
+struct Point
+{
+    x: i32;
+    y: i32;
+    constructor(x: i32, y: i32) { this.x = x; this.y = y; }
+}
+
+function moved(p: Point): Point
+{
+    p.x = p.x + (10 as i32);    // changes the callee's copy only
+    return p;
+}
+</code></pre>
+<p>Raw memory follows JavaScript: an <code>ArrayBuffer</code> owns the bytes, and typed arrays are views over it. Every index is checked. Reading past the end stops the program with a message such as <code>TypedArray: index 9 out of range (length 4)</code>.</p>
+<pre><code>
+const buffer = new ArrayBuffer(16);
+const words = new Uint32Array(buffer);
+const bytes = new Uint8Array(buffer);
+words[0] = 258 as u32;
+console.log(bytes[0], bytes[1]);             // 2 1
+const tail = bytes.subarray(1 as u32);       // same bytes, not a copy
+</code></pre>
+<p>An array of a native type (<code>i32[]</code>, <code>u8[]</code>) is a typed array as well.</p>
+
+<h2 id="classes">Classes</h2>
+<p>A plain <code>class</code> behaves as in JavaScript: prototypes, accessors, inheritance, and the class itself is a value you can store and call <code>new</code> on. <code>private</code> and <code>protected</code> are enforced by the compiler.</p>
+<p>A <code>native class</code> has a fixed C-like layout with no header, which is what you want when C code reads the same struct. A generic native class is compiled once per type argument.</p>
+<pre><code>
+native class Box&lt;T>
+{
+    value: T;
+    constructor(value: T) { this.value = value; }
+    get(): T { return this.value; }
+}
+
+const box = new Box&lt;i32>(5);                 // new Box(5) would be a Box&lt;number>
 </code></pre>
 
 <h2 id="libc">Calling C</h2>
-<p><code>std:libc</code> is a built-in pseudo-module exposing C functions such as <code>puts</code>, <code>printf</code>, <code>calloc</code>, <code>memcpy</code> and <code>fopen</code>. Strings are <code>ECMAScriptString</code> objects, a class written in TSN itself, and <code>+</code> on strings calls its <code>concat</code>.</p>
-
-<h2 id="classes">Classes</h2>
-<p>A plain class behaves as in TypeScript. A <code>native</code> class has C-like layout with no header, which is what you want when C code reads the same struct.</p>
+<table><tr><th>Write</th><th>To</th></tr>
+<tr><td><code>import { puts } from 'std:libc'</code></td><td>use common C functions: <code>puts</code>, <code>printf</code>, <code>fopen</code>, … Allocation functions such as <code>malloc</code> and <code>free</code> are reserved for the runtime.</td></tr>
+<tr><td><code>native function abs(n: i32): i32;</code></td><td>declare any C function</td></tr>
+<tr><td><code>native function add(a: i32, b: i32): i32 { … }</code></td><td>write a function C can call, under that exact name</td></tr>
+<tr><td><code>import { f } from 'lib:name'</code></td><td>use a C library: the types come from its header, and it is linked for you</td></tr>
+<tr><td><code>import { f } from './libfoo.a' with { header: 'foo.h' }</code></td><td>the same for a local library or object file</td></tr></table>
 <pre><code>
-export class Stepper
-{
-    acc: number = 0;
-    total: number = 0;
+import { zlibVersion } from 'lib:z' with { header: 'zlib.h' };
+import { puts } from 'std:libc';
 
-    rotate(deg: number): void
-    {
-        if (deg === 0)
-            return;
-        this.acc += deg;
-    }
+export function main(): i32
+{
+    puts(zlibVersion());
+    return 0;
 }
 </code></pre>
-<p class="cap" style="margin-top:14px">a wheel input handler, ported from C</p>
+<p>Pass a typed array where C wants a buffer. When C hands a pointer to your callback, <code>std:unsafe</code> turns it into a checked view. The length is your promise, hence the name:</p>
+<pre><code>
+import { Pointer, slice } from 'std:unsafe';
+
+native function qsort(base: i32[], count: u64, size: u64, compare: ptr): void;
+
+native function ascending(a: Pointer, b: Pointer): i32
+{
+    const left = slice(Int32Array, a, 1 as u32);
+    const right = slice(Int32Array, b, 1 as u32);
+    return left[0] - right[0];
+}
+
+const xs: i32[] = [3, 1, 2];
+qsort(xs, 3 as u64, 4 as u64, ascending);    // 1 2 3
+</code></pre>
+<p class="note">Memory that only a C library points to is not seen by the collector: keep a reference on the TSN side. Structs passed by value, macros and <code>static inline</code> functions of a header are not supported.</p>
+
+<h2 id="ecmascript">JavaScript features</h2>
+<table><tr><th>Area</th><th>Available natively</th></tr>
+<tr><td>Functions</td><td>closures, default and rest parameters, destructuring, spread, generators, <code>async</code> and <code>await</code></td></tr>
+<tr><td>Types</td><td>interfaces, enums, unions, generics, type guards and narrowing, conditional types</td></tr>
+<tr><td>Values</td><td><code>Symbol</code>, <code>BigInt</code>, template strings, property attributes (<code>Object.defineProperty</code>, <code>freeze</code>)</td></tr>
+<tr><td>Library</td><td><code>Map</code>, <code>Set</code>, <code>WeakMap</code>, <code>WeakRef</code>, <code>Proxy</code>, <code>Reflect</code>, <code>RegExp</code>, <code>JSON</code>, <code>Math</code>, <code>Date</code> (UTC only, to the second), <code>Promise</code>, <code>structuredClone</code></td></tr>
+<tr><td>Errors</td><td><code>try</code>, <code>catch</code>, <code>finally</code>, the standard error classes, <code>cause</code>. <code>stack</code> is not filled in.</td></tr></table>
+<p>Available does not mean complete. The <a href="test262/index.html">test262 results</a> show how much of each part follows the specification.</p>
+
+<h2 id="node">Node modules</h2>
+<p>Native programs can import these modules. They are written in TSN and cover the functions the compiler itself needs, not the whole Node API:</p>
+<p><code>node:fs</code>, <code>node:fs/promises</code>, <code>node:path</code>, <code>node:process</code>, <code>node:os</code>, <code>node:buffer</code>, <code>node:console</code>, <code>node:crypto</code>, <code>node:url</code>, <code>node:child_process</code></p>
+<pre><code>
+import { readFile } from 'node:fs/promises';
+
+async function size(path: string): Promise&lt;number>
+{
+    const text = await readFile(path, 'utf8');
+    return text.length;
+}
+</code></pre>
+<p class="note">In a compiled program <code>process.argv</code> is <code>[program, arg1, …]</code>, one entry shorter than in Node. Use <code>process.argv.slice(1)</code>.</p>
+
+<h2 id="js">JavaScript files</h2>
+<p>A <code>.js</code> file is compiled as plain JavaScript: no type syntax, statements run from the top, and a value whose type cannot be worked out is <code>any</code> instead of an error.</p>
+<pre><code class="lang-bash">
+node dist/cli.js script.js -r
+</code></pre>
+<p class="note">A script that has both a top-level function or class and top-level statements does not build yet: <code>llc</code> stops with <code>expected instruction opcode</code>. Until that is fixed, put the statements in an exported <code>main</code> function.</p>
 
 <h2 id="modules">Modules and name mangling</h2>
-<p>Two modules can export a function of the same name. In the LLVM target an exported function gets the symbol <code>&lt;module file name&gt;_&lt;name&gt;</code>, so they link without collision. The JavaScript output keeps the source names.</p>
+<p>Import a file without its extension, or with <code>.js</code>. The compiler looks for <code>.tsn</code>, then <code>.ts</code>, <code>.js</code> and <code>.lang</code>. Writing <code>.tsn</code> or <code>.ts</code> in the import does not work.</p>
+<p>Two modules can export a function of the same name. In the LLVM target a top-level function gets the symbol <code>&lt;module file name&gt;_&lt;name&gt;</code>, so they link without collision. <code>main</code> and <code>native</code> functions keep their names, and so does the JavaScript output.</p>
 
 <h2 id="ownership">Ownership <span class="from">borrowed from Rust</span></h2>
 <p>The model is Rust's: every value has one owner, ownership can be <em>moved</em>, and a value can be <em>borrowed</em> (exclusively or read-only) without giving it up. The compiler rejects use after move and conflicting borrows. Unlike Rust it is opt-in. Mark a function or class <code>owned</code> and the compiler inserts the releases and checks moves and borrows. Nothing else changes.</p>
@@ -77,10 +170,29 @@ owned function demo(): i32
 <pre><code>
 owned native function memset(target: borrow Buffer, value: i32, size: i32): void;
 </code></pre>
+<p>An array of owned objects owns its elements, and drops them with it:</p>
+<pre><code>
+owned function demo(): void
+{
+    const items: Item[] = [new Item(1 as i32), new Item(2 as i32)];
+    items.push(new Item(3 as i32));
+}                                            // the three items are dropped here
+</code></pre>
+<p>Only <code>owned</code> code can use owned code, so a program that starts with it has an <code>export owned function main</code>. Ordinary code can hold an owned value through <code>Lend&lt;T&gt;</code>.</p>
 <p class="note">Full example with owned fields, <code>copy</code> classes and borrowed results: <code>examples/ownership.tsn</code>. Ownership is implemented for the LLVM backend only.</p>
 
 <h2 id="ops">Custom operators</h2>
-<p>Because operators are data, a dialect can add one without touching the core. The repository ships a <code>**</code> power operator and a <code>print</code> statement as examples in <code>extensions/</code>.</p>
+<p>Because operators are data, an extension can add one without touching the core. <a href="builder.html#op">The recipe</a> adds <code>~/</code>, a division that drops the remainder, in one file.</p>
+
+<h2 id="limits">Limits</h2>
+<p>The gaps you are most likely to meet. <a href="status.html#open">Status</a> and <code>ROADMAP.md</code> have more.</p>
+<ul>
+<li>No <code>eval</code>, <code>with</code>, <code>Intl</code> or <code>Temporal</code>.</li>
+<li><code>A.prototype</code> on a built-in, and a class that extends <code>Array</code>, are refused.</li>
+<li><code>n++</code> does not work on an <code>i32</code>, nor <code>toString(radix)</code> on any number.</li>
+<li>A variable typed <code>string | null | undefined</code> cannot tell <code>null</code> from <code>undefined</code>.</li>
+<li>Sorting an array with a comparison function is slow on large arrays (quadratic).</li>
+</ul>
 </article></div>
 <footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
 <script src="site.js"></script>
