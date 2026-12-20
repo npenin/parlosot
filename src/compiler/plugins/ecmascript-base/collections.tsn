@@ -335,6 +335,8 @@ export native class CollectionIterator<T>
 
 export native class Map<K, V>
 {
+    /** own properties (`m.x = 1`), made by the first one: the first field, where code that only has the value finds it (object-runtime.tsn) */
+    props: ptr;
     keySlots: JSValue[];
     valueSlots: JSValue[];
     kind: number;
@@ -348,6 +350,7 @@ export native class Map<K, V>
     // `entries` are written by the program (`new Map(pairs)`), the rest is added by the compiler from the type arguments
     constructor(entries?: [K, V][], kind: number = 0, keyShape: number = -1, valueShape: number = -1)
     {
+        this.props = undefined as ptr;
         this.keySlots = [];
         this.valueSlots = [];
         this.kind = kind;
@@ -510,6 +513,8 @@ export native class Map<K, V>
 
 export native class Set<T>
 {
+    /** as in `Map`: the first field */
+    props: ptr;
     valueSlots: JSValue[];
     kind: number;
     size: number;
@@ -521,6 +526,7 @@ export native class Set<T>
     // `values` are written by the program (`new Set(list)`), the rest is added by the compiler from the element type
     constructor(values?: T[], kind: number = 0, shape: number = -1)
     {
+        this.props = undefined as ptr;
         this.valueSlots = [];
         this.kind = kind;
         this.size = 0;

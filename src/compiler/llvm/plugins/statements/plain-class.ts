@@ -463,10 +463,10 @@ export function emitDynamicKey(context: LLVMCodeGenContext, key: LLVMIRValue): L
  * The object a write of `key` to `receiver` goes into. A tagged value may hold anything: the runtime says which object takes the write
  * (a plain object itself, a function's property bag), and refuses the others
  */
-export function emitWriteTarget(context: LLVMCodeGenContext, receiver: LLVMIRValue, key: () => LLVMIRValue): LLVMIRValue
+export function emitWriteTarget(context: LLVMCodeGenContext, receiver: LLVMIRValue, key: () => LLVMIRValue, deleting: boolean = false): LLVMIRValue
 {
     if (receiver.type.kind === 'ptr' && receiver.type.to.kind === 'struct' && receiver.type.to.name === 'class.Value' && dynamicMembersEnabled(context))
-        return callBoxRuntime(context, 'AnyMembers.writeTarget', [receiver, key()], jsObjectPointer);
+        return callBoxRuntime(context, deleting ? 'AnyMembers.deleteTarget' : 'AnyMembers.writeTarget', [receiver, key()], jsObjectPointer);
     return asPlainObject(context, receiver) ?? receiver;
 }
 

@@ -143,6 +143,23 @@ export function collectionAsArray<Kind>(
     untyped = false,
 ): ExpressionLite | undefined
 {
+    // `c ? set : list`: the union says nothing, each branch is handed over as an array
+    const branches = expression as unknown as { type?: string; second?: ExpressionLite; third?: ExpressionLite };
+    if (branches.type === 'ternary')
+    {
+        let converted: ExpressionLite | undefined;
+        for (const side of ['second', 'third'] as const)
+        {
+            const branch = branches[side]!;
+            const replaced = collectionAsArray(branch, context.getType(branch), context, infer, untyped);
+            if (replaced)
+                converted = branches[side] = replaced;
+        }
+        if (!converted)
+            return undefined;
+        context.setType(expression, context.getType(converted)!);
+        return expression;
+    }
     const withoutAbsent = (type: Type<Kind> | undefined): Type<Kind> | undefined =>
     {
         if (type?.kind !== 'union')

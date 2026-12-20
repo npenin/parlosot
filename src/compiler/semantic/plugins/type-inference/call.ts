@@ -1,4 +1,5 @@
 import { NewExpression } from '../../../../parser/expressions/new-expression.js';
+import { copyPatternSource } from './instantiate.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import type { ParamDescriptor } from './_types.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -148,6 +149,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
 
             if (!expression.source && (expression.method as { name?: unknown }).name === 'super')
                 return inferSuperCall(expression, context, walker);
+            copyPatternSource(expression, context, walker);
 
             // `sizeof<T>()` / `offsetof<T>("field")`: the C layout of a native class, a constant (answered at emit time)
             if (!expression.source && isLayoutIntrinsic(expression))

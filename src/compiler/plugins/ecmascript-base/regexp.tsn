@@ -135,13 +135,15 @@ function rememberPattern(pattern: CompiledPattern): void
 
 export class RegExp
 {
+    // (`props` and `lastIndex` first, in this order: code that only has the value finds them there, object-runtime.tsn)
+    props: ptr;
+    lastIndex: number;
     source: ECMAScriptString;
     flags: ECMAScriptString;
     global: boolean;
     sticky: boolean;
     ignoreCase: boolean;
     multiline: boolean;
-    lastIndex: number;
     // index of the last successful exec (`result.index` in JS)
     matchIndex: number;
 
@@ -166,6 +168,7 @@ export class RegExp
     {
         this.source = source;
         this.flags = flags;
+        this.props = undefined as ptr;
         this.lastIndex = 0;
         this.matchIndex = 0;
         this.subject = source.buffer;

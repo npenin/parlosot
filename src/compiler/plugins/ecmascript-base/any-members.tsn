@@ -10,7 +10,7 @@ import { ECMAScriptArray } from './ecmascript-array.js';
 import { JSObject } from './js-object.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value, Symbol, SlotValues } from './value.js';
-import { FunctionObject } from './js-object.js';
+import { FunctionObject, PropertyAccessor } from './js-object.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
@@ -66,6 +66,7 @@ const functionMethods = "apply bind call constructor toString";
 const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
 const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
 const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
+const regExpMethods = "constructor exec test toString";
 
 /** a built-in method read as a value: said, where `undefined` would be read without a word */
 function noValueYet(name: string, kind: string): Error
@@ -147,16 +148,47 @@ function ownAttributes(value: Value, key: Value): number
         return JSObject.attributesOf(JSObject.functionProps(pointer), ObjectRuntime.keyOf(name as unknown as Value));
     if (tag === 4 && (pointer as JSObject).isPlain())
         return JSObject.attributesOf(pointer as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
-    // an array (also one held where an object is declared) or a string: its indices and `length`
-    if (tag !== 3 && tag !== 8 && !(tag === 4 && (pointer as JSObject).header === (8 as u32)))
-        return 0 - 1;
+    if (ObjectRuntime.builtinProperty(value, name) === 2)
+        return 2;
+    // an array (also one held where an object is declared) or a string: its indices and `length`; then what its property bag holds
+    if (tag !== 3 && !ObjectRuntime.isArrayValue(value))
+        return ownBagAttributes(value, name);
     if (name === "length")
         return tag === 3 ? 0 : 2;
     const length = tag === 3 ? (pointer as ECMAScriptString).length as number : (pointer as ECMAScriptArray<JSValue>).length as number;
     const index = arrayIndex(name as unknown as ECMAScriptString);
     if (index < 0 || index >= length)
-        return 0 - 1;
+        return tag === 3 ? 0 - 1 : ownBagAttributes(value, name);
     return tag === 3 ? 1 : 7;
+}
+
+function ownBagAttributes(value: Value, name: string): number
+{
+    const props = ObjectRuntime.propsOf(value, false);
+    return props ? JSObject.attributesOf(props, ObjectRuntime.keyOf(name as unknown as Value)) : 0 - 1;
+}
+
+/** whether `value`, no plain object, has an own property `name` in its bag */
+function hasBagProperty(value: Value, name: ptr): boolean
+{
+    const tag = Value.tagOf(value);
+    if (tag === 4 && !ObjectRuntime.isArrayValue(value) || tag !== 4 && tag !== 5 && tag !== 8 && tag < 10)
+        return false;
+    const props = ObjectRuntime.propsOf(value, false);
+    return props ? props.hasOwn(name) : false;
+}
+
+/** the property `name` of the bag of `value`: a getter defined there is called with `value` as `this`, not the bag */
+function readBagProperty(value: Value, name: ptr): Value
+{
+    const props = ObjectRuntime.propsOf(value, false);
+    // (8: an accessor, js-object.tsn)
+    if (((JSObject.attributesOf(props, name) as u32) / (8 as u32)) % (2 as u32) !== (0 as u32))
+    {
+        const getter = (JSObject.ownSlot(props, name) as ptr as PropertyAccessor).getter;
+        return getter ? Value.fromBits(getter(Value.bitsAsSlot(value))) : undefined as Value;
+    }
+    return Value.fromBits(props.get(name));
 }
 
 export class AnyMembers
@@ -256,10 +288,18 @@ export class AnyMembers
             // made when it is first read, as `new` makes it
             if (property === "prototype" && !props.hasOwn(name))
                 JSObject.ensurePrototype(closure, Value.bitsAsSlot(value as Value), name, ObjectRuntime.keyOf("constructor" as unknown as Value));
+            if (props.hasOwn(name))
+                return readBagProperty(value as Value, name);
             if (isMethodOf(property, functionMethods) && !props.has(name))
                 throw noValueYet(property, "a function");
             return Value.fromBits(props.get(name));
         }
+        if (hasBagProperty(value as Value, name))
+            return readBagProperty(value as Value, name);
+        if (ObjectRuntime.builtinProperty(value as Value, property) === 2)
+            return Value.fromNumber(ObjectRuntime.lastIndexOf(value as Value));
+        if (tag === 13 && isMethodOf(property, regExpMethods))
+            throw noValueYet(property, "a RegExp");
         if (property === "length")
             return Value.lengthOf(value as Value);
         if (property === "description" && tag === 12)
@@ -320,8 +360,8 @@ export class AnyMembers
             const index = AnyMembers.arrayIndex(key as Value);
             if (index >= 0)
                 return Value.indexAt(value as Value, index);
-            // (a number that is no index, `a[-1]`: nothing is stored under it)
-            if (Value.tagOf(key as Value) === 2)
+            // (a number that is no index, `a[-1]`: only a property can be stored under it)
+            if (Value.tagOf(key as Value) === 2 && !hasBagProperty(value as Value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value)))
                 return undefined;
         }
         return AnyMembers.read(value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value));
@@ -335,38 +375,29 @@ export class AnyMembers
             const index = AnyMembers.arrayIndex(key as Value);
             if (index >= 0)
             {
-                const items = Value.toPointer(value as Value) as ECMAScriptArray<JSValue>;
-                const shape = items.kinds();
-                // (the gap before a later index holds `undefined`: there are no holes)
-                while ((items.length as number) < index)
-                    items.push(slotFor(shape, undefined as Value));
-                if ((items.length as number) === index)
-                    items.push(slotFor(shape, stored as Value));
-                else
-                    items.set(index, slotFor(shape, stored as Value));
+                ObjectRuntime.setElement(Value.toPointer(value as Value) as ECMAScriptArray<JSValue>, index, stored as Value);
                 return;
             }
         }
         AnyMembers.write(value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value), stored);
     }
 
-    /** `value[key] = stored` on a value known only at run time: an own property of a plain object or of a function */
+    /** `value[key] = stored` on a value known only at run time: an own property of anything but a primitive */
     static write(value: any, key: ptr, stored: any): void
     {
         AnyMembers.writeTarget(value, key).set(key, Value.bitsAsSlot(stored as Value));
     }
 
     /**
-     * The object a write of `key` on `value` goes into: the value itself when it is a plain object, the property bag of a function.
-     * Anything else refuses it: a primitive with a `TypeError`, as in strict code
+     * The object a write of `key` on `value` goes into: the value itself when it is a plain object, else its property bag, or a view
+     * that hands the write on to what the value holds itself (an element, `length`, `lastIndex`, a setter of the bag, which takes the
+     * value as `this`). A primitive refuses the write with a `TypeError`, as in strict code
      */
     static writeTarget(value: any, key: ptr): JSObject
     {
         const tag = Value.tagOf(value as Value);
-        if (tag === 4)
+        if (tag === 4 && (Value.toPointer(value as Value) as JSObject).isPlain())
             return Value.toPointer(value as Value) as JSObject;
-        if (tag === 5)
-            return JSObject.functionProps(Value.toPointer(value as Value));
         const property = ObjectRuntime.fromKey(key) as unknown as string;
         if (tag === 0 || tag === 9)
         {
@@ -384,7 +415,57 @@ export class AnyMembers
                 kind = "string";
             throw new TypeError("Cannot create property '" + property + "' on " + kind);
         }
-        throw new TypeError("Setting '" + property + "' on this kind of value is not supported yet (value tag " + NumberRuntime.toString(tag) + ")");
+        if (ObjectRuntime.isArrayValue(value as Value) && (ObjectRuntime.indexOfName(key) >= 0 || property === "length"))
+            return ObjectRuntime.elementView(value as Value, key);
+        const builtin = ObjectRuntime.builtinProperty(value as Value, property);
+        if (builtin === 1)
+            throw new TypeError("Cannot set property " + property + " which has only a getter");
+        if (builtin === 2)
+            return ObjectRuntime.lastIndexView(value as Value, key);
+        const props = ObjectRuntime.propsOf(value as Value, true);
+        if (!props)
+            // (a native object held as an object: it refuses the write itself)
+            if (tag === 4)
+                return Value.toPointer(value as Value) as JSObject;
+            else
+                throw new TypeError("Setting '" + property + "' on this kind of value is not supported yet (value tag " + NumberRuntime.toString(tag) + ")");
+        // (8: an accessor, js-object.tsn)
+        const attributes = JSObject.attributesOf(props, key);
+        if (tag !== 5 && attributes >= 0 && ((attributes as u32) / (8 as u32)) % (2 as u32) !== (0 as u32))
+        {
+            const pair = JSObject.ownSlot(props, key) as ptr as PropertyAccessor;
+            if (pair.setter)
+            {
+                const setter = pair.setter;
+                const receiver = value as Value;
+                return ObjectRuntime.accessorView(key, pair.getter, (self: JSValue, stored: JSValue): void => { setter(Value.bitsAsSlot(receiver), stored); });
+            }
+        }
+        return props;
+    }
+
+    /** the object `delete value[key]` removes the property from: what cannot be removed is in it as such */
+    static deleteTarget(value: any, key: ptr): JSObject
+    {
+        const tag = Value.tagOf(value as Value);
+        if (tag === 4 && (Value.toPointer(value as Value) as JSObject).isPlain())
+            return Value.toPointer(value as Value) as JSObject;
+        if (tag === 0 || tag === 9)
+            throw new TypeError("Cannot convert undefined or null to object");
+        const property = ObjectRuntime.fromKey(key) as unknown as string;
+        if (ObjectRuntime.isArrayValue(value as Value))
+        {
+            const index = ObjectRuntime.indexOfName(key);
+            // (there are no holes: an element cannot go)
+            if (property === "length" || index >= 0 && index < ((Value.toPointer(value as Value) as ECMAScriptArray<JSValue>).length as number))
+                return ObjectRuntime.fixedView(key);
+        }
+        if (ObjectRuntime.builtinProperty(value as Value, property) === 2)
+            return ObjectRuntime.fixedView(key);
+        const props = ObjectRuntime.propsOf(value as Value, false);
+        if (props)
+            return props;
+        return JSObject.create(undefined as JSObject);
     }
 
     /** `value.name(args)` for anything that is not a function held by a plain object */
@@ -396,6 +477,17 @@ export class AnyMembers
         {
             const what: string = tag === 9 ? "null" : "undefined";
             throw new Error("Cannot read properties of " + what + " (reading '" + method + "')");
+        }
+        // an own property of that name hides the built-in method
+        if (hasBagProperty(value as Value, name))
+        {
+            const held = readBagProperty(value as Value, name);
+            if (Value.tagOf(held) !== 5)
+                throw notAFunction(method);
+            const given: any[] = [value];
+            for (let i = 0; i < args.length; i++)
+                given.push(args[i]);
+            return AnyMembers.onFunction(held, "call", given);
         }
         // the methods every value has from `Object.prototype`, which no class of ours has a version of
         if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")

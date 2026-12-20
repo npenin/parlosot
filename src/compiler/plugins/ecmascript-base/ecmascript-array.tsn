@@ -23,6 +23,8 @@ export class ECMAScriptArray<T>
     kind: u32;
     /** how many slots `data` has room for, when `push` made it (0: not known: the compiler builds arrays with room for what they hold, and some code swaps `data`) */
     capacity: u32;
+    /** own properties besides the elements (`a.x = 1`): a `JSObject`, made by the first one */
+    props: ptr;
 
     /** `Array.isArray` */
     static isArray(value: Value): boolean

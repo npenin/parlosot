@@ -17,6 +17,31 @@ import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
 import { ConstantExpression, MemberExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { widen } from './_narrowing.js';
 
+/** `new RegExp(re, flags)` and `RegExp(re)` copy the pattern of an existing expression: `RegExp(re.source, flags)` */
+export function copyPatternSource(call: { source?: unknown; method: unknown; arguments: unknown[] }, context: TypeInferenceContext<any>, walker: TypeInferenceAnalyzer<any>): void
+{
+    if (call.source || walker.getFunctionName(call.method as never) !== 'RegExp' || call.arguments.length < 1)
+        return;
+    const first = call.arguments[0] as ExpressionLite;
+    if (!context.getType(first))
+    {
+        const inferred = walker.inferType(first as unknown as LocatedASTNode, context, walker);
+        augmentResults(context, inferred);
+        call.arguments[0] = inferred.output ?? first;
+    }
+    const pattern = call.arguments[0] as ExpressionLite;
+    const type = widen(context.getType(pattern));
+    const isExpression = type?.kind === 'class' && type.name === 'RegExp'
+        || type?.kind === 'typeRef' && (type.name === 'RegExp' || type.base?.kind === 'class' && type.base.name === 'RegExp');
+    if (!isExpression)
+        return;
+    const loc = (pattern as { loc?: unknown }).loc;
+    const source = Object.assign(new MemberExpression(pattern as never, Object.assign(new ConstantExpression('source'), { loc }) as never, false), { loc }) as unknown as LocatedASTNode;
+    const inferred = walker.inferType(source, context, walker);
+    augmentResults(context, inferred);
+    call.arguments[0] = inferred.output ?? source;
+}
+
 /**
  * `new v(..)` where `v` is a value, not the name of a class: which function is constructed is only known at run time.
  * Gives the type of the new object; undefined when what `v` is declared as names a class, which is constructed directly.
@@ -129,22 +154,7 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                 specializeInstantiatedClass(expression.callExpression, context, walker);
                 augmentResults(context, walker.inferType(expression.callExpression.method as ExpressionLite as LocatedASTNode, context, walker, previous));
             }
-            // `new RegExp(re, flags)` copies the pattern of an existing expression: `new RegExp(re.source, flags)`
-            if (!expression.callExpression.source && walker.getFunctionName(expression.callExpression.method) === 'RegExp' && expression.callExpression.arguments.length >= 1)
-            {
-                const first = expression.callExpression.arguments[0] as ExpressionLite;
-                const firstType = widen(context.getType(first));
-                const isRegExp = firstType?.kind === 'class' && firstType.name === 'RegExp'
-                    || firstType?.kind === 'typeRef' && (firstType.name === 'RegExp' || firstType.base?.kind === 'class' && firstType.base.name === 'RegExp');
-                if (isRegExp)
-                {
-                    const loc = (first as { loc?: unknown }).loc;
-                    const source = Object.assign(new MemberExpression(first as never, Object.assign(new ConstantExpression('source'), { loc }) as never, false), { loc }) as unknown as LocatedASTNode;
-                    const inferred = walker.inferType(source, context, walker);
-                    augmentResults(context, inferred);
-                    expression.callExpression.arguments[0] = (inferred.output ?? source) as never;
-                }
-            }
+            copyPatternSource(expression.callExpression, context, walker);
             if (lateArguments.length)
             {
                 const className = expression.callExpression.source ? undefined : walker.getFunctionName(expression.callExpression.method);

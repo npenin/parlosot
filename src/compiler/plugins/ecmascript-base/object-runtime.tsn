@@ -13,15 +13,191 @@ import { strlen, calloc } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { JSObject, FunctionObject, PropertyAccessor } from './js-object.js';
-import { TypeError } from './error.js';
-import { Value } from './value.js';
+import { TypeError, RangeError } from './error.js';
+import { Value, SlotValues } from './value.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
 
+/** the start of a `Map` and of a `Set` (collections.tsn: both have subclasses there, so their objects start with the method table) */
+class CollectionStart
+{
+    methods: ptr;
+    props: ptr;
+}
+
+/** the start of a `RegExp` (regexp.tsn) */
+class RegExpStart
+{
+    props: ptr;
+    lastIndex: number;
+}
+
 export class ObjectRuntime
 {
+    // own properties of values that are not plain objects: `propsOf` is where they are kept, one dispatch on the tag for every
+    // write, definition, deletion and read of a descriptor
+
+    /** an array, also one held where an object is declared */
+    static isArrayValue(value: Value): boolean
+    {
+        const tag = Value.tagOf(value);
+        return tag === 8 || tag === 4 && (Value.toPointer(value) as JSObject).header === (8 as u32);
+    }
+
+    /**
+     * The object that holds the own properties of `value`: itself when it is a plain object, else its property bag (a function, an
+     * array, a `Map`, a `Set`, a `RegExp`). Undefined for a value that takes none, and (`make` false) for one that has none yet
+     */
+    static propsOf(value: Value, make: boolean): JSObject
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 4)
+        {
+            const object = Value.toPointer(value) as JSObject;
+            if (object.isPlain())
+                return object;
+            return ObjectRuntime.isArrayValue(value) ? JSObject.arrayProps(object as ptr, make) : undefined as JSObject;
+        }
+        if (tag === 5)
+            return JSObject.functionProps(Value.toPointer(value));
+        if (tag === 8)
+            return JSObject.arrayProps(Value.toPointer(value), make);
+        if (tag === 10 || tag === 11)
+        {
+            const collection = Value.nativeTarget(value) as CollectionStart;
+            if (!collection.props && make)
+                collection.props = JSObject.create(undefined as JSObject) as ptr;
+            return collection.props as JSObject;
+        }
+        if (tag === 13)
+        {
+            const holder = Value.nativeTarget(value) as RegExpStart;
+            if (!holder.props && make)
+                holder.props = JSObject.create(undefined as JSObject) as ptr;
+            return holder.props as JSObject;
+        }
+        return undefined as JSObject;
+    }
+
+    /** a property a native object has from its class: 0 it has none of that name, 1 read only, 2 `lastIndex` */
+    static builtinProperty(value: Value, name: string): number
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 10 || tag === 11)
+            return name === "size" ? 1 : 0;
+        if (tag !== 13)
+            return 0;
+        if (name === "lastIndex")
+            return 2;
+        return name === "source" || name === "flags" || name === "global" || name === "sticky" || name === "ignoreCase" || name === "multiline" ? 1 : 0;
+    }
+
+    static lastIndexOf(value: Value): number
+    {
+        return (Value.nativeTarget(value) as RegExpStart).lastIndex;
+    }
+
+    /** the array index the name (a C string) reads as (digits, no leading zero), else -1 */
+    static indexOfName(name: ptr): number
+    {
+        const length = strlen(name) as u32;
+        const bytes = name;
+        if (length === (0 as u32) || length > (9 as u32) || length > (1 as u32) && bytes[0 as u32] === (48 as u8))
+            return 0 - 1;
+        let index = 0;
+        for (let i = 0 as u32; i < length; i++)
+        {
+            const digit = bytes[i];
+            if (digit > (57 as u8) || digit < (48 as u8))
+                return 0 - 1;
+            index = index * 10 + (digit as number) - 48;
+        }
+        return index;
+    }
+
+    static isLengthName(name: ptr): boolean
+    {
+        return (ObjectRuntime.fromKey(name) as unknown as string) === "length";
+    }
+
+    private static elementSlot(items: ECMAScriptArray<JSValue>, value: Value): JSValue
+    {
+        const shape = items.kinds();
+        if (!SlotValues.fits(shape, value))
+            throw new TypeError("a typed array held as 'any' cannot take a value of another type");
+        return SlotValues.slot(shape, value);
+    }
+
+    /** `items[index] = value`: the gap before a later index holds `undefined` (there are no holes) */
+    static setElement(items: ECMAScriptArray<JSValue>, index: number, value: Value): void
+    {
+        // arrays are dense: a huge one cannot be allocated
+        if (index >= 268435456)
+            throw new RangeError("An array of this length is not supported yet");
+        while ((items.length as number) < index)
+            items.push(ObjectRuntime.elementSlot(items, undefined as Value));
+        if ((items.length as number) === index)
+            items.push(ObjectRuntime.elementSlot(items, value));
+        else
+            items.set(index, ObjectRuntime.elementSlot(items, value));
+    }
+
+    /** `items.length = value` */
+    static setLength(items: ECMAScriptArray<JSValue>, value: Value): void
+    {
+        const size = Value.toNumber(value);
+        if (size !== ((size as u32) as number) || size < 0)
+            throw new RangeError("Invalid array length");
+        const length = items.length as number;
+        if (size < length)
+            items.splice(size, length - size);
+        else if (size > length)
+            ObjectRuntime.setElement(items, size - 1, undefined as Value);
+    }
+
+    /** an object with the property `name` only, which calls `get` / `set`: a write through it reaches what `value` holds itself */
+    static accessorView(name: ptr, get: (self: JSValue) => JSValue, set: (self: JSValue, value: JSValue) => void): JSObject
+    {
+        const view = JSObject.create(undefined as JSObject);
+        JSObject.defineAccessor(view, name, get, set, ObjectRuntime.enumerable as u32);
+        return view;
+    }
+
+    /** the view a write of an index or of `length` of an array goes into */
+    static elementView(value: Value, name: ptr): JSObject
+    {
+        const items = Value.toPointer(value) as ECMAScriptArray<JSValue>;
+        const index = ObjectRuntime.indexOfName(name);
+        const get = (self: JSValue): JSValue => Value.bitsAsSlot(index < 0 ? Value.fromNumber(items.length as number) : Value.element(items, index));
+        const set = (self: JSValue, stored: JSValue): void =>
+        {
+            if (index < 0)
+                ObjectRuntime.setLength(items, Value.fromBits(stored));
+            else
+                ObjectRuntime.setElement(items, index, Value.fromBits(stored));
+        };
+        return ObjectRuntime.accessorView(name, get, set);
+    }
+
+    /** the view a write of `lastIndex` of a `RegExp` goes into */
+    static lastIndexView(value: Value, name: ptr): JSObject
+    {
+        const holder = Value.nativeTarget(value) as RegExpStart;
+        const get = (self: JSValue): JSValue => Value.bitsAsSlot(Value.fromNumber(holder.lastIndex));
+        const set = (self: JSValue, stored: JSValue): void => { holder.lastIndex = Value.toNumber(Value.fromBits(stored)); };
+        return ObjectRuntime.accessorView(name, get, set);
+    }
+
+    /** an object in which `name` cannot be deleted */
+    static fixedView(name: ptr): JSObject
+    {
+        const view = JSObject.create(undefined as JSObject);
+        JSObject.defineOwn(view, name, undefined as ptr, 0 as u32);
+        return view;
+    }
+
     static fromKey(key: ptr): ECMAScriptString
     {
         // (the name at `key` is a literal or a `keyCopy` and is never changed or freed while `JSObject.nameStrings` holds its address: see there)
@@ -37,7 +213,7 @@ export class ObjectRuntime
 
     // `Object.values(x)` where `x` was narrowed to an object may get an array (its elements, under their indices)
     // or a native object such as a `Map` (nothing), as in JavaScript.
-    private static recordOf(object: JSObject): JSObject
+    private static recordOf(object: JSObject, named: boolean = true): JSObject
     {
         if (!object || object.isPlain())
             return object;
@@ -54,6 +230,16 @@ export class ObjectRuntime
             {
                 cell[0] = Value.element(items, i);
                 JSObject.define(record, ObjectRuntime.indexKey(i), slot[0]);
+            }
+            // (then the other names)
+            let props = undefined as JSObject;
+            if (named)
+                props = JSObject.arrayProps(object as ptr, false);
+            if (props)
+            {
+                const names = props.ownKeyList();
+                for (let i = 0; i < names.length; i++)
+                    JSObject.define(record, names[i], props.get(names[i]));
             }
         }
         return record;
@@ -87,20 +273,45 @@ export class ObjectRuntime
         return a !== 0 || 1 / (a as number) === 1 / (b as number);
     }
 
+    /** what `Object.keys` and the others list of `value`: a function's or a native object's own properties are in its bag */
+    static listedPointer(value: Value): ptr
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 5 || tag >= 10)
+        {
+            const props = ObjectRuntime.propsOf(value, false);
+            if (props)
+                return props as ptr;
+        }
+        return Value.toPointer(value);
+    }
+
+    private static listed(value: Value): JSObject
+    {
+        const tag = Value.tagOf(value);
+        if (tag === 5 || tag >= 10)
+        {
+            const props = ObjectRuntime.propsOf(value, false);
+            if (props)
+                return props;
+        }
+        return Value.toObject(value) as JSObject;
+    }
+
     /** `Object.keys` / `values` / `entries` as functions, on any value */
     static keysOf(value: Value): JSValue[]
     {
-        return ObjectRuntime.keys(Value.toObject(value) as JSObject);
+        return ObjectRuntime.keys(ObjectRuntime.listed(value));
     }
 
     static valuesOf(value: Value): JSValue[]
     {
-        return ObjectRuntime.values(Value.toObject(value) as JSObject);
+        return ObjectRuntime.values(ObjectRuntime.listed(value));
     }
 
     static entriesOf(value: Value): JSValue[]
     {
-        return ObjectRuntime.entries(Value.toObject(value) as JSObject);
+        return ObjectRuntime.entries(ObjectRuntime.listed(value));
     }
 
     static keys(object: JSObject): JSValue[]
@@ -282,11 +493,20 @@ export class ObjectRuntime
     /** `Object.defineProperty(target, key, descriptor)`: ValidateAndApplyPropertyDescriptor over the property table */
     static defineProperty(target: Value, key: Value, descriptorValue: Value): Value
     {
-        const object = ObjectRuntime.plainTarget(target, "Object.defineProperty");
+        const tag = Value.tagOf(target);
+        if (tag === 0 || tag === 1 || tag === 2 || tag === 3 || tag === 9 || tag === 12)
+            throw new TypeError("Object.defineProperty called on non-object");
         if (Value.tagOf(descriptorValue) !== 4)
             throw new TypeError("Property description must be an object");
         const descriptor = Value.toPointer(descriptorValue) as JSObject;
         const name = ObjectRuntime.keyOf(key);
+        const property = ObjectRuntime.fromKey(name) as unknown as string;
+        const element = ObjectRuntime.isArrayValue(target) && (ObjectRuntime.indexOfName(name) >= 0 || property === "length");
+        let object = undefined as JSObject;
+        if (!element)
+            object = ObjectRuntime.propsOf(target, true);
+        if (!element && (!object || ObjectRuntime.builtinProperty(target, property) !== 0))
+            throw new TypeError("Defining '" + property + "' on this kind of value is not supported yet");
         const hasValue = descriptor.has(ObjectRuntime.field(0));
         const hasWritable = descriptor.has(ObjectRuntime.field(1));
         const hasEnumerable = descriptor.has(ObjectRuntime.field(2));
@@ -302,6 +522,29 @@ export class ObjectRuntime
         const configurable = hasConfigurable && Value.truthy(ObjectRuntime.read(descriptor, 3));
         const writable = hasWritable && Value.truthy(ObjectRuntime.read(descriptor, 1));
         const value = hasValue ? ObjectRuntime.read(descriptor, 0) : undefined as Value;
+
+        if (element)
+        {
+            const items = Value.toPointer(target) as ECMAScriptArray<JSValue>;
+            const index = ObjectRuntime.indexOfName(name);
+            if (index < 0)
+            {
+                if (isAccessor || configurable || enumerable)
+                    throw new TypeError("Cannot redefine property: length");
+                if (hasWritable && !writable)
+                    throw new TypeError("Making the length of an array read only is not supported yet");
+                if (hasValue)
+                    ObjectRuntime.setLength(items, value);
+                return target;
+            }
+            // an element is writable, enumerable and configurable, and can be nothing else: what is not given stays, or is false for a new one
+            const exists = index < (items.length as number);
+            if (isAccessor || !(hasWritable ? writable : exists) || !(hasEnumerable ? enumerable : exists) || !(hasConfigurable ? configurable : exists))
+                throw new TypeError("Defining the element '" + property + "' of an array with other attributes is not supported yet");
+            if (hasValue || !exists)
+                ObjectRuntime.setElement(items, index, value);
+            return target;
+        }
 
         const current = JSObject.attributesOf(object, name);
         if (current < 0)
@@ -372,12 +615,22 @@ export class ObjectRuntime
     /** `Object.getOwnPropertyDescriptor(target, key)`: undefined when there is no such own property */
     static getOwnPropertyDescriptor(target: Value, key: Value): Value
     {
-        if (Value.tagOf(target) !== 4)
-            return undefined as Value;
-        const object = Value.toPointer(target) as JSObject;
-        if (!object.isPlain())
-            return undefined as Value;
         const name = ObjectRuntime.keyOf(key);
+        // an element or the length of an array: not stored, made here
+        if (ObjectRuntime.isArrayValue(target))
+        {
+            const items = Value.toPointer(target) as ECMAScriptArray<JSValue>;
+            const index = ObjectRuntime.indexOfName(name);
+            if (index >= 0 && index < (items.length as number))
+                return ObjectRuntime.dataDescriptor(Value.element(items, index), true, true, true);
+            if (ObjectRuntime.isLengthName(name))
+                return ObjectRuntime.dataDescriptor(Value.fromNumber(items.length as number), true, false, false);
+        }
+        if (ObjectRuntime.builtinProperty(target, ObjectRuntime.fromKey(name) as unknown as string) === 2)
+            return ObjectRuntime.dataDescriptor(Value.fromNumber(ObjectRuntime.lastIndexOf(target)), true, false, false);
+        const object = ObjectRuntime.propsOf(target, false);
+        if (!object)
+            return undefined as Value;
         const current = JSObject.attributesOf(object, name);
         if (current < 0)
             return undefined as Value;
@@ -400,16 +653,36 @@ export class ObjectRuntime
         return Value.fromPointer(4, descriptor as ptr);
     }
 
+    private static dataDescriptor(value: Value, writable: boolean, enumerable: boolean, configurable: boolean): Value
+    {
+        const descriptor = JSObject.create(undefined as JSObject);
+        JSObject.define(descriptor, ObjectRuntime.field(0), Value.bitsAsSlot(value));
+        JSObject.define(descriptor, ObjectRuntime.field(1), ObjectRuntime.flag(writable));
+        JSObject.define(descriptor, ObjectRuntime.field(2), ObjectRuntime.flag(enumerable));
+        JSObject.define(descriptor, ObjectRuntime.field(3), ObjectRuntime.flag(configurable));
+        return Value.fromPointer(4, descriptor as ptr);
+    }
+
     /** `Object.getOwnPropertyNames(target)`: every own name, enumerable or not */
     static getOwnPropertyNames(target: Value): JSValue[]
     {
         const result: JSValue[] = [];
-        const object = ObjectRuntime.recordOf(Value.toObject(target) as JSObject);
+        const array = ObjectRuntime.isArrayValue(target);
+        const object = ObjectRuntime.recordOf(ObjectRuntime.listed(target), !array);
         if (!object)
             return result;
         const names = JSObject.ownNames(object);
         for (let i = 0; i < names.length; i++)
             result.push(ObjectRuntime.fromKey(names[i]) as JSValue);
+        let props = undefined as JSObject;
+        if (array)
+            props = ObjectRuntime.propsOf(target, false);
+        if (props)
+        {
+            const others = JSObject.ownNames(props);
+            for (let i = 0; i < others.length; i++)
+                result.push(ObjectRuntime.fromKey(others[i]) as JSValue);
+        }
         return result;
     }
 

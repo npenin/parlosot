@@ -174,11 +174,20 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
   6,614 pass and 1,324 crashes (the 1,354 of 12-16 less the 30 unread failures). Whole suite not re-run, `docs/test262/` unchanged.
 - [ ] A compiled program's `process.argv` is `[program, arg1, ...]`; Node's is `[node, script, arg1, ...]`, so `process.argv.slice(2)` drops the first
   argument (seen 2026-12-17, not fixed).
-- [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
-  Stage 0 of the built-ins-as-values design (2026-12-20): no more segfault, link or `llc` error or silent `undefined`. A function takes properties
-  (`G.prototype.get = ..` too); a write on a primitive throws a `TypeError`; on an array, RegExp or other native object it throws "not supported
-  yet" (stage 1); a built-in method read as a value and `parseInt` / `parseFloat` taken as values are errors (stage 2). Not covered: a method of
-  `Object.prototype` read on a statically typed object still gives `undefined`.
+- [x] Property get/set through `any` on a function, array, RegExp or primitive crashed (`var f = function(){}; f.x = 1`) (2026-12-20,
+  built-ins-as-values stages 0 and 1). Functions, arrays, RegExps, `Map`, `Set`, `Date` and errors take own properties (writes, `[k] =`, `delete`,
+  `Object.defineProperty`, descriptors, `keys`, `in`); arrays, RegExps, `Map` and `Set` have a lazy `props` field (+8 bytes); a primitive throws a
+  `TypeError`; other native objects and native-world types get nothing. A built-in method read as a value and `parseInt` / `parseFloat` taken
+  as values are errors until stage 2.
+  - [ ] Not as JavaScript: an array element cannot be deleted or made read-only (refused: no holes, no per-element attributes); `freeze` / `seal`
+    leave an array as it is (also its new properties); `getOwnPropertyNames` of an array lacks `length`; a function reading `this.length` /
+    `this[i]` with an array as `this` gets `undefined`; a method of `Object.prototype` read on a statically typed object gives `undefined`.
+  - [ ] Seen on the way, unchanged: on an `any`, `regexp.test(..)` is "not a function" and `exec(..).index` is `undefined`; `class M extends
+    Map {}` in `.js` does not link (`_Map.__ctor`); `e.name` on a caught `Error` is a compile error.
+  - [ ] Seen on the way: `RegExp(x)` without `new`, `x` not typed `RegExp`, leaves out the constructor's `flags` argument and can crash
+    (test262 `built-ins/RegExp/call_with_regexp_match_falsy.js`, which failed earlier before).
+  - Measured on the 1,703 test262 files with a crash, a timeout or an `Array` / `RegExp` / `Object` / `Function` / collection / `Date` / error
+    failure (3,295 runs): crash 1,112 → 222, pass 4 → 317, no test stopped passing. Whole suite not re-run.
 - [x] An omitted or `undefined` string argument of a `String` / `RegExp` built-in was a null pointer (`new RegExp()`, `''.indexOf()`) (2026-12-17). In
   `.js` it reads as in JavaScript, and a non-string passed where a string is taken is converted (a symbol throws `TypeError`). In `.tsn` an omitted
   required method argument is an error (class and string receivers; not constructors). On the 2,270 tests recorded as crash: 463 pass, 665 fail, 1,138
@@ -322,8 +331,6 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     - `fns[0]()` (a constant index) on an `any` array: "0 is not a function".
     - A `var` with a type annotation in `.tsn` is hoisted without it, so it is `any` (`var n: i32 = 1; n = 'x'` compiles).
     - In a runtime module, `x < a || y > (b)` is parsed as a generic call.
-    - A named write on an `any` that holds an array (`a.length = 20`, `a.foo = 1`) segfaults in `JSObject.set`.
-    - A non-index key written on an array (`a[obj] = 1`) throws "not supported yet".
   - [ ] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /

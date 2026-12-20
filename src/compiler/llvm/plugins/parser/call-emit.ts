@@ -13,7 +13,7 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { ensureFunctionDeclared } from '../statements/vtable.js';
 import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
-import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps } from '../statements/plain-class.js';
+import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps, isFunctionValue } from '../statements/plain-class.js';
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { emitVirtualCall, semanticClass } from '../statements/vtable.js';
@@ -270,7 +270,12 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (!emitted.success || !isValue(emitted.output))
             return emitted.success ? context.reportRecoverableError(`Object.${methodName} argument did not produce a value`, expression.loc) : emitted;
         // an `any` value is a tagged box: the object is what it holds
-        const held = boxingEnabled(context) && isValuePointer(emitted.output.type) ? callValueFunction(context, 'toPointer', [emitted.output], bytePointer) : emitted.output;
+        const boxed = boxingEnabled(context) && isValuePointer(emitted.output.type);
+        // (a function or a native object lists what its property bag holds)
+        const argumentNode = expression.arguments[0] as ASTNode;
+        const held = !boxed ? isFunctionValue(context, argumentNode) ? functionProps(context, emitted.output) : emitted.output : ensureFunctionDeclared(context, 'ObjectRuntime.listedPointer')
+            ? callBoxRuntime(context, 'ObjectRuntime.listedPointer', [emitted.output], bytePointer)
+            : callValueFunction(context, 'toPointer', [emitted.output], bytePointer);
         const argument = asPointer(context, held, runtime.parameters[0]!.type);
         const result = context.nextSSA();
         context.currentBlock!.instructions.push({

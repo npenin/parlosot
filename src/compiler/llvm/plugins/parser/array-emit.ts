@@ -33,10 +33,12 @@ const arrayLayout = {
         ['kind', i32Type],
         // how many slots `data` has room for (0: not known; `push` then asks the allocator once)
         ['capacity', i32Type],
+        // own properties besides the elements, once there is one
+        ['props', { kind: 'ptr', to: i8Type }],
     ]),
 } as const;
 /** bytes of an array object */
-const arraySize = 32;
+const arraySize = 40;
 const arrayStructType = () => ({ ...arrayLayout, name: arrayStructName() });
 const arrayPointerType = (): LLVMIRType => ({ kind: 'ptr', to: arrayStructType() });
 const bytePointer: LLVMIRType = { kind: 'ptr', to: i8Type };

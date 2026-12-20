@@ -498,6 +498,17 @@ class PropertyCache
 }
 
 /** What the slot of an accessor property holds: the two halves, each called with the object read or written (either may be missing) */
+/** the layout of an array as far as its own properties go (ecmascript-array.tsn) */
+class ArrayPropsView
+{
+    header: u32;
+    data: ptr;
+    length: u32;
+    kind: u32;
+    capacity: u32;
+    props: ptr;
+}
+
 export class PropertyAccessor
 {
     getter: (self: JSValue) => JSValue;
@@ -860,7 +871,7 @@ export class JSObject
     has(key: ptr): boolean
     {
         if (!this.isPlain())
-            return false;
+            return this.foreignHas(key);
         const hook = this.onHas;
         if (hook && !JSObject.isInternal(key))
             return hook(key);
@@ -1069,7 +1080,23 @@ export class JSObject
         }
     }
 
-    // A value held where an object type was inferred is not always an object: a function has a property bag of its own,
+    /** the own properties of an array besides its elements and `length`: undefined until one is made */
+    static arrayProps(items: ptr, make: boolean): JSObject
+    {
+        const view = items as ArrayPropsView;
+        if (!view.props && make)
+            view.props = new JSObject(undefined as JSObject) as ptr;
+        return view.props as JSObject;
+    }
+
+    /** an index or `length`: what an array holds itself */
+    private static isArrayMember(key: ptr): boolean
+    {
+        const first = key[0 as u32];
+        return first >= (48 as u8) && first <= (57 as u8) || strcmp(key, "length") === (0 as i32);
+    }
+
+    // A value held where an object type was inferred is not always an object: a function and an array have a property bag of their own,
     // a string (its pointer is tagged, an odd address) and anything else refuse the write
 
     /** where a write to this value goes, when it is no plain object */
@@ -1079,6 +1106,9 @@ export class JSObject
         {
             if (this.header === (5 as u32))
                 return JSObject.functionProps(this as ptr);
+            // (an index or `length` written through a type that says "object" is not the element or the size: refused)
+            if (this.header === (8 as u32) && !JSObject.isArrayMember(key))
+                return JSObject.arrayProps(this as ptr, true);
         }
         RuntimeFailure.typeError("Cannot set this property on a value that is not an object");
         return undefined as JSObject;
@@ -1087,9 +1117,50 @@ export class JSObject
     /** what a read of `key` gives on this value, when it is no plain object */
     private foreignGet(key: ptr): JSValue
     {
-        if (addressOf(this as ptr) % (2 as u32) === (0 as u32) && this.header === (5 as u32))
-            return JSObject.functionProps(this as ptr).get(key);
+        if (addressOf(this as ptr) % (2 as u32) === (0 as u32))
+        {
+            if (this.header === (5 as u32))
+                return JSObject.functionProps(this as ptr).get(key);
+            if (this.header === (8 as u32))
+            {
+                const props = JSObject.arrayProps(this as ptr, false);
+                const index = props ? props.findOwn(key) : 0 - 1;
+                if (index >= 0)
+                {
+                    // (a getter defined on an array takes the array as `this`, not the bag)
+                    if ((props.shape.attributesAt(index as u32) & (attrAccessor as u32)) !== (0 as u32))
+                        return JSObject.callGetter(props.slotAt(index as u32), this);
+                    return props.slotAt(index as u32);
+                }
+            }
+        }
         return undefined as ptr;
+    }
+
+    /** `key in value` when `value` is no plain object: a function's and an array's own properties, its indices and `length` */
+    private foreignHas(key: ptr): boolean
+    {
+        if (addressOf(this as ptr) % (2 as u32) !== (0 as u32))
+            return false;
+        if (this.header === (5 as u32))
+            return JSObject.functionProps(this as ptr).has(key);
+        if (this.header !== (8 as u32))
+            return false;
+        if (JSObject.isArrayMember(key))
+        {
+            if (strcmp(key, "length") === (0 as i32))
+                return true;
+            let index = 0 as u32;
+            for (let i = 0; key[i] !== (0 as u8); i++)
+            {
+                if (key[i] > (57 as u8) || key[i] < (48 as u8))
+                    return false;
+                index = index * (10 as u32) + (key[i] as u32) - (48 as u32);
+            }
+            return index < (this as ptr as ArrayPropsView).length;
+        }
+        const props = JSObject.arrayProps(this as ptr, false);
+        return props ? props.has(key) : false;
     }
 
     /** reads through the prototype chain (a getter is called); a missing property reads as the null slot */
