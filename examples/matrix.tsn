@@ -1,12 +1,12 @@
-// Example: matrix.ts - Another module that exports an 'add' function (different from math.ts)
+// Another module with an exported `add`, different from the one of math.tsn; imported by main.tsn
 
 export function add(scale: i32): i32
 {
-    // Matrix add operation (simplified - just returns the scale factor for demo)
-    return scale * 2;
+    // (a literal is a `number`: it needs the cast to meet an i32)
+    return scale * (2 as i32);
 }
 
 export function transpose(): i32
 {
-    return 1;
+    return 1 as i32;
 }

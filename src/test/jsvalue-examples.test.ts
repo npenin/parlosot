@@ -7,13 +7,10 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** examples that do not compile, for reasons that have nothing to do with values */
-const broken = new Set(['main.tsn', 'matrix.tsn']);
-
 // the conformance cases are checked where they run (conformance.test.ts); the examples are compiled here
 describe('no JSValue meets a ptr without a conversion', () =>
 {
-    for (const example of fs.readdirSync(path.join(repoRoot, 'examples')).filter(name => name.endsWith('.tsn') && !broken.has(name)))
+    for (const example of fs.readdirSync(path.join(repoRoot, 'examples')).filter(name => name.endsWith('.tsn')))
     {
         it(`in examples/${example}`, () =>
         {

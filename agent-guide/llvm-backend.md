@@ -37,7 +37,7 @@ Converts each node's semantic `Type` (read from `executedPhases.inferType`) into
   - `mangleName`, `registerImportMapping` and `resolveName`;
   - `registerClassFields`;
   - `getType(expr)`.
-- **Script mode** (`options.isScript`, default `true`): if the program has no function named `entryPoint` (`main`), the generator wraps the top-level code in `define i32 @main()` and adds `ret i32 0`.
+- **Script mode** (`options.isScript`, default `true`): if the program has no function named `entryPoint` (`main`), the generator wraps the top-level code in `define i32 @main()` and adds `ret i32 0`. `ModuleScheduler` turns it on only for the file given to the compiler when that is a `.js` file: a `.tsn` or `.ts` program with no `main` does not link.
 - `resetSSA()` runs at the start of each program, and `emit` puts the outer value back when it ends. The SSA counter is a module-level global (`src/llvm-adapter/ssa.ts`): whatever brings another module in during a module's lowering must not move it, or the text depends on whether that module was compiled or came from the module cache (5.5 in `architecture.md`).
 
 ### 9.6 `llvm-serialize` (`src/llvm-adapter/serializer/`)
