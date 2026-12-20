@@ -231,8 +231,20 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   parsed without the TypeScript plugins; harness files compile unmodified;
   unknown globals (`Function`, `ArrayBuffer`, `globalThis`, `eval`);
   a `.js` catch
-  parameter is not `any` (`e.name` cannot be typed); generator methods; `this` in plain functions; non-ASCII
+  parameter is not `any` (`e.name` cannot be typed); `this` in plain functions; non-ASCII
   letters in identifiers; `#x in o`; destructuring assignment used as a value; `"4" - 1` (no operator for a string).
+  - [x] Generators below the top level (2026-12-20): `function*` nested in functions and blocks (declarations and expressions, with
+    captures), `*m()` in classes (instance, static, `[Symbol.iterator]`) and object literals. The generator's class is declared at the top
+    level of its module; a `.tsn` element type is kept (local classes too). Tests: `src/test/selfhost/nested-generators.test.ts`. The
+    5,093 test262 runs that failed on these (2,618 files) now give 1,225 pass, 905 fail, 16 crash, 2,947 compile errors.
+  - [ ] `async function*` is refused with a clear error (836 of those runs).
+  - [ ] `yield` used as an expression (`x = yield`): "Could not infer type for 'yield'" (565 runs).
+  - [ ] A generator that iterates itself (`yield* walk()` in `walk`) does not type, at any level.
+  - [ ] A running generator that calls its own `next()` crashes instead of throwing `TypeError` (16 runs).
+  - [ ] Generator objects have no prototype: no iterator helpers (`map`, `find`, ..), `GeneratorPrototype`, `instanceof`.
+  - [ ] `for-of` over an `any` value (so a generator held in a `var`) is not supported.
+  - [ ] A `.js` method reading a field only the constructor assigns (`this.v = 5`): "cannot access v".
+  - [ ] `new class { .. }` crashes the compiler (`instantiate.ts`, "reading 'name'"; 14 runs).
   - [x] Local classes that capture (2026-12-17). Each evaluation of the declaration makes a new class; the constructor and methods are
     closures over the function's variables (`src/compiler/llvm/plugins/statements/captured-class.ts`). Classes that capture nothing are
     still moved to the module. Tests: `src/test/selfhost/captured-classes.test.ts`. The 642 test262 runs that failed on such a class went

@@ -133,6 +133,24 @@ export class K { *items() { yield 'k'; } }`,
         assert.strictEqual(output, '1 two\nk\n2\ns\n4\n3\n');
     });
 
+    test('a .tsn generator that yields a local class keeps its type, whether the class captures or not', () =>
+    {
+        const output = runProgram(`
+export function main(): i32
+{
+    let base = 10;
+    class Plain { n: number = 1; }
+    class Cap { n: number = 2; get() { return this.n + base; } }
+    function* g() { yield new Plain(); }
+    function* h() { yield new Cap(); }
+    for (const x of g()) console.log(x.n);
+    for (const x of h()) console.log(x.n, x.get());
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(output, '1\n2 12\n');
+    });
+
     test('async function* says it is not supported', () =>
     {
         assert.throws(() => js(`async function* g() { yield 2; }\nexport function main() { g(); }\n`), /'async function\*' is not supported yet/);
