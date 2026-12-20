@@ -492,6 +492,16 @@ Stages 0 to 6 are done.
 
 ---
 
+## 11. Plugin architecture: a language is only an extension
+
+Checked by `src/test/architecture/`. Gaps found by the toy second language (`toy-language.test.ts`):
+
+- [ ] The public entry points (`compiler`, `compiler/llvm`) do not export the plugin interfaces: `ParserPlugin`, `ParseContext`, `StringCursor`, `Token`, `LLVMEmitPlugin`, `LLVMCodeGenContext`, the LLVM IR types (the toy says `any`; its test is marked todo).
+- [ ] No entry point gives the LLVM backend alone: the toy filters the emit root and the renderers out of `createLLVMExtension('full')`, which also imports every TypeScript emit plugin.
+- [ ] `Parser.parseProgram` with no block comment pair (`setComments(line, [])`) builds an empty regex that matches everywhere: parsing never ends (out of memory). The toy declares a pair to avoid it.
+
+---
+
 ## Sources
 
 | File | Status |
