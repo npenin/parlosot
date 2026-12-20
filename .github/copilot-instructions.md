@@ -8,7 +8,7 @@ pnpm test
 ```
 
 - Tests run from compiled files in `dist/**/*.test.js`, not directly from `src/`.
-- For a single suite: `node --enable-source-maps --test dist/test/e2e-compiler.test.js`.
+- For a single suite: `pnpm test-specific dist/test/precedence.test.js` (not plain `node --test`).
 - Watch mode: `pnpm test:watch` (current terminal often already runs `tsc --watch`).
 
 ## Big picture architecture
@@ -32,9 +32,9 @@ pnpm test
 ## LLVM/codegen patterns to follow
 
 - LLVM emission relies on context methods (`nextSSA()`, block emit, type lookup) instead of manual global state.
-- For new operators/statements, mirror patterns in `src/compiler/plugins/` and `extensions/power-operator.ts`.
-- Multi-file name mangling/import behavior is demonstrated in `examples/main.ts`, `examples/math.ts`, `examples/matrix.ts`.
-- Native targets (`x64`/`arm64`) shell out to `llc` then `clang`; web target emits WAT and optionally runs `wat2wasm`.
+- For new operators/statements, mirror patterns in `src/compiler/plugins/` and `extensions/int-divide.js`.
+- Multi-file name mangling/import behavior is demonstrated in `examples/main.tsn`, `examples/math.tsn`, `examples/matrix.tsn`.
+- Native targets (`x64`/`arm64`) shell out to `llc` then `clang`; `--arch any` builds WebAssembly with `llc` and `wasm-ld`.
 
 ## TypeScript and module rules
 
@@ -47,5 +47,5 @@ pnpm test
 - `src/cli.ts` - presets, argument parsing, toolchain invocation, config auto-detect.
 - `src/compiler/compiler.ts` - parse/analyze/generate lifecycle and import compilation.
 - `src/shared/extension-loader.ts` - plugin classification and dynamic loading.
-- `src/test/e2e-compiler.test.ts` - canonical setup pattern for integration tests.
+- `src/test/pipeline-runner.test.ts` - setup pattern for integration tests.
 - `docs/generator-architecture.md` and `src/compiler/llvm/README.md` - backend architecture and LLVM visitor model.

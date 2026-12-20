@@ -70,7 +70,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] `await` in a `case` value is refused.
 - [ ] The value awaited from an `async` class method is `any` (annotate it), and so is a `then` callback's parameter; an `any` then meets the `cstring` bug above.
 - [ ] A class cannot extend a runtime array: `extends Array` does not resolve, and in `extends ECMAScriptArray<T>`, `this[i]` fails "Cannot set type".
-- [ ] `A.prototype` is unsupported.
+- [x] `A.prototype` is unsupported: it works since a plain class is a value (2026-12-16).
 - [ ] A named recursive function expression cannot be typed.
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
 - [ ] Some compiler files fail to compile alone (module order).
@@ -503,7 +503,6 @@ Stages 0 to 6 are done.
 - [ ] Support APE (Actually Portable Executable, <https://jart.dev/ape.html>): one native binary that runs on several
   operating systems and architectures, for compiled programs and possibly native `tsn` itself (wished, 2026-12-20;
   not designed).
-- [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [x] The CLI `--help` says the default preset is `full`; it is `none`.
 - [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
 

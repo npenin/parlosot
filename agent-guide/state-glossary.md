@@ -13,10 +13,9 @@ getters/setters and object literals with methods not emitted) no longer describe
 Still-open design items from then:
 
 - narrowing on member chains, and invalidating narrowing on reassignment;
-- `.tsn` is not tried by import resolution;
-- the old lifetime and borrow phases are written but disabled (ownership was rewritten as `llvm/plugins/ownership/`, see `OWNERSHIP_PLAN.md`);
-- the `web` target only serializes the LLVM module and calls `wat2wasm` on it; there is no real WAT generator.
-- When you get a task, run `pnpm build`, then the relevant test file, and report the real pass/fail state; don't assume it.
+- the old lifetime and borrow phases are written but disabled (ownership was rewritten as `llvm/plugins/ownership/`, see `OWNERSHIP_PLAN.md`).
+
+When you get a task, run `pnpm build`, then the relevant test file, and report the real pass/fail state; don't assume it.
 
 ---
 
@@ -37,7 +36,7 @@ Still-open design items from then:
   hiding an exported interface; the event loop installed when `async.tsn` was only read for a type.
 - Still open, not in 13b: 
   `a?.b` on a number is boxed even when the source can never be absent; errors of a module imported only for types are not reported
-  any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level; `A.prototype` is unsupported;
+  any more; `import.ts` inference turns load exceptions into warnings; `async` only at module top level;
   a named recursive function expression cannot be typed; typing runtime modules twice fails in `uint8array.tsn`; one compile once hung for hours (0% CPU, cause unknown). Since 2026-12-13 the
   test scripts stop a hang (see `AGENTS.md` section 2), so the next one will name its test.
 
@@ -79,4 +78,4 @@ has the symbol `<module file name>_<name>` for every top-level function in the L
 - **Located**: a node with `loc: { start, end }` (`SourcePosition` = line, column, offset, source).
 - **`statementKind` / `type`**: the discriminator on statements (`'if'`, `'program'`, …) and on expressions (`ExpressionType`: `'binary'`, `'call'`, `'member'`, `'param'` = identifier, `'const'` = literal, …).
 - **NarrowType**: a type wrapper that carries narrowing facts for `true`/`false` outcomes.
-- **Script mode**: top-level code is wrapped in a generated `main` function.
+- **Script mode**: top-level code is wrapped in a generated `main` function. From the CLI only the `.js` file given to the compiler runs this way; a `.tsn` or `.ts` program needs a `main`, or it does not link.

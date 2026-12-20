@@ -1,0 +1,13 @@
+// Uses the `~/` operator that int-divide.js, next to this file, adds to the language:
+//
+//     node dist/cli.js extensions/int-divide.tsn -e ./extensions/int-divide.js -r
+//
+// It prints 3, 7 (`~/` binds like `*`) and -3 (the remainder is dropped, toward zero).
+
+export function main(): i32
+{
+    console.log(17 ~/ 5);
+    console.log(1 + 17 ~/ 5 * 2);
+    console.log(-7 ~/ 2);
+    return 0 as i32;
+}
