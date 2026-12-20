@@ -16,7 +16,9 @@ An extension looks like `{ metadata: { name, version, … }, phases?: [...], plu
 | `core-statements` | `core-statements.ts` | `let/const/var`, `function`, `return`, `{ }` blocks, expression statements (catch-all) |
 | `typescript` | `typescript.ts` | `'…'` and `` `…${}` `` strings, member access, calls, `new`, lambdas, ternary, comments, classes/interfaces/type aliases/enums/import/export, type-position parsing, string & boolean operators, `as`/`??`/`?.`/`in`/`is`/`instanceof`/`satisfies`/`await`/`throw`/`=>`/`keyof`/`infer`, typeof/void/delete, **`ImportResolverAnalyzer` and semantic `TypeInferenceAnalyzer`** |
 | `llvm` | `llvm.ts` (`createLLVMExtension(preset)`) | Phase list, all LLVM roots, emit plugins (filtered by preset via `withPresets`), u32/u8/i1 operators, render plugins, and ownership (`ownershipPlugins`: `owned`, `copy`, `move`, `borrow`, `clone`, `drop`) |
-| `native-class` | `native-class.ts` | Opt-in, not in any preset. `native class Vec { x: u32 }` becomes a fixed-layout LLVM struct. A good small example of adding a feature without touching the core: a modifier registered via `parser.registerScopedModifier`, plus its own inferType / llvmInferType / emit plugins |
+| `decorators` | `decorators.ts` | Opt-in, not in any preset. Parses `@name(…)` and lets other plugins handle it. A good small example of adding a feature without touching the core |
+| `wasm-interop` | `wasm-interop.ts` | Opt-in, not in any preset. `@wasmInterop`, built on `decorators`: a function a wasm3 guest can call |
+| `native-class` | `native-class.ts` | An empty shim, kept so that old configs and `-e native-class` still load. `native class` is built in: the parser registers the modifier, and `type-inference/class.ts` and `class-declaration-emit.ts` compile it (13b in `types.md`) |
 
 Presets: `minimal` = Base. `basic` = Base, Math, CoreStatements. `full` = Base, Math, Logic, CoreStatements, TypeScript. Any preset other than `none` adds LLVM when the target is an LLVM target.
 
@@ -27,19 +29,26 @@ The `compiler/<name>` paths in `compiler.config.json` resolve through the `expor
 
 ## 11. How-to recipes
 
-### 11.1 Add a binary operator (example: `**`)
+### 11.1 Add a binary operator (example: `~/`, a division that drops the remainder)
+`extensions/int-divide.js` is this operator as a complete external extension; `extensions/int-divide.tsn` uses it:
+`node dist/cli.js extensions/int-divide.tsn -e ./extensions/int-divide.js -r`. For an operator of the language itself:
 1. Write the declaration, either in an existing operators array (for example in `number.operators.ts`) or in a new file:
    ```ts
-   { kind:'function', operator:'**', type:'infix', tokenType:'operator',
-     precedence: 80, associativity:'right', parsingModes:['expressions'],
+   { kind:'function', operator:'~/', type:'infix', tokenType:'operator',
+     precedence: 70, associativity:'left', parsingModes:['expressions'],
      parameters:[{name:'left', type:numberType},{name:'right', type:numberType}],
-     returnType:numberType, follow: /(?!\*)/ }
+     returnType:numberType, emit: emitIntDivide }
    ```
-   Make sure the shorter `*` cannot steal the match. Tokens are tried longest-first, but `*` may also need its own `follow`.
+   All declarations of one symbol must agree on precedence and associativity. Make sure a shorter symbol cannot steal the
+   match: tokens are tried longest-first, but the shorter one may need a `follow` regex (`+` has `/(?!\+)/` because of `++`).
 2. Register it with `operatorPlugin(...)` in an extension's `plugins`.
-3. Make code generation work. Either:
-   - extend `BinaryExpressionEmitPlugin.getBinaryOp` (`src/compiler/llvm/plugins/expressions/binary-emit.ts`); or
-   - give the operator a `replace` hook that desugars it into existing nodes, for example a call to a runtime function.
+3. Say what it compiles to, in the declaration. Either:
+   - an `emit(context, operands, expression)` hook (LLVM only; type `BinaryOperatorEmit` in `src/compiler/llvm/binary-operands.ts`).
+     `operands.left()` and `operands.right()` generate the code of an operand when called, so an operator may skip one. The hooks
+     of the built-in operators are in `src/compiler/plugins/operator-emit/`. `BinaryExpressionEmitPlugin` only calls the hook
+     of the overload the operand types select: do not test for a symbol there; or
+   - a `replace` hook that desugars it into existing nodes, for example a call to a runtime function. It works for every backend
+     that runs `inferType` (not JavaScript).
 4. Add a test (section 12). Build, then run that one test file.
 
 ### 11.2 Add a statement (example: `loop { … }`)
@@ -74,7 +83,8 @@ Add an entry to `BuiltInTypes` (`_types.ts`). For a C function, add it to `Stand
   3. Assert on the `.ll` text with regexes.
   4. Remove the temporary directories in `finally`.
 - **In-process pattern:** build an `ExtensionLoader`, register the extensions, create a `Compiler({ loader, ... })`, register a `new Parser(compiler.options)`, call `loader.initializeOptions(compiler.options)`, then `compileToLLVM(compiler, source)` (`src/shared/compile-to-llvm.ts`). `src/test/pipeline-runner.test.ts`, `precedence.test.ts` and `native-class.test.ts` show current versions.
-- ⚠️ `src/test/e2e-compiler.test.ts` starts with `// @ts-nocheck` and uses removed APIs such as `InfixOperatorPlugin`. Do not copy it.
+- ⚠️ `src/test/e2e-compiler.test._ts` is disabled and uses removed APIs such as `InfixOperatorPlugin`. Do not copy it.
+- `src/test/examples.test.ts` builds and runs every file of `examples/` and `extensions/`. Add an entry when you add an example.
 - `src/test/turtle/` builds a whole toy language ("turtle graphics": `forward 10`, `repeat`) out of statement plugins. It is a good reference for writing a statement plugin.
 - The pipeline prints `starting phase <name> on <file>` for every phase (`runner.ts`). That output is noise, not an error.
 

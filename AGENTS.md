@@ -65,7 +65,7 @@ Things to know about the language:
 | Language | TypeScript 7 (`tsc`), strict, ESM, `nodenext` |
 | Only runtime dependency | `@akala/core` |
 | Tests | built-in `node:test` + `node:assert` |
-| Native toolchain (optional) | `llc`, `clang` (or `musl-gcc`), `wat2wasm` |
+| Native toolchain (optional) | `llc`, `clang` (or `musl-gcc`), `wasm-ld` for WebAssembly |
 
 ---
 

@@ -1,2 +1,0 @@
-import { puts } from 'std:libc';
-return puts("Hello world");

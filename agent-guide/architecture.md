@@ -78,14 +78,15 @@ src/
     ir.ts                    Old string-based IR builder (legacy)
 
   extensions/                ★ Extension bundles (lists of plugin instances)
-    base.ts, math.ts, logic.ts, core-statements.ts, typescript.ts, llvm.ts, native-class.ts, presets.ts
+    base.ts, math.ts, logic.ts, core-statements.ts, typescript.ts, llvm.ts,
+                             javascript.ts, decorators.ts, wasm-interop.ts, native-class.ts (empty shim), presets.ts
 
   stdlib/*.d.ts              Type declarations for libc and number brands
   test/                      node:test suites (+ test/turtle/: a toy "turtle graphics" DSL built from plugins)
 
 vscode/extension, vscode/server   VS Code client + language server (uses language-service.ts)
 examples/                          Sample .tsn programs (+ multi-file math/matrix/main example)
-extensions/                        Example external extensions (power-operator.ts, print-statement.ts) – not compiled by tsc
+extensions/                        Example external extension, loaded with -e (int-divide.js: an operator; int-divide.tsn uses it)
 docs/                              Older design docs (partly stale)
 ```
 
@@ -204,13 +205,13 @@ cli.ts main()
 - `options.compiledModules` is a `Map<absolutePath, PipelineRunResult<CompiledModuleInfo>>`. `CompiledModuleInfo` is `{ program, exports, imports, ir?, lastPhase? }`. It is shared by every module, and the parser stores the parsed `program` in it.
 - `ImportResolverAnalyzer.resolveImport` does the following:
   1. collects imports from `import` declarations, `export … from`, `import('x')` calls and module-qualified `typeRef`s;
-  2. runs each imported module through the phases **up to and including `resolveImport`**;
-  3. topologically orders the modules by their runtime (non-type-only) imports, and **throws on a cycle**;
-  4. runs the **remaining** phases on each module.
-- `importModule(path, options)` returns the cached result if the path is already in the map. Pseudo-modules listed in `StandardLibraries` (`std:libc`, `node:fs`, …) get a synthesized program made of exported function declarations.
+  2. brings each imported module **up to and including `resolveImport`** (`ModuleScheduler.advance`).
+- The later phases are run on demand by **`ModuleScheduler`** (`src/compiler/module-scheduler.ts`), which owns the module table. Nothing is sorted beforehand: a phase declares in its extension's `phases` what the runtime (non-type-only) imports of a module must have reached before it runs on that module (`imports: 'last'` on `inferType` for LLVM, on `emit` for JavaScript), and the scheduler advances them first.
+- **Import cycles are allowed.** A module whose pipeline is already running is skipped, not waited for and not started again, so inside a cycle a module may see only the declarations of another one. `--import-tree` still reports cycles (exit code 1).
+- `importModule(path, options)` brings a module to the last phase; it returns the record of the table if that is already done. Pseudo-modules listed in `StandardLibraries` (`std:libc`, `node:fs`, …) get a synthesized program made of exported function declarations.
 - At the start of `inferType`, imported names are registered as variables whose type is `{ kind:'typeRef', modulePath, name }`. They are resolved later through `context.modules.get(path).output.exports[name]`.
 - Exports are recorded when an `exported` variable is registered (`registerVariable` in the semantic `createContext`).
-- ⚠️ **Path resolution** (`resolveImportPath`): relative paths try the extensions **`.ts`, `.js`, `.lang`** in that order and otherwise fall back to `.ts`. **`.tsn` is not tried**, so `import './math'` does not find `math.tsn`.
+- ⚠️ **Path resolution** (`resolveImportPath`): a relative path loses its `.js`, then the extensions **`.tsn`, `.ts`, `.js`, `.lang`** are tried in that order, then `<path>-<platform>.tsn` (`io-darwin.tsn`); otherwise it falls back to `.ts`. So `./math` and `./math.js` both find `math.tsn`, and a `.tsn` file wins over a `.ts` file of the same name.
 - Emit-time **name mangling**: `LLVMCodeGenContext.mangleName(name, source)` builds `<source path with non-word chars → '_'>_<name>`. `ImportDeclarationEmitPlugin` registers `local → mangled` mappings, and `resolveName()` applies them. Names from the standard library are never mangled.
 
 ### 5.4 Several programs in one process (`CompileSession`, `cli --batch`)

@@ -60,7 +60,7 @@ The compiler is highly extensible through **five plugin types**:
 ### 2. Operator Plugins (`src/compiler/plugins/operators/`)
 - Define binary, unary, or ternary operators
 - Specify precedence and associativity
-- Example: Power operator (`**`) in `extensions/power-operator.ts`
+- Example: `~/` operator in `extensions/int-divide.js`
 
 ### 3. Statement Plugins (`src/compiler/plugins/statements/`)
 - Parse statements: `if`, `while`, `for`, function declarations, variable declarations, imports, exports, etc.
@@ -190,7 +190,7 @@ All plugins extend base classes and implement specific interfaces:
 - **Infix operators**: Extend `InfixPlugin` with precedence and associativity
 - **Statement plugins**: Extend `StatementPlugin` with statement parsing logic
 
-See `extensions/power-operator.ts` for a complete example implementing the `**` (power) operator.
+See `extensions/int-divide.js` for a complete example implementing a `~/` (integer division) operator.
 
 ### TypeScript Module System
 

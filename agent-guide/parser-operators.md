@@ -59,7 +59,7 @@ The `Operator` type is defined in `src/compiler/semantic/plugins/type-inference/
 | `parse(ctx, ...operands)` | Build a custom AST node at parse time (instead of a `BinaryExpression`/`UnaryExpression`) |
 | `replace(ctx, ...operands)` | Desugar during **type inference** (e.g. `=` → `AssignmentExpression`, `??` → ternary, string `+` → `ECMAScriptString.concat` call) |
 | `narrow(leftT, rightT, leftKey, rightKey)` | Return a `NarrowType` describing what a true/false result implies (see 8.4 in `types.md`) |
-| `emit(ctx, value, expr, opts)` | Custom LLVM emission (used by implicit `<>` cast operators via `UnaryExpressionEmitPlugin`) |
+| `emit(ctx, operands, expr)` | The LLVM code of an infix operator (`BinaryOperatorEmit`; the built-in ones are in `src/compiler/plugins/operator-emit/`). For prefix and implicit `<>` cast operators it is `emit(ctx, value, expr, opts)`, called by `UnaryExpressionEmitPlugin` |
 | `appliesTo(previous)` | Extra parse-time gate (e.g. call `(…)` doesn't apply after a constant) |
 
 Then register the array:
@@ -96,7 +96,7 @@ plugins: [ operatorPlugin(...myOperators) ]
 
 Where the declarations live:
 - number: `src/compiler/plugins/ecmascript-base/number.operators.ts`
-- u32 / u8 / i1: `u32.ts`, `u8.ts`, `i1.ts`, registered by the LLVM extension
+- u32 / u8 / i1: `u32.operators.ts`, `u8.operators.ts`, `i1.ts`, registered by the LLVM extension
 - boolean: `boolean.ts`
 - string: `string.operators.ts`
 - comparisons / `keyof`: `_narrowing.ts`

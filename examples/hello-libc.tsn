@@ -3,8 +3,7 @@
  * 
  * This file demonstrates how to use libc functions like printf and snprintf. A buffer C writes into is a typed
  * array: memory comes from `new ArrayBuffer(n)` (or `new Uint8Array(n)`), and there is nothing to free.
- * Compile with: compiler examples/hello-libc.ts -o hello
- * Run with: ./hello
+ * Build and run: node dist/cli.js examples/hello-libc.tsn -r
  */
 /// <reference path="../src/stdlib/number-brands.d.ts" />
 /// <reference path="../src/stdlib/libc.d.ts" />

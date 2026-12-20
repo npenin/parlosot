@@ -1,6 +1,6 @@
 # TSN
 
-A plugin-based compiler for a TypeScript-like language (`.tsn`). It compiles to LLVM IR, then to a native executable (x64, arm64), WebAssembly, or to JavaScript. Every language feature (tokens, operators, statements, type rules, code generation) is a plugin, and the compiler compiles itself: the natively built compiler reproduces the same 391 IR files across two generations.
+A plugin-based compiler for a TypeScript-like language (`.tsn`). It compiles to LLVM IR, then to a native executable (x64, arm64), WebAssembly, or to JavaScript. Every language feature (tokens, operators, statements, type rules, code generation) is a plugin, and the compiler compiles itself.
 
 The site in [`docs/`](docs/index.html) has the full documentation. This file is its summary.
 
@@ -16,7 +16,7 @@ pnpm build          # tsc emits even on errors: check for "error TS"
 node dist/cli.js examples/hello-world.tsn -r
 ```
 
-Run the CLI from the repository root: it loads `./compiler.config.json` from the working directory.
+More programs: [`examples/`](examples/README.md). Run the CLI from the repository root: it loads `./compiler.config.json` from the working directory.
 
 ```bash
 node dist/cli.js app.tsn -o out.ll                       # LLVM IR
@@ -48,8 +48,13 @@ Change the language by adding a plugin or an operator declaration to an extensio
 ```bash
 pnpm build
 pnpm test
-node --enable-source-maps --test dist/test/precedence.test.js   # one file
+pnpm test-specific dist/test/precedence.test.js   # one file
+pnpm selfhost:check                               # the natively built compiler writes the same IR (minutes)
 ```
+
+Use these scripts, not plain `node --test`: its parent process can loop forever when a test process dies, and it has no time limits.
+
+For an operator added from outside the compiler, see [`extensions/int-divide.js`](extensions/int-divide.js).
 
 The rules that matter most:
 
@@ -63,7 +68,7 @@ Further reading in the repo: [`AGENTS.md`](AGENTS.md) and [`agent-guide/`](agent
 
 ## Status
 
-Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor support (diagnostics and highlighting in VS Code) work. Facets are a design only. Known gaps: stage 2 takes about 30 minutes and 13.7 GB to build, native output is not byte-identical to Node's, and a few language features are unsupported (`A.prototype`, named recursive function expressions). See [status](docs/status.html).
+Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor support (diagnostics and highlighting in VS Code) work. Facets are a design only. The natively built compiler writes the same IR as the one on Node for the example programs, except one module of `hello-libc.tsn`; `pnpm selfhost:check` compares them. Known gaps: ordinary JavaScript is only partly supported ([test262 results](docs/test262/index.html)), and some language features are missing, such as named recursive function expressions. See [status](docs/status.html) and [`ROADMAP.md`](ROADMAP.md).
 
 ## Website
 
