@@ -480,6 +480,17 @@ export class Parser<TNative = string> extends PluginRegistry<'parse', ParseConte
             //     continue;
             // }
 
+            // `a ~/ b`: a '/' inside the symbol of a registered operator starts neither a regex literal nor a comment
+            if (value.startsWith('/'))
+            {
+                const symbolEnd = this.options.operators ? this.options.operators.endOfSymbolWithSlash(source.string, source.offset) : -1;
+                if (symbolEnd > source.offset)
+                {
+                    source.offset = symbolEnd;
+                    continue;
+                }
+            }
+
             // `a / b`: a '/' after an operand is a division, not the start of a regex literal (which would swallow
             // everything up to the next '/', including the closing ')')
             if (value.length > 1 && value.startsWith('/') && !value.startsWith('//') && !value.startsWith('/*')

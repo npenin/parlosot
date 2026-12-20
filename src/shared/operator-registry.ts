@@ -8,6 +8,9 @@ import { ExpressionType, type ExpressionLite } from "../parser/expressions/index
 import type { TypeInferenceContext } from "../compiler/semantic/plugins/type-inference.js";
 import type { CompilationOptions } from "../compiler/index.js";
 
+/** text that ends with an operand: a name, a number, a closing bracket or a string */
+const endsWithOperand = /[\w$)\]'"`]\s*$/;
+
 /** what the registry keeps per token (not generic: a generic alias as an array element has no lowering yet) */
 type RegistryEntry = { token: Token, follow?: RegExp | undefined, operators: Operator<any>[] };
 
@@ -75,9 +78,36 @@ export class OperatorRegistry<Kind>
     // what `getAllForSymbol` answered, until the next registration (the type checker asks for the same few symbols again and again)
     private readonly bySymbolCache = new Map<string, Operator<Kind>[]>();
 
+    /** the symbols that follow an operand and hold a '/' after their first character (`~/`), longest first */
+    private readonly slashSymbols: string[] = [];
+
+    /**
+     * Where the operator symbol ends whose '/' is at `offset` of `text`, or -1 when that '/' belongs to none.
+     * Only an operator that follows an operand counts: after a prefix operator a '/' starts a regex literal.
+     * (a symbol that starts with the '/' is not looked for: the caller knows a division from its operand)
+     */
+    endOfSymbolWithSlash(text: string, offset: number): number
+    {
+        for (const symbol of this.slashSymbols)
+        {
+            for (let index = symbol.indexOf('/', 1); index > 0; index = symbol.indexOf('/', index + 1))
+            {
+                const start = offset - index;
+                if (start > 0 && text.startsWith(symbol, start) && endsWithOperand.test(text.slice(Math.max(0, start - 64), start)))
+                    return start + symbol.length;
+            }
+        }
+        return -1;
+    }
+
     register(op: Operator<Kind>): void
     {
         this.bySymbolCache.clear();
+        if ((op.type === 'infix' || op.type === 'suffix') && op.operator.indexOf('/', 1) > 0 && !this.slashSymbols.includes(op.operator))
+        {
+            this.slashSymbols.push(op.operator);
+            this.slashSymbols.sort((left, right) => right.length - left.length);
+        }
         const k = this.key(op.operator, op.type);
         const list = this.bySymbolAndType.get(k);
         if (list)
