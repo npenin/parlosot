@@ -508,6 +508,21 @@ Stages 0 to 6 are done.
 
 ---
 
+## 11. Plugin architecture: a language is only an extension
+
+Checked by `src/test/architecture/` (AGENTS.md rule 14). Violations on 2026-12-20 (`*.baseline.json`):
+
+- [ ] Core imports of generic or language code: 61 (21 type-only). `llvm-adapter/` 36 (35 are serializer files importing their own plugin base), `shared/` 12, `parser/` 7, top-level `compiler/` 6.
+- [ ] Runtime names in core and generic code: 1120 literals in 126 files. `compiler/semantic/` 584 (type inference knows TypeScript), `compiler/llvm/` 308, `parser/` 88, `compiler/plugins/` 57, `llvm-adapter/` 43, `compiler/javascript/` 26, the rest 14.
+
+Gaps found by the toy second language (`toy-language.test.ts`):
+
+- [ ] The public entry points (`compiler`, `compiler/llvm`) do not export the plugin interfaces: `ParserPlugin`, `ParseContext`, `StringCursor`, `Token`, `LLVMEmitPlugin`, `LLVMCodeGenContext`, the LLVM IR types (the toy says `any`; its test is marked todo).
+- [ ] No entry point gives the LLVM backend alone: the toy filters the emit root and the renderers out of `createLLVMExtension('full')`, which also imports every TypeScript emit plugin.
+- [ ] `Parser.parseProgram` with no block comment pair (`setComments(line, [])`) builds an empty regex that matches everywhere: parsing never ends (out of memory). The toy declares a pair to avoid it.
+
+---
+
 ## Sources
 
 | File | Status |
