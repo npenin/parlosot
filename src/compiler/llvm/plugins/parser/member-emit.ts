@@ -16,7 +16,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ExpressionLite } from '../../../../parser/expressions/index.js';
 import { functionProps, isFunctionValue, classOf, callMethod, callAccessor, emitDynamicKey, asPlainObject, asPointer, emitSingletonAccessor, plainClassOf, readProperty, readPropertyByKey, emitKey } from '../statements/plain-class.js';
 import { undefinedFor, convertArgument, convertResult, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
-import { boxingEnabled, callBoxRuntime, callValueFunction, dynamicMembersEnabled, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, dynamicMembersEnabled, isValuePointer, valuePointer } from '../value-emit.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { erasedSlotType, getActiveSemanticVariableType, getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared, emitMethodCallOn } from '../statements/vtable.js';
@@ -383,6 +383,17 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 return context.pass(convertResult(context, { kind: 'ssa', name: result, type: lengthOf.returnType }, context.getType(expression) ?? valuePointer));
             }
         }
+        // `f.name` on a function value: what the runtime of dynamic members reads (the `prototype` it makes on first read, and what it
+        // cannot give as a value yet)
+        if (functionSource && !isIndexAccess && typeof hookName === 'string' && boxingEnabled(context) && dynamicMembersEnabled(context))
+        {
+            const boxed = boxValue(context, sourceResult.output as LLVMIRValue);
+            if (boxed)
+            {
+                const read = callBoxRuntime(context, 'AnyMembers.read', [boxed, emitKey(context, hookName)], valuePointer);
+                return context.pass(convertResult(context, read, context.getType(expression) ?? valuePointer));
+            }
+        }
         const plainClass = isIndexAccess || !plainSource ? undefined : plainClassOf(context, expression.source);
         // a JSObject pointer whose class the inference could not name (e.g. `list[i].field`) is still a plain object
         const anonymousObject = (functionSource && !isIndexAccess) || !isIndexAccess && !plainClass && !classOf(context, expression.source) && plainSource?.type.kind === 'ptr' && plainSource.type.to.kind === 'struct' && plainSource.type.to.name === 'class.JSObject';
@@ -700,6 +711,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
                 return context.pass(convertResult(context, readProperty(context, boxed, memberName, valuePointer), expected));
             }
         }
+
+        // no such field: a method read without being called (the call of a method is not compiled here)
+        if (fieldIndex < 0)
+            return context.reportRecoverableError(`'${memberName}' cannot be read as a value here: it is no field of ${String(structType.name).replace(/^%?class\./, '')}, and a method is only compiled as a call`, expression.loc);
 
         const gepResult = context.nextSSA();
         context.currentBlock!.instructions.push({

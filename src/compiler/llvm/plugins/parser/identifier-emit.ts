@@ -1,4 +1,4 @@
-import { declaredLength } from '../../../semantic/plugins/type-inference/_types.js';
+import { BuiltInTypes, declaredLength } from '../../../semantic/plugins/type-inference/_types.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMEmitPlugin, LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { Expression, ExpressionLite } from '../../../../parser/expressions/expression.js';
 
@@ -27,6 +27,14 @@ function classValueName(expression: ParameterExpression<any>): string | undefine
     const name = (expression as { classValue?: string }).classValue;
     // a built-in typing surface (`String`, `Map`) has no class of its own behind it
     return name && (registeredErrorClasses().has(name) || isPlainClass(lookupRegisteredClass(name))) ? name : undefined;
+}
+
+/** `name` stands for a built-in function the calls of which are rewritten: it has no `implementation` to take as a value */
+function isCallOnlyBuiltIn(name: string, typeContext: LLVMTypeInferenceContext): boolean
+{
+    const builtIn = Object.hasOwn(BuiltInTypes, name) ? (BuiltInTypes as unknown as Record<string, Type<any>>)[name] : undefined;
+    return builtIn?.kind === 'function' && !(builtIn as { implementation?: string }).implementation
+        && getActiveSemanticVariableType(typeContext, name) === builtIn;
 }
 
 export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & ParameterExpression<any>>,
@@ -185,6 +193,9 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             if (candidate?.kind === 'function')
                 resolved = candidate;
         }
+        // a global the compiler only knows how to call (`parseInt`): no function stands behind its name
+        if (resolved?.kind === 'function' && typeContext && isCallOnlyBuiltIn(expression.name.toString(), typeContext))
+            return context.reportRecoverableError(`'${String(expression.name)}' cannot be used as a value yet: only a call of it is compiled`, (expression as unknown as Located).loc);
         if (resolved?.kind === 'function' && typeContext)
         {
             const lowerPart = (type: Type<any>): LLVMIRType | undefined =>

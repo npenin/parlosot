@@ -5,7 +5,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { NumberRuntime } from './number-string.js';
-import { Error } from './error.js';
+import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { JSObject } from './js-object.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -53,6 +53,24 @@ function boxText(value: ECMAScriptString): Value
 function boxArray(items: any[]): Value
 {
     return Value.fromPointer(8, items as ptr);
+}
+
+// the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
+function isMethodOf(name: string, methods: string): boolean
+{
+    return (" " + methods + " ").includes(" " + name + " ");
+}
+
+const objectMethods = "hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf";
+const functionMethods = "apply bind call constructor toString";
+const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
+const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
+const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
+
+/** a built-in method read as a value: said, where `undefined` would be read without a word */
+function noValueYet(name: string, kind: string): Error
+{
+    return new Error("Reading the method '" + name + "' of " + kind + " as a value is not supported yet");
 }
 
 function notAFunction(name: string): Error
@@ -226,18 +244,41 @@ export class AnyMembers
         {
             const object = Value.toPointer(value as Value) as JSObject;
             // (an accessor, `get type()`, is called by the read)
-            return Value.fromBits(object.get(name));
+            const found = Value.fromBits(object.get(name));
+            if (Value.tagOf(found) === 0 && isMethodOf(property, objectMethods) && !object.has(name))
+                throw noValueYet(property, "an object");
+            return found;
         }
         if (tag === 5)
-            return Value.fromBits(JSObject.functionProps(Value.toPointer(value as Value)).get(name));
+        {
+            const closure = Value.toPointer(value as Value);
+            const props = JSObject.functionProps(closure);
+            // made when it is first read, as `new` makes it
+            if (property === "prototype" && !props.hasOwn(name))
+                JSObject.ensurePrototype(closure, Value.bitsAsSlot(value as Value), name, ObjectRuntime.keyOf("constructor" as unknown as Value));
+            if (isMethodOf(property, functionMethods) && !props.has(name))
+                throw noValueYet(property, "a function");
+            return Value.fromBits(props.get(name));
+        }
         if (property === "length")
             return Value.lengthOf(value as Value);
         if (property === "description" && tag === 12)
             return Value.symbolOf(value as Value).description;
+        if (tag === 8 && isMethodOf(property, arrayMethods))
+            throw noValueYet(property, "an array");
+        if (tag === 3 && isMethodOf(property, stringMethods))
+            throw noValueYet(property, "a string");
+        if (tag === 2 && isMethodOf(property, numberMethods))
+            throw noValueYet(property, "a number");
         // a native object: what its class registered (collections.tsn)
         const members = Value.membersOf(value as Value);
-        if (members && members.hasProperty(property))
-            return members.read(value, property);
+        if (members)
+        {
+            if (members.hasProperty(property))
+                return members.read(value, property);
+            if (members.hasMethod(property))
+                throw noValueYet(property, "an object of this kind");
+        }
         return undefined;
     }
 
@@ -312,24 +353,38 @@ export class AnyMembers
     /** `value[key] = stored` on a value known only at run time: an own property of a plain object or of a function */
     static write(value: any, key: ptr, stored: any): void
     {
+        AnyMembers.writeTarget(value, key).set(key, Value.bitsAsSlot(stored as Value));
+    }
+
+    /**
+     * The object a write of `key` on `value` goes into: the value itself when it is a plain object, the property bag of a function.
+     * Anything else refuses it: a primitive with a `TypeError`, as in strict code
+     */
+    static writeTarget(value: any, key: ptr): JSObject
+    {
         const tag = Value.tagOf(value as Value);
         if (tag === 4)
-        {
-            (Value.toPointer(value as Value) as JSObject).set(key, Value.bitsAsSlot(stored as Value));
-            return;
-        }
+            return Value.toPointer(value as Value) as JSObject;
         if (tag === 5)
-        {
-            JSObject.functionProps(Value.toPointer(value as Value)).set(key, Value.bitsAsSlot(stored as Value));
-            return;
-        }
+            return JSObject.functionProps(Value.toPointer(value as Value));
         const property = ObjectRuntime.fromKey(key) as unknown as string;
         if (tag === 0 || tag === 9)
         {
             const what: string = tag === 9 ? "null" : "undefined";
-            throw new Error("Cannot set properties of " + what + " (setting '" + property + "')");
+            throw new TypeError("Cannot set properties of " + what + " (setting '" + property + "')");
         }
-        throw new Error("Setting '" + property + "' on this kind of value is not supported yet (value tag " + NumberRuntime.toString(tag) + ")");
+        if (tag === 1 || tag === 2 || tag === 3 || tag === 12)
+        {
+            let kind: string = "symbol";
+            if (tag === 1)
+                kind = "boolean";
+            else if (tag === 2)
+                kind = "number";
+            else if (tag === 3)
+                kind = "string";
+            throw new TypeError("Cannot create property '" + property + "' on " + kind);
+        }
+        throw new TypeError("Setting '" + property + "' on this kind of value is not supported yet (value tag " + NumberRuntime.toString(tag) + ")");
     }
 
     /** `value.name(args)` for anything that is not a function held by a plain object */

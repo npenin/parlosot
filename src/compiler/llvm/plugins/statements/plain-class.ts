@@ -2,7 +2,7 @@ import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { utf8Bytes } from '../../../../shared/utf8.js';
 import { llvmTypesEqual } from '../type-inference/_type-match.js';
-import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, declareValueTypeIfUsed, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, declareValueTypeIfUsed, dynamicMembersEnabled, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
 import { slotType, cast } from '../slots.js';
 import { f64Type, i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
@@ -457,6 +457,17 @@ export function emitDynamicKey(context: LLVMCodeGenContext, key: LLVMIRValue): L
     if ('error' in converted)
         throw new Error(converted.error);
     return converted;
+}
+
+/**
+ * The object a write of `key` to `receiver` goes into. A tagged value may hold anything: the runtime says which object takes the write
+ * (a plain object itself, a function's property bag), and refuses the others
+ */
+export function emitWriteTarget(context: LLVMCodeGenContext, receiver: LLVMIRValue, key: () => LLVMIRValue): LLVMIRValue
+{
+    if (receiver.type.kind === 'ptr' && receiver.type.to.kind === 'struct' && receiver.type.to.name === 'class.Value' && dynamicMembersEnabled(context))
+        return callBoxRuntime(context, 'AnyMembers.writeTarget', [receiver, key()], jsObjectPointer);
+    return asPlainObject(context, receiver) ?? receiver;
 }
 
 /** `object.name = value` on a plain class instance: defines / overwrites the own property */

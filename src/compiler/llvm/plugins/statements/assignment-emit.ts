@@ -11,7 +11,7 @@ import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { emitFree, releaseLocal } from '../ownership/drops.js';
-import { functionProps, isFunctionValue, asPlainObject, callMethod, classOf, callAccessor, emitDynamicKey, emitSingletonAccessor, plainClassOf, writeProperty, writePropertyByKey } from './plain-class.js';
+import { functionProps, isFunctionValue, asPlainObject, emitKey, emitWriteTarget, callMethod, classOf, callAccessor, emitDynamicKey, emitSingletonAccessor, plainClassOf, writeProperty, writePropertyByKey } from './plain-class.js';
 import { concreteForSlot, convertArgument, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
 import { erasedSlotType } from '../type-inference/inferred-type.js';
 import { emitMethodCallOn } from './vtable.js';
@@ -249,7 +249,7 @@ export class AssignmentEmitter
                 const stored = boxed
                     ? convertArgument(context, concreteForSlot(context, rightResult.output, semantic), valuePointer)
                     : rightResult.output;
-                writeProperty(context, asPlainObject(context, objectResult.output) ?? objectResult.output, field, stored, boxed ? undefined : semantic);
+                writeProperty(context, emitWriteTarget(context, objectResult.output, () => emitKey(context, field)), field, stored, boxed ? undefined : semantic);
             }
             return context.pass(previousValue ?? rightResult.output);
         }
@@ -265,7 +265,8 @@ export class AssignmentEmitter
             const holdsBoxes = this.holdsBoxes(expression.left, context);
             const semantic = this.semanticTypeOf(expression.right, context);
             const stored = holdsBoxes ? convertArgument(context, concreteForSlot(context, rightResult.output, semantic), valuePointer) : rightResult.output;
-            writePropertyByKey(context, objectResult.output, emitDynamicKey(context, keyResult.output), stored, holdsBoxes ? undefined : semantic);
+            const key = emitDynamicKey(context, keyResult.output);
+            writePropertyByKey(context, emitWriteTarget(context, objectResult.output, () => key), key, stored, holdsBoxes ? undefined : semantic);
             return context.pass(previousValue ?? rightResult.output);
         }
         else if (expression.left instanceof MemberExpression && this.anyKeyTarget(expression.left, context))

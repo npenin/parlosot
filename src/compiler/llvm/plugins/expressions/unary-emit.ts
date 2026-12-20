@@ -7,7 +7,7 @@ import type { Operator } from '../../../semantic/plugins/type-inference/_types.j
 import { i1Type, isValue, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { MemberExpression } from '../../../../parser/expressions/member-expression.js';
 import type { ASTNode } from '../../../../shared/extensions.js';
-import { asPlainObject, callMethod, emitDeleteProperty, emitDynamicKey, plainClassOf } from '../statements/plain-class.js';
+import { asPlainObject, emitWriteTarget, callMethod, emitDeleteProperty, emitDynamicKey, plainClassOf } from '../statements/plain-class.js';
 import type { PipelineContext } from '../../../../pipeline/types.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -109,9 +109,11 @@ export class UnaryExpressionEmitPlugin extends LLVMEmitPlugin<Located & UnaryExp
         const cls = plainClassOf(context, target.source);
         if (cls?.instanceType.kind === 'object' && cls.instanceType.properties.has('__delete'))
             return context.pass(callMethod(context, objectResult.output, '__delete', i1Type, [{ name: 'key', type: keyResult.output.type }], [keyResult.output])!);
-        const plain = asPlainObject(context, objectResult.output);
-        if (plain)
-            return context.pass(emitDeleteProperty(context, plain, emitDynamicKey(context, keyResult.output)));
+        if (asPlainObject(context, objectResult.output))
+        {
+            const key = emitDynamicKey(context, keyResult.output);
+            return context.pass(emitDeleteProperty(context, emitWriteTarget(context, objectResult.output, () => key), key));
+        }
         return context.reportRecoverableError("'delete' is only supported on a property of a plain object", expression.loc);
     }
 }

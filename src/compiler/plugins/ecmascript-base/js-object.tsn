@@ -899,7 +899,7 @@ export class JSObject
     getCached(key: ptr, cache: ptr): JSValue
     {
         if (!this.isPlain())
-            return undefined as ptr;
+            return this.foreignGet(key);
         const hook = this.onGet;
         if (hook)
             return this.get(key);
@@ -973,6 +973,11 @@ export class JSObject
     /** `set` for a place of the program that writes one fixed name */
     setCached(key: ptr, value: JSValue, cache: ptr): void
     {
+        if (!this.isPlain())
+        {
+            this.foreignTarget(key).set(key, value);
+            return;
+        }
         const hook = this.onSet;
         if (hook)
         {
@@ -1064,11 +1069,34 @@ export class JSObject
         }
     }
 
+    // A value held where an object type was inferred is not always an object: a function has a property bag of its own,
+    // a string (its pointer is tagged, an odd address) and anything else refuse the write
+
+    /** where a write to this value goes, when it is no plain object */
+    private foreignTarget(key: ptr): JSObject
+    {
+        if (addressOf(this as ptr) % (2 as u32) === (0 as u32))
+        {
+            if (this.header === (5 as u32))
+                return JSObject.functionProps(this as ptr);
+        }
+        RuntimeFailure.typeError("Cannot set this property on a value that is not an object");
+        return undefined as JSObject;
+    }
+
+    /** what a read of `key` gives on this value, when it is no plain object */
+    private foreignGet(key: ptr): JSValue
+    {
+        if (addressOf(this as ptr) % (2 as u32) === (0 as u32) && this.header === (5 as u32))
+            return JSObject.functionProps(this as ptr).get(key);
+        return undefined as ptr;
+    }
+
     /** reads through the prototype chain (a getter is called); a missing property reads as the null slot */
     get(key: ptr): JSValue
     {
         if (!this.isPlain())
-            return undefined as ptr;
+            return this.foreignGet(key);
         const hook = this.onGet;
         if (hook && !JSObject.isInternal(key))
             return hook(key);
@@ -1096,6 +1124,11 @@ export class JSObject
     /** `object.key = value`: a refused write throws a `TypeError` (as in strict code) */
     set(key: ptr, value: JSValue): void
     {
+        if (!this.isPlain())
+        {
+            this.foreignTarget(key).set(key, value);
+            return;
+        }
         const hook = this.onSet;
         if (hook && !JSObject.isInternal(key))
         {

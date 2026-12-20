@@ -175,6 +175,10 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
 - [ ] A compiled program's `process.argv` is `[program, arg1, ...]`; Node's is `[node, script, arg1, ...]`, so `process.argv.slice(2)` drops the first
   argument (seen 2026-12-17, not fixed).
 - [ ] Property get/set through `any` on a function, array, RegExp or primitive crashes (`var f = function(){}; f.x = 1`); 876 crashes are in the `JSObject` property code (not all of them checked).
+  Stage 0 of the built-ins-as-values design (2026-12-20): no more segfault, link or `llc` error or silent `undefined`. A function takes properties
+  (`G.prototype.get = ..` too); a write on a primitive throws a `TypeError`; on an array, RegExp or other native object it throws "not supported
+  yet" (stage 1); a built-in method read as a value and `parseInt` / `parseFloat` taken as values are errors (stage 2). Not covered: a method of
+  `Object.prototype` read on a statically typed object still gives `undefined`.
 - [x] An omitted or `undefined` string argument of a `String` / `RegExp` built-in was a null pointer (`new RegExp()`, `''.indexOf()`) (2026-12-17). In
   `.js` it reads as in JavaScript, and a non-string passed where a string is taken is converted (a symbol throws `TypeError`). In `.tsn` an omitted
   required method argument is an error (class and string receivers; not constructors). On the 2,270 tests recorded as crash: 463 pass, 665 fail, 1,138
