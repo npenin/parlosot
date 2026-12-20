@@ -12,7 +12,6 @@
  */
 import { Parser, ParseContext, StringCursor } from '../../parser/parser.js';
 import type { CompilationOptions } from '../types.js';
-import { generatorClassName } from '../semantic/plugins/type-inference/generator.js';
 import { irKind } from '../../llvm-adapter/llvm-ir-ast.js';
 
 type Node = Record<string, any>;
@@ -739,9 +738,8 @@ function named(name: string, type: unknown): (node: Node) => unknown
  * The class of the generator `functionName`. It is built (and inferred, so that it is a registered class like any
  * other) while the generator is typed; the lowering only has to put it in the module.
  */
-export function generatorClass(options: CompilationOptions<any>, functionName: string, element: unknown): Node
+export function generatorClass(options: CompilationOptions<any>, className: string, element: unknown): Node
 {
-    const className = generatorClassName(functionName);
     const [declaration] = parseTemplate(options, `class ${className} {
         value: __Y;
         __step: (self: ${className}) => boolean;
@@ -755,10 +753,9 @@ export function generatorClass(options: CompilationOptions<any>, functionName: s
 }
 
 /** rewrites the body of the generator or `async` function `fn`, just inferred (`types` knows its locals), in place */
-export function lowerGenerator(fn: Node, options: CompilationOptions<any>, types: Types): void
+export function lowerGenerator(fn: Node, options: CompilationOptions<any>, types: Types, className: string): void
 {
     const isAsync = !fn['isGenerator'];
-    const className = isAsync ? 'AsyncTask' : generatorClassName(fn['name']);
 
     separateLocals(fn['body'].statements, new Set((fn['parameters'] as Node[] | undefined)?.map(parameter => parameter['name'])));
     const machine = new StateMachine(options, types, isAsync);
@@ -792,21 +789,4 @@ export function lowerGenerator(fn: Node, options: CompilationOptions<any>, types
     fn['returnType'] = { kind: 'typeRef', name: isAsync ? 'Promise' : className, typeArgs: [] };
     delete fn['isGenerator'];
     delete fn['isAsync'];
-}
-
-/** puts the class of each (already rewritten) top-level generator of a module before it */
-export function addGeneratorClasses(program: Node): void
-{
-    const statements = program['statements'] as Node[];
-    for (let index = 0; index < statements.length; index++)
-    {
-        const top = statements[index]!;
-        const inner = top['statementKind'] === 'export-declaration' ? top['declaration'] : top;
-        const fn = inner?.['statementKind'] === 'expression' ? inner['expression'] : inner;
-        if (fn?.['type'] === 'function-declaration' && fn['generatorClass'])
-        {
-            statements.splice(index++, 0, fn['generatorClass']);
-            delete fn['generatorClass'];
-        }
-    }
 }

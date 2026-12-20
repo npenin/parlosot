@@ -542,6 +542,25 @@ function templateHost(options: CompilationOptions<any>, context: TypeInferenceCo
     };
 }
 
+/** puts the class of each rewritten generator before the top-level statement its function is written in */
+function declareGeneratorClasses(program: { statements?: unknown[] }, context: TypeInferenceContext<any> & { generatorClasses?: unknown[] }): void
+{
+    const statements = program.statements;
+    for (const declaration of context.generatorClasses ?? [])
+    {
+        const at = (declaration as { generatorAt: number }).generatorAt;
+        // (imports stay first; some are added by the compiler, with positions of their own)
+        const index = statements!.findIndex(statement => (statement as { statementKind?: string }).statementKind !== 'import-declaration'
+            && ((statement as { loc?: { end?: { offset?: number } } }).loc?.end?.offset ?? 0) > at);
+        statements!.splice(index < 0 ? statements!.length : index, 0, declaration);
+        // typed inside its function: the module declares it
+        const binding = (declaration as { generatorBinding?: any }).generatorBinding;
+        if (binding && !context.lookupVariable(binding.name))
+            context.registerVariable(binding);
+    }
+    context.generatorClasses = [];
+}
+
 export class TypeInferenceAnalyzer<TNative>
     extends PhaseHolder<TNative,
         'inferType',
@@ -810,6 +829,7 @@ export class TypeInferenceAnalyzer<TNative>
         (context as { moduleProgram?: unknown }).moduleProgram = program;
         const result = super.walk(program, context, this);
         monomorphizer.commit(program as { statements?: unknown[] });
+        declareGeneratorClasses(program as { statements?: unknown[] }, context as unknown as TypeInferenceContext<any> & { generatorClasses?: unknown[] });
 
         // if (enterScope)
         context.exitScope(program);

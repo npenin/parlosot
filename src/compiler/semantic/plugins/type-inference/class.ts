@@ -276,7 +276,7 @@ export class TypeInferenceClassDeclarationPlugin
                         rest: p.rest ?? false
                     })),
                     // no annotation and no `return value` anywhere in the body: `void` (callers may be inferred before the body is)
-                    returnType: method.returnType ?? (!returnsAValue(method.body) ? semanticVoidType : undefined)!,
+                    returnType: (method as { isGenerator?: boolean }).isGenerator ? undefined! : method.returnType ?? (!returnsAValue(method.body) ? semanticVoidType : undefined)!,
                     typeParams: method.generic ?? []
                 };
 
@@ -360,6 +360,10 @@ export class TypeInferenceClassDeclarationPlugin
                 const registered = target.kind === 'object' ? target.properties.get(method.name)?.type : undefined;
                 if (registered?.kind === 'function' && !registered.returnType && method.returnType)
                     registered.returnType = method.returnType;
+                // a generator method: its calls give its class, whatever was written
+                const generatorType = (method as { generatorType?: Type<any> }).generatorType;
+                if (registered?.kind === 'function' && generatorType)
+                    registered.returnType = generatorType;
                 // the same for the parameters, typed by their defaults: updated in place, calls inferred before hold the same object
                 if (registered?.kind === 'function')
                     registered.parameters.forEach((parameter, index) =>
@@ -728,7 +732,7 @@ function returnsAValue(node: unknown, seen = new Set<object>()): boolean
 
 
 /** the methods with an unannotated return type come after the methods of the class their body mentions (callees first); the others keep their place */
-function orderByCalls<TMethod extends { name: string; returnType?: unknown; body?: unknown }>(methods: TMethod[]): TMethod[]
+function orderByCalls<TMethod extends { name: string; returnType?: unknown; body?: unknown; isGenerator?: boolean }>(methods: TMethod[]): TMethod[]
 {
     const byName = new Map(methods.map(method => [method.name, method]));
     const mentioned = (method: TMethod): TMethod[] =>
@@ -754,6 +758,8 @@ function orderByCalls<TMethod extends { name: string; returnType?: unknown; body
         visit(method.body);
         return [...found];
     };
+    // (what a generator method gives is its class, known once its body is walked, whatever is written)
+    const incomplete = (method: TMethod): boolean => !method.returnType || !!method.isGenerator;
     const ordered: TMethod[] = [];
     const state = new Map<TMethod, 'visiting' | 'done'>();
     const place = (method: TMethod): void =>
@@ -761,14 +767,16 @@ function orderByCalls<TMethod extends { name: string; returnType?: unknown; body
         if (state.has(method))
             return;
         state.set(method, 'visiting');
-        if (!method.returnType)
+        if (incomplete(method))
             for (const callee of mentioned(method))
-                if (!callee.returnType)
+                if (incomplete(callee))
                     place(callee);
         ordered.push(method);
         state.set(method, 'done');
     };
     // annotated methods first: their signatures are complete anyway, and unannotated callers can use them at once
+    for (const method of methods.filter(candidate => candidate.isGenerator))
+        place(method);
     for (const method of methods.filter(candidate => candidate.returnType))
         place(method);
     for (const method of methods)

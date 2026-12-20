@@ -5,7 +5,6 @@ import type { ExpressionLite } from '../../parser/expressions/expression.js';
 import type { Program } from '../../parser/statements/index.js';
 import type { LLVMIRType } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { Located, LocatedASTNode } from '../../shared/extensions.js';
-import { addGeneratorClasses } from './generator-lowering.js';
 import { DefaultPipelineContext } from '../../pipeline/context.js';
 import { augmentResults } from '../../pipeline/runner.js';
 import { extendWalker, PhaseHolder, type PhaseSupport, type PipelineContext, type PipelineRunResult } from '../../pipeline/types.js';
@@ -153,7 +152,6 @@ export class LLVMLoweringAnalyzer
             return context.reportUnrecoverableError('LLVM lowering expects a program node');
 
         context.cStringFunctions = getCStandardLibraryFunctions(node as LocatedASTNode & Program);
-        addGeneratorClasses(node as unknown as Record<string, any>);
         return this.walk(node, context, root);
     }
 }

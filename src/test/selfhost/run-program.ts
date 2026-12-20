@@ -10,12 +10,12 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../
  * Runs inside a private temp directory (inside the repo, so relative imports resolve) because the CLI
  * writes `a.out`, `out.ll`, ... into its working directory and test files run in parallel.
  */
-export function runProgram(source: string, files: Record<string, string> = {}): string
+export function runProgram(source: string, files: Record<string, string> = {}, entry = 'main.tsn'): string
 {
     const dir = fs.mkdtempSync(path.join(repoRoot, 'tmp-selfhost-run-'));
     try
     {
-        const file = path.join(dir, 'main.tsn');
+        const file = path.join(dir, entry);
         fs.writeFileSync(file, source);
         for (const [name, content] of Object.entries(files))
         {
