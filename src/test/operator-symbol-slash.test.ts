@@ -59,6 +59,16 @@ describe('looking for a closing bracket past an operator symbol with a slash', (
     ] as const)
         it(title, () => assert.equal(upToClosing(parser, `${inside})${after}`), inside));
 
+    it('a closing `>` is not inside the `>>` operator', () =>
+    {
+        // (the cursor stands after the inner type arguments, between the two `>`)
+        const text = 'Map<string, Box<T>>();';
+        const cursor = new StringCursor(text);
+        cursor.offset = text.indexOf('>') + 1;
+        assert.ok(parser.fastForwardToClosingPair(cursor, '>'));
+        assert.equal(cursor.offset, text.indexOf('>') + 1);
+    });
+
     it('depends on what is registered', () =>
     {
         // without `~/`, the same text is `~` before the regex literal `/ 5); // the `~/`
