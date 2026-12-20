@@ -133,7 +133,7 @@ import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerBuiltinMember, registerBuiltinValue, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 
 // The language runtime is written in the language itself (`src/`, next to `dist/`): which module defines which class.
 const runtimeSource = (file: string): string => runtimeFile(file);
@@ -160,6 +160,33 @@ registerRuntimeModule('Number', runtimeSource('number.tsn'));
 registerRuntimeModule('JSON', runtimeSource('json.tsn'));
 registerRuntimeModule('Date', runtimeSource('date.tsn'));
 registerRuntimeModule('WeakRef', runtimeSource('weak-ref.tsn'));
+// the values of the built-ins, built in the dialect the first time one is named as a value (intrinsic-*.tsn)
+/** each built-in that is a value: its name, the runtime module and class that build it, and the members still read from the name */
+const builtinValueTable: { name: string; file: string; factory: string; staticMembers?: string[] }[] = [
+    { name: 'Math', file: 'intrinsic-math', factory: 'BuiltinMath', staticMembers: ['PI', 'E', 'LN2', 'SQRT2'] },
+    { name: 'JSON', file: 'intrinsic-json', factory: 'BuiltinJSON' },
+    { name: 'Reflect', file: 'intrinsic-json', factory: 'BuiltinReflect' },
+    { name: 'parseInt', file: 'intrinsic-globals', factory: 'BuiltinParseInt' },
+    { name: 'parseFloat', file: 'intrinsic-globals', factory: 'BuiltinParseFloat' },
+    { name: 'isNaN', file: 'intrinsic-globals', factory: 'BuiltinIsNaN' },
+    { name: 'isFinite', file: 'intrinsic-globals', factory: 'BuiltinIsFinite' },
+    { name: 'Number', file: 'intrinsic-globals', factory: 'BuiltinNumber' },
+    { name: 'Object', file: 'intrinsic-constructors', factory: 'BuiltinObject' },
+    { name: 'Function', file: 'intrinsic-constructors', factory: 'BuiltinFunction' },
+    { name: 'Array', file: 'intrinsic-constructors', factory: 'BuiltinArray' },
+    { name: 'String', file: 'intrinsic-constructors', factory: 'BuiltinString' },
+    { name: 'Boolean', file: 'intrinsic-constructors', factory: 'BuiltinBoolean' },
+    { name: 'Symbol', file: 'intrinsic-constructors', factory: 'BuiltinSymbol', staticMembers: ['asyncIterator', 'hasInstance', 'isConcatSpreadable', 'iterator', 'match', 'matchAll', 'replace', 'search', 'species', 'split', 'toPrimitive', 'toStringTag', 'unscopables'] },
+    { name: 'BigInt', file: 'intrinsic-constructors', factory: 'BuiltinBigInt' },
+    { name: 'RegExp', file: 'intrinsic-constructors', factory: 'BuiltinRegExp' },
+    { name: 'Map', file: 'intrinsic-constructors', factory: 'BuiltinMap' },
+    { name: 'Set', file: 'intrinsic-constructors', factory: 'BuiltinSet' },
+    { name: 'WeakMap', file: 'intrinsic-constructors', factory: 'BuiltinWeakMap' },
+    { name: 'WeakSet', file: 'intrinsic-constructors', factory: 'BuiltinWeakSet' },
+];
+for (const { name, file, factory, staticMembers } of builtinValueTable)
+    registerBuiltinValue(name, runtimeSource(`${file}.tsn`), `${factory}.value`, staticMembers);
+registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));
 configureArrayClass('ECMAScriptArray');

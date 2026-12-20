@@ -934,6 +934,9 @@ export const parseIntType: Type<PrimitiveKind> = {
     returnType: numberType,
 };
 
+/** the type of a built-in that has none as a name (`Array`), until what expects it says `any`: kept as it is, it is an error at emit */
+export const builtinValueType: Type<any> = { ...unknownType };
+
 const parseTextType: Type<PrimitiveKind> = {
     kind: 'function',
     parameters: [{ name: 'text', type: stringType, optional: false, rest: false }],

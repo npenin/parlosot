@@ -1,0 +1,43 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `JSON` and `Reflect` as values
+'use native';
+
+import { Intrinsics, given, textGiven } from './intrinsic-common.js';
+import { JSON } from './json.js';
+import { Reflect } from './reflect.js';
+
+let jsonValue: any;
+let reflectValue: any;
+
+export class BuiltinJSON
+{
+    static value(): any
+    {
+        if (!jsonValue)
+        {
+            const made: any = Intrinsics.namespace("");
+            Intrinsics.method(made, "parse", Intrinsics.named((...args: any[]): any => JSON.parse(textGiven(args, 0), given(args, 1)), "parse", 2));
+            Intrinsics.method(made, "stringify", Intrinsics.named((...args: any[]): any => JSON.stringify(given(args, 0), given(args, 1), given(args, 2)), "stringify", 3));
+            jsonValue = made;
+        }
+        return jsonValue;
+    }
+}
+
+export class BuiltinReflect
+{
+    static value(): any
+    {
+        if (!reflectValue)
+        {
+            const made: any = Intrinsics.namespace("apply construct ownKeys getPrototypeOf setPrototypeOf defineProperty getOwnPropertyDescriptor isExtensible preventExtensions");
+            Intrinsics.method(made, "get", Intrinsics.named((...args: any[]): any => Reflect.get(given(args, 0), textGiven(args, 1)), "get", 2));
+            Intrinsics.method(made, "set", Intrinsics.named((...args: any[]): any => Reflect.set(given(args, 0), textGiven(args, 1), given(args, 2)), "set", 3));
+            Intrinsics.method(made, "has", Intrinsics.named((...args: any[]): any => Reflect.has(given(args, 0), textGiven(args, 1)), "has", 2));
+            Intrinsics.method(made, "deleteProperty", Intrinsics.named((...args: any[]): any => Reflect.deleteProperty(given(args, 0), textGiven(args, 1)), "deleteProperty", 2));
+            reflectValue = made;
+        }
+        return reflectValue;
+    }
+}

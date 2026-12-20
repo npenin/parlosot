@@ -2,6 +2,7 @@ import { NewExpression } from '../../../../parser/expressions/new-expression.js'
 import { copyPatternSource } from './instantiate.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import type { ParamDescriptor } from './_types.js';
+import { builtInType } from './_types.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -641,6 +642,20 @@ export class TypeInferenceCallExpressionWalkerPlugin
             for (let argumentIndex = 0; argumentIndex < expression.arguments.length; argumentIndex++)
                 if (needsContext(expression.arguments[argumentIndex]!))
                     contextual.push(argumentIndex);
+            // a built-in passed where a function is expected (`xs.filter(Boolean)`) stays the runtime function its name stands for
+            const builtIns = expression.arguments.map(argument => argument as unknown as { builtinValue?: string; builtinMember?: string });
+            if (builtIns.some(argument => argument.builtinValue || argument.builtinMember) && isJavaScriptModule(context))
+                calleeSignature(expression, context, previous)?.parameters.forEach((parameter, i) =>
+                {
+                    const name = builtIns[i]?.builtinValue;
+                    // (one with no function behind it, `xs.map(parseFloat)`, is the value: only its calls are rewritten)
+                    const behind = (name ? builtInType(name, undefined) : undefined) as { kind?: string; implementation?: string } | undefined;
+                    if (parameter.type?.kind === 'function' && builtIns[i] && !(behind?.kind === 'function' && !behind.implementation))
+                    {
+                        delete builtIns[i].builtinValue;
+                        delete builtIns[i].builtinMember;
+                    }
+                });
             for (let i = 0; i < expression.arguments.length; i++)
             {
                 if (contextual.includes(i))

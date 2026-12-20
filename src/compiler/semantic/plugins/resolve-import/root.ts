@@ -20,6 +20,7 @@ import { ModuleScheduler } from '../../../module-scheduler.js';
 import { isExternalModule } from '../../../external-modules.js';
 import { parseLibrarySpecifier } from '../../../../shared/library-specifier.js';
 import { injectHostGlobalImports } from './global-imports.js';
+import { markBuiltinValues } from './builtin-values.js';
 import { isStandardLibrary, StandardLibraries } from '../../../llvm/plugins/stdlib-handler.js';
 import { augmentResults, DefaultPipelineContext, PhaseHolder, type PhaseName, type PipelineContext, type PipelineRunResult, type PhaseSupport } from '../../../../pipeline/index.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
@@ -465,6 +466,9 @@ export class ImportResolverAnalyzer
             context.baseDir = context.options.source ? path.dirname(context.options.source) : process.cwd();
         }
 
+        // (before the implicit imports are added: a name the program imports itself is not the built-in)
+        if (context.options.target !== CompilationTarget.JavaScript && (!context.options.source?.startsWith(runtimeDirectory()) || /\/node-[a-z]+\.tsn$/.test(context.options.source)))
+            markBuiltinValues(node);
         injectHostGlobalImports(
             node,
             context.options.source,

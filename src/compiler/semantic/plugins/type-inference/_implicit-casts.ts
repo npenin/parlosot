@@ -1,7 +1,7 @@
 import { arrayStructName } from '../../../runtime-classes.js';
 import { templateOf } from '../../../runtime-classes.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { anyType, ArrayClassType, isNativeElementType } from './_types.js';
+import { anyType, ArrayClassType, isNativeElementType, unknownType } from './_types.js';
 import { arrayClassName } from '../../../runtime-classes.js';
 import { lookupRegisteredClass } from './_inheritance.js';
 import { isJavaScriptModule } from './_javascript.js';
@@ -376,10 +376,20 @@ function retypeLiteral<Kind>(expression: ExpressionLite, targetType: Type<Kind>,
         context.setType(expression, { kind: 'typeRef', name: 'Array', base: ArrayClassType, typeArgs: [element] } as unknown as Type<Kind>);
 }
 
+/** in `.tsn` a built-in (`Math`, `parseInt`) is a value where `any` / `unknown` is expected: the name is then typed `any` (emit builds it) */
+function expectBuiltinValue<Kind>(expression: ExpressionLite, targetType: Type<Kind> | undefined, context: TypeInferenceContext<Kind>): void
+{
+    const marked = expression as { builtinValue?: string; builtinMember?: string };
+    if ((marked.builtinValue || marked.builtinMember) && targetType && (targetType === anyType || targetType === unknownType
+        || targetType.kind === 'primitive' && (targetType.name === anyType.name || targetType.name === unknownType.name)))
+        context.setType(expression, anyType as Type<Kind>);
+}
+
 export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | undefined, targetType: Type<Kind> | undefined, context: TypeInferenceContext<Kind>, depth = 0): void
 {
     if (!expression || !targetType || depth > 4)
         return;
+    expectBuiltinValue(expression, targetType, context);
     // `{ .. } as unknown as T`: the outermost cast names what the literal is stored as
     const cast = expression as { type?: string; operator?: string; left?: ExpressionLite };
     if (cast.type === 'binary' && (cast.operator === 'as' || cast.operator === 'satisfies') && cast.left)
@@ -579,6 +589,7 @@ export function insertImplicitCast<Kind>(
     // `...xs` is the array itself: never converted to the element type of the rest parameter it goes to
     if ((expression as { type?: string }).type === 'spread')
         return expression;
+    expectBuiltinValue(expression, targetType, context);
     const iterable = convertToIterable(expression, sourceType, targetType, context);
     if (iterable)
         return iterable;

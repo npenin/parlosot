@@ -232,8 +232,19 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [x] Inherited static members (2026-12-16): `Derived.describe()` resolves to the declaring class. `this` there is the *declaring* class, where
   JavaScript gives the class the call went through (accepted; `src/test/selfhost/static-this.test.ts` shows it).
 - [ ] `super` in a static method is an error.
-- [ ] Built-ins as values (`var E = TypeError`, `assert.throws(TypeError, f)` with a built-in): they are not plain classes. Each needs a function
-  value in front of it.
+- [x] Built-ins as values, stage 2 (2026-12-20): `Math`, `JSON`, `Reflect`, `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `Number`, `Object`,
+  `Function`, `Array`, `String`, `Boolean`, `Symbol`, `BigInt`, `RegExp`, `Map`, `Set`, `WeakMap`, `WeakSet` and their statics are values (dialect
+  intrinsics, built on first use, one per program); `constructor`, `instanceof`, run-time `call` / `apply` / `bind`. Written calls compile as before;
+  in `.tsn` a built-in is a value only where `any` / `unknown` is expected. `src/test/selfhost/builtins-as-values.test.ts`. Not done: prototype
+  objects and their methods (stages 3, 4), overrides, wrappers, descriptors.
+  - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
+    `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments
+    cannot be `call`ed / `apply`ed; a user function read through `any` has no `name` / `length` (a bound one is named `bound `).
+  - [ ] A program that reads `.constructor` of an `any` value links every constructor intrinsic: about +89 KB and +3 s of compile time.
+  - [ ] Seen on the way, already on `main`: a `...rest` function held as a value and passed as a typed callback gets wrong arguments on a number
+    array (`var f = (...a) => a[0]; [5].map(f)` gives `undefined`), so the variadic built-ins held in a variable and passed as a callback
+    (`Number`, `String`, `Math.max`, `Math.min`) give wrong results or crash; spread into a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; in a
+    standalone `.js` file a top-level call passing a function to a function emits invalid IR; `{ add: function add() {} }` does not compile.
 - [ ] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
   2026-12-16, not fixed).
 - [ ] Smaller gaps seen 2026-12-16: a function value with native integer parameters does not work through an `any` call (`const g: any = (y: i32) => y;

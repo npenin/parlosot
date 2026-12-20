@@ -1,0 +1,58 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `x.constructor`, for a value no class of the program made
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+import { JSObject, FunctionObject } from './js-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { TypeError } from './error.js';
+import { BuiltinNumber } from './intrinsic-globals.js';
+import { BuiltinObject, BuiltinFunction, BuiltinArray, BuiltinString, BuiltinBoolean, BuiltinSymbol, BuiltinBigInt, BuiltinRegExp, BuiltinMap, BuiltinSet } from './intrinsic-constructors.js';
+
+export class BuiltinConstructors
+{
+    static of(value: any): any
+    {
+        const tag = Value.tagOf(value as Value);
+        if (tag === 0 || tag === 9)
+        {
+            const what: string = tag === 9 ? "null" : "undefined";
+            throw new TypeError("Cannot read properties of " + what + " (reading 'constructor')");
+        }
+        const name = ObjectRuntime.keyOf("constructor" as unknown as Value);
+        // a plain object's is a property of its chain (`class` instances, errors), `Object`'s for an object literal
+        if (tag === 4)
+        {
+            const object = Value.toPointer(value as Value) as JSObject;
+            if (object.isPlain())
+                return object.has(name) ? Value.fromBits(object.get(name)) as any : BuiltinObject.value();
+        }
+        if (tag === 1)
+            return BuiltinBoolean.value();
+        if (tag === 2)
+            return BuiltinNumber.value();
+        if (tag === 3)
+            return BuiltinString.value();
+        if (tag === 5)
+        {
+            const props = JSObject.functionProps(Value.toPointer(value as Value));
+            return props.hasOwn(name) ? Value.fromBits(props.get(name)) as any : BuiltinFunction.value();
+        }
+        if (tag === 8 || Value.isArray(value as Value))
+            return BuiltinArray.value();
+        if (tag === 10)
+            return BuiltinMap.value();
+        if (tag === 11)
+            return BuiltinSet.value();
+        if (tag === 12)
+            return BuiltinSymbol.value();
+        if (tag === 13)
+            return BuiltinRegExp.value();
+        if (tag === 14)
+            return BuiltinBigInt.value();
+        return BuiltinObject.value();
+    }
+}

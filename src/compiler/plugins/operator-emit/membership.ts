@@ -1,6 +1,8 @@
 import { ParameterExpression } from '../../../parser/expressions/parameter-expression.js';
 import { declareRuntimeFunction } from '../../llvm/plugins/runtime-declare.js';
-import { callValueFunction, isValuePointer } from '../../llvm/plugins/value-emit.js';
+import { boxValue, callValueFunction, isValuePointer } from '../../llvm/plugins/value-emit.js';
+import { emitBuiltinValue } from '../../llvm/plugins/builtin-values.js';
+import { isGlobalName, isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import type { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
 import { emitInstanceOf, emitInstanceOfValue, asPlainObject, emitHasProperty, callMethod, emitDynamicKey, plainClassOf } from '../../llvm/plugins/statements/plain-class.js';
@@ -16,6 +18,22 @@ export function emitInstanceofOperator(context: LLVMCodeGenContext, operands: Bi
         // `x instanceof Foo`: is `Foo.prototype` on x's prototype chain (plain classes)
         const className = (expression.right as unknown as { name?: unknown }).name;
         const cls = typeof className === 'string' ? lookupRegisteredClass(className) : undefined;
+        // `x instanceof Object`: a built-in's value says what it made. In `.js` (the name is `any` there) every built-in is asked that way
+        // (the name on the right of this operator is read as a type: no node of it was marked)
+        const named = (expression as unknown as { builtinRight?: string }).builtinRight;
+        const builtIn = named && isGlobalName(context.executedPhases.inferType as never, named) ? named : undefined;
+        const inJavaScript = !!builtIn && isJavaScriptModule(context);
+        if (builtIn && (inJavaScript || typeof className !== 'string' || !cls && !declareRuntimeFunction(context, `Value.is${builtIn}`)))
+        {
+            const tested = operands.left();
+            if (!tested.success || !isValue((tested.output as LLVMIRValue)))
+                return tested.success ? context.reportRecoverableError("Left operand of 'instanceof' did not produce a value", expression.loc) : tested;
+            const value = tested.output as LLVMIRValue;
+            const boxed = isValuePointer(value.type) ? value : inJavaScript ? boxValue(context, value) : undefined;
+            if (!boxed)
+                return context.reportRecoverableError(`'${builtIn}' cannot be used as a value`, expression.loc);
+            return context.pass(emitInstanceOfValue(context, boxed, emitBuiltinValue(context, builtIn), builtIn));
+        }
         // `x instanceof v`, where `v` is a value: the function it holds says at run time
         if (typeof className !== 'string' || cls?.capturing || !cls && !declareRuntimeFunction(context, `Value.is${className}`))
         {

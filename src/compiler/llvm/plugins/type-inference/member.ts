@@ -1,3 +1,4 @@
+import { boxedTypeOf } from '../builtin-values.js';
 import { chainHasOptional } from '../parser/optional-chain.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -85,6 +86,13 @@ export class LLVMTypeInferenceMemberExpressionWalkerPlugin
             walker: LLVMTypeInferenceAnalyzer
         )
         {
+            // a method of a built-in taken as a value: the built-in's own value is read, not the name
+            const boxed = (expression as { builtinMember?: string }).builtinMember ? boxedTypeOf(context, expression) : undefined;
+            if (boxed)
+            {
+                context.setType(expression, { kind: 'native', native: boxed });
+                return context;
+            }
             if (expression.source)
                 augmentResults(context, walker.llvmInferType(expression.source as ExpressionLite as LocatedASTNode, context, walker));
             augmentResults(context, walker.llvmInferType(expression.member as ExpressionLite as LocatedASTNode, context, walker));

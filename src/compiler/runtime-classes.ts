@@ -181,3 +181,46 @@ export function registeredErrorClasses(): ReadonlySet<string>
 {
     return errorClasses;
 }
+
+/**
+ * A built-in taken as a value (`var o = Object`, `f(Math.floor)`): `factory`, a static function of a runtime module, gives the one object that
+ * stands for it. `staticMembers` are members read from the name as before (constants): any other member read without a call comes from the value.
+ */
+export interface BuiltinValue
+{
+    factory: string;
+    staticMembers: ReadonlySet<string>;
+}
+
+const builtinValues = new Map<string, BuiltinValue>();
+
+export function registerBuiltinValue(name: string, modulePath: string, factory: string, staticMembers: readonly string[] = []): void
+{
+    registerRuntimeModule(factory.split('.')[0]!, modulePath);
+    builtinValues.set(name, { factory, staticMembers: new Set(staticMembers) });
+}
+
+export function builtinValueOf(name: unknown): BuiltinValue | undefined
+{
+    return typeof name === 'string' ? builtinValues.get(name) : undefined;
+}
+
+const builtinMembers = new Map<string, string>();
+
+/** `x.<property>`, where `x` is no plain object the program declared, is `functionName(x)` (`constructor`) */
+export function registerBuiltinMember(property: string, modulePath: string, functionName: string): void
+{
+    registerRuntimeModule(functionName.split('.')[0]!, modulePath);
+    builtinMembers.set(property, functionName);
+}
+
+export function builtinMemberOf(property: unknown): string | undefined
+{
+    return typeof property === 'string' ? builtinMembers.get(property) : undefined;
+}
+
+/** the names registered with `registerBuiltinValue` */
+export function builtinValueNames(): string[]
+{
+    return [...builtinValues.keys()];
+}
