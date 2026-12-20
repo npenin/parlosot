@@ -483,6 +483,9 @@ Stages 0 to 6 are done.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning). **Not worth doing for now** (2026-12-15, shapes created, counted with temporary counters): each of the 11 bench workloads makes 10 to 24; native `tsn` compiling `hello-world` makes 3,476 (2,696 shared through transitions), about 1 MB of a 324 MB heap at an estimated 300 B each (size not measured). Not measured: a test262 sample, and how many are reachable only through transitions.
 - [ ] Documentation website (`docs/*.html` exists; keep it current).
   - [x] It showed only the first test262 subset: `docs/status.html` now gives the whole-suite run of 2026-12-15 and links the results page.
+- [ ] Support APE (Actually Portable Executable, <https://jart.dev/ape.html>): one native binary that runs on several
+  operating systems and architectures, for compiled programs and possibly native `tsn` itself (wished, 2026-12-20;
+  not designed).
 - [ ] The `web` target only serializes the LLVM module and calls `wat2wasm`; there is no real WAT generator.
 - [x] The CLI `--help` says the default preset is `full`; it is `none`.
 - [ ] A test run that is interrupted or killed leaves its `tmp-*` directories in the repository root (not in `.gitignore`), and a hung child's own children (`llc`, `clang`) are not killed with it.
