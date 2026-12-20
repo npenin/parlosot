@@ -6,7 +6,7 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 
 ---
 
-## 0. The 13 rules you must not break
+## 0. The 14 rules you must not break
 
 1. **Build before you test.** Tests run from `dist/`, not from `src/`. Run `pnpm build` (which runs `tsc`) and then the tests.
 2. **`tsc` emits files even when it reports errors.** A build can "finish" and still leave you with broken JS. Always read the `tsc` output and check that it has zero `error TS` lines.
@@ -21,6 +21,12 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 11. **Don't trust the other top-level markdown files without checking.** `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, most of `docs/*.md`, and parts of `claude-memory.md` describe older designs. Some of the paths they mention, such as `src/compiler/codegen/` and `main.ts`, do not exist anymore. When they disagree with this guide (`AGENTS.md` and `agent-guide/`), trust the code, then this guide.
 12. **Don't commit generated junk.** The repository root holds outputs such as `out.ll`, `out.o`, `a.out`, `*.ll`, `*.o`, `sumExecutable`, `tmp.log` and `.build.log`. Leave them alone unless you are asked to clean up.
 13. **The core must not know runtime types.** No per-type emitters for `Array`, `Map`, `string`: behavior comes from configuration (operators, runtime classes registered by an extension) and from classes/helpers written in the dialect (`.tsn`). Arrays are an `ECMAScriptArray` dialect class; raw `ptr` arrays get dialect helper functions.
+14. **A language is only an extension, and tests hold the boundary** (`src/test/architecture/`, part of `pnpm test`):
+    - Core code (`pipeline/`, `shared/`, `parser/` without `parser/plugins/`, `compiler/*.ts`, `llvm-adapter/` without its render plugins) imports no plugin, extension or runtime module, not even a type.
+    - Core and generic code (parser plugins, `compiler/{plugins,semantic,llvm,javascript}`, render plugins) writes no runtime type, method or operator name as a string literal. Names belong to `extensions/`, `compiler/plugins/{ecmascript,ecmascript-base,wasm-interop}/`, `stdlib/`, `ffi/`, `native/`, `wasm/`. The layers and the list of names are in `scan.ts`.
+    - With no extension the parser accepts nothing, and a toy second language compiles with its own extension only.
+
+    What breaks the first two today is listed in `*.baseline.json`, which may only shrink. After removing violations: `pnpm architecture:shrink`. After a merge brings in violations already accepted on another branch: `pnpm architecture:reset`, and review that the diff adds only those.
 
 ---
 

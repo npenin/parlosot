@@ -14,6 +14,8 @@
     "watch": "tsc --watch",
     "test-specific": "node --enable-source-maps dist/test/support/run-tests.js",
     "test": "node --enable-source-maps dist/test/support/run-tests.js",
+    "architecture:shrink": "tsc && TSN_ARCH_BASELINE=shrink node dist/test/support/run-tests.js dist/test/architecture/ratchet.test.js",
+    "architecture:reset": "tsc && TSN_ARCH_BASELINE=reset node dist/test/support/run-tests.js dist/test/architecture/ratchet.test.js",
     "conformance": "node --enable-source-maps dist/test/support/run-tests.js dist/test/conformance/conformance.test.js",
     "test262": "node --enable-source-maps dist/test/test262/run.js",
     "test262:equivalence": "TSN_TEST262_EQUIVALENCE=1 node dist/test/support/run-tests.js dist/test/test262-runner.test.js",
