@@ -68,7 +68,67 @@ Still open:
 - [ ] The IR types of the model carry what LLVM does not have: the sign of an integer (`u32`) and the target of a pointer.
 - [ ] Types of the TypeScript type system are required by the operator registry (`Operator` is a `FunctionType`): Rust fills them with `unknown`.
 
-## Next slices
+## Goal: feature parity with rustc (decided 2026-12-21)
+
+Byte-identical output is not enough: the goal is to accept and reject what `rustc` does, and to generate the same bytes for
+what it accepts. The decisions:
+
+| Question | Decision | What it implies |
+|---|---|---|
+| Where the code of the standard library comes from | **Compile `rust-src` ourselves** (installed with the toolchain: `lib/rustlib/src/rust/library`, 5,789 files, 2.9 M lines) | See below: the library's own build must be reproduced |
+| Scope | **The stable `rustc` command line** of 1.97.1: one crate per invocation, everything stable Rust accepts or rejects, `--extern` | Cargo, proc macros and nightly features of user code come later |
+| Builds | **Debug first, then `-O`** | But see below: the library needs the optimized MIR pipeline first |
+| Measure | **rustc's own test suite**, `vendor/rust` at tag `1.97.1`, and Rust pinned at 1.97.1 | Do not `brew upgrade rust` (1.100.1 is available): every expected byte would change |
+
+### What compiling the library ourselves means
+
+A program does not only contain its own functions. One using `Vec`, `HashMap`, `format!` and a closure defines 285
+functions in its object file, **261 of them instances of generic library code** (`core::ptr`, `alloc::vec`,
+`core::slice`, `hashbrown`, `core::fmt` ...). `rustc` does not compile those from source: it instantiates the MIR stored
+in the library's metadata, which was **optimized when the library was built** (release profile, MIR inlining). So for those
+instances to be byte-identical, compiling `rust-src` here must give the same MIR the distribution build gave:
+
+1. the front end must accept the library itself, which uses about 100 unstable features (`#![feature]`), intrinsics, lang
+   items, `min_specialization`, `rustc_*` attributes and `cfg(bootstrap)`-style conditions;
+2. the library must be compiled with the flags of the distribution build (to read in `vendor/rust/src/bootstrap` and
+   Homebrew's formula), with the MIR optimizations of an optimized build (inlining, GVN, ...): those are needed for
+   *debug* parity, not only for `-O`;
+3. the compiled library is a cache: built once per toolchain, like the runtime modules (`build/module-cache`). The objects
+   that programs link with stay the installed `.rlib` files.
+
+The alternative, reading the MIR from the `.rlib` metadata as `rustc` does, was not chosen.
+
+### Stages
+
+Each stage ends with a number from the test runner.
+
+| Stage | Content | Done when |
+|---|---|---|
+| P0 Measure | `tools/rust/ui.mjs`: runs `vendor/rust/tests/ui` (headers `//@ run-pass`, `check-pass`, `build-fail`, `//~ ERROR`, `edition`, `compile-flags`, `aux-build`), compares the verdict with `rustc`, and the executable bytes of what both accept | a baseline is recorded below |
+| P1 Front end, user code | files and modules, `use`, every item (`struct`, `enum`, `union`, `type`, `impl`, `trait`, `static`), patterns and `match`, references, tuples, arrays, slices, closures, generics, trait bounds and the trait solver, associated types, lifetimes, `macro_rules!` and the built-in macros (`format_args!`, `derive`, `cfg`, `assert!` ...), attributes, const evaluation (a MIR interpreter), editions 2015 to 2024 | the run-pass tests that use no library generics compile |
+| P2 The library | `core`, then `alloc`, then `std` from `rust-src` with their unstable features; the MIR optimization pipeline of the distribution build | `println!` and `Vec` programs are byte-identical |
+| P3 Verdicts | borrow checking (NLL), exhaustiveness, coherence, the deny-by-default lints, error codes | the verdict of every test matches |
+| P4 Code generation | drops and unwinding (`invoke`, landing pads), layouts (niches, enum tags), several code generation units, `-g` debug information, then `-O` (rustc's LLVM pipeline) | the bytes of every accepted test match |
+| P5 Driver | the flags of `rustc` (`--crate-type`, `--extern`, `--edition`, `--cfg`, `-C ...`), libraries built here and used by `--extern` (a crate format of our own: the metadata is not written) | the `aux-build` tests pass |
+
+### Baseline (2026-12-21)
+
+`node tools/rust/ui.mjs` on the 20,400 files of `tests/ui` (16,184 cases run, 3,861 skipped: 1,563 need `-Z` flags,
+1,379 auxiliary crates, 703 another target, 126 known bugs, 90 `--test` and others):
+
+| | |
+|---|---|
+| accepted by `rustc` | 5,052; **32 accepted here (0.63 %)**, the 10 of them that build a program byte-identical |
+| rejected by `rustc` | 12,112; all rejected here too, **0 wrongly accepted** (19 were, fixed the same day: duplicate parameters, doc comments, keyword labels, lint attributes, `\u{_}`, a function or a constant where a value or a new name is expected) |
+
+Most refusals are features of the stages above: 3,114 tests stop at their first item that is not `fn`, `const` or
+`extern "C"`, 620 at a command-line flag (`--edition`, `--cfg`, `-C`). Rejecting what `rustc` rejects is cheap while
+most of Rust is refused: the measure that counts is the first line.
+
+For scale: `rustc` itself is about 600,000 lines of Rust in `compiler/`. This is a long project; the test runner says how
+far along it is at any time.
+
+## Next slices (of the first subset)
 
 1. Tuples, structs, arrays and references: aggregates in memory, `memcpy`, index checks, and the borrow rules.
 2. `enum` and `match` (niche layouts, `switch`).

@@ -10,10 +10,11 @@ type Result = PipelineRunResult<any>;
 const identifier = /[A-Za-z_][A-Za-z0-9_]*/y;
 const numeric = /0x[0-9a-fA-F_]+|0o[0-7_]+|0b[01_]+|[0-9][0-9_]*(?:(?:\.[0-9][0-9_]*)?(?:[eE][+-]?[0-9_]+)|\.[0-9][0-9_]*|\.(?![.\w]))?/y;
 const suffix = /[iu](?:8|16|32|64|128|size)\b|f(?:32|64)\b/y;
-const character = /'(?:\\(?:u\{([0-9a-fA-F_]+)\}|x([0-7][0-9a-fA-F])|([nrt\\0'"]))|([^\\'\n\r\t]))'/uy;
+const character = /'(?:\\(?:u\{([0-9a-fA-F][0-9a-fA-F_]{0,7})\}|x([0-7][0-9a-fA-F])|([nrt\\0'"]))|([^\\'\n\r\t]))'/uy;
 const escapes: Record<string, string> = { n: '\n', r: '\r', t: '\t', '\\': '\\', '0': '\0', "'": "'", '"': '"' };
 /** attributes that change nothing in what is generated */
-const harmlessAttribute = /#!?\[\s*(?:allow|warn|expect)\s*\([^\]]*\)\s*\]/y;
+const lintName = String.raw`(?:(?:clippy|rustdoc)::)?[a-z_][a-z0-9_]*`;
+const harmlessAttribute = new RegExp(String.raw`#!?\[\s*(?:allow|warn|expect)\s*\(\s*(?:${lintName}\s*,\s*)*${lintName}\s*(?:,\s*reason\s*=\s*"[^"\\]*"\s*)?,?\s*\)\s*\]`, 'y');
 /** expressions that end a statement without `;` */
 const blockLike = /(?:if|while|loop|unsafe)\b|\{|'[A-Za-z_][A-Za-z0-9_]*\s*:/y;
 const reserved = new Set(('as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self '
@@ -193,6 +194,56 @@ class Reader
     }
 }
 
+const checkedTexts = new WeakMap<object, true>();
+const docComment = /\/\/\/(?!\/)[^\n]*|\/\/![^\n]*|\/\*\*(?![*\/])[\s\S]*?\*\/|\/\*![\s\S]*?\*\/|\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])'|[{}]/g;
+const itemStart = /^\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/|#!?\[[^\]]*\])\s*)*(?:pub\b|fn\b|const\b|extern\b|unsafe\b|static\b|struct\b|enum\b|union\b|type\b|trait\b|impl\b|mod\b|use\b)/;
+
+/**
+ * Doc comments are attributes of what follows them: only an item can have one here (`//!` only at the start of the file).
+ * Elsewhere `rustc` refuses some (a doc comment before `}` documents nothing) and warns about others: all are refused.
+ */
+function checkDocComments(reader: Reader): void
+{
+    const text = reader.source.string;
+    // (once per text: the parser asks this plugin for each item)
+    const key = reader.source as unknown as { string: string };
+    if (checkedTexts.has(key) || reader.source.offset > 0 && /\S/.test(text.slice(0, reader.source.offset).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')))
+        return;
+    checkedTexts.set(key, true);
+    // the brace levels that hold items: the file, and the blocks of `extern`
+    const holdsItems: boolean[] = [true];
+    let innerAllowed = true;
+    for (const match of text.matchAll(docComment))
+    {
+        const token = match[0];
+        const at = match.index;
+        if (token === '{')
+        {
+            holdsItems.push(/extern\s*"C"\s*$/.test(text.slice(Math.max(0, at - 40), at)));
+            innerAllowed = false;
+            continue;
+        }
+        if (token === '}')
+        {
+            holdsItems.pop();
+            continue;
+        }
+        const inner = token.startsWith('//!') || token.startsWith('/*!');
+        const outer = token.startsWith('///') && !token.startsWith('////') || token.startsWith('/**') && token !== '/**/' && !token.startsWith('/***');
+        if (!inner && !outer)
+        {
+            if (!token.startsWith('/') && !token.startsWith('"') && !token.startsWith("'"))
+                innerAllowed = false;
+            continue;
+        }
+        const position = { ...reader.source.getPosition(), offset: at };
+        if (token.includes('\r'))
+            reader.fail('bare CR not allowed in doc-comment', position);
+        if (inner ? !innerAllowed : !holdsItems.at(-1) || !itemStart.test(text.slice(at + token.length)))
+            reader.fail('this doc comment documents nothing an item of this subset can be', position);
+    }
+}
+
 /** without a message: what went wrong is already reported */
 class SyntaxFailure extends Error
 {
@@ -241,7 +292,11 @@ function integer(text: string): bigint
 
 function labelled(reader: Reader): string | undefined
 {
-    return reader.exec(/'([A-Za-z_][A-Za-z0-9_]*)(?!')/y)?.[1];
+    const at = reader.position();
+    const label = reader.exec(/'([A-Za-z_][A-Za-z0-9_]*)(?!')/y)?.[1];
+    if (label && (reserved.has(label) || label === 'static'))
+        reader.fail(`labels cannot use keyword names ('${label})`, at);
+    return label;
 }
 
 const breakEnds = /[;})\],]/y;
@@ -252,6 +307,7 @@ export const syntaxPlugins = [
 
     syntax('declaration', undefined, (reader, start) =>
     {
+        checkDocComments(reader);
         while (reader.exec(harmlessAttribute));
         const at = reader.position();
         if (reader.word('fn'))
@@ -319,6 +375,8 @@ export const syntaxPlugins = [
     {
         const [, unicode, hexadecimal, escape, plain] = reader.exec(character)!;
         const code = unicode || hexadecimal ? parseInt((unicode ?? hexadecimal)!.replaceAll('_', ''), 16) : (escape ? escapes[escape]! : plain!).codePointAt(0)!;
+        if (code > 0x10ffff || code >= 0xd800 && code <= 0xdfff || (unicode ?? '').replaceAll('_', '').length > 6)
+            reader.fail('invalid unicode character escape', start);
         return { type: 'rust-literal', literal: 'char', value: BigInt(code), loc: reader.span(start) };
     }),
 

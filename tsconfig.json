@@ -42,6 +42,7 @@
   },
   "exclude": [
     "extensions/**/*",
+    "vendor",
     "node_modules",
     "dist",
     "examples/*",

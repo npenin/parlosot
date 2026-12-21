@@ -1,6 +1,7 @@
 /** Phase `inferType`: names, types and constants of a Rust program. */
 import type { Binary, Block, ConstantItem, Expression, FunctionItem, LetStatement, Local, Unary } from './ast.js';
 import { startOf } from './ast.js';
+import type { SourceSpan } from '../../parser/types.js';
 import { type LibraryFunction, libraryFunctions } from './known.js';
 import { on, type RustContext, RustPhaseRoot, type Visit } from './phase.js';
 import { bitsOf, boolType, charType, finalType, isZeroSized, neverType, resolve, type RustType, unify, unitType, variable, wrap } from './types.js';
@@ -22,6 +23,8 @@ export class CheckState
     loops: LoopScope[] = [];
     returnType: RustType = unitType;
     unsafe = 0;
+    /** the paths that are called: a function can be nothing else here */
+    readonly callees = new Set<unknown>();
     /** the literals with a `-` in front */
     readonly negated = new Set<unknown>();
     /** what can only be checked once every type is known */
@@ -119,6 +122,16 @@ function assignable(target: Expression, state: CheckState, context: Context): vo
     else if (!binding.mutable)
         context.reportRecoverableError(`cannot assign twice to immutable variable '${binding.name}'`, startOf(target));
 }
+
+/** a name in a pattern that already stands for a constant or a variant is that value, not a new variable */
+function bindable(name: string, state: CheckState, context: Context, at: SourceSpan): void
+{
+    if (state.items.get(name)?.kind === 'constant' || preludeValues.has(name))
+        context.reportRecoverableError(`'${name}' is a constant or a variant here, not a new variable: such patterns are not supported`, at);
+}
+
+/** the values of the prelude a pattern can name */
+const preludeValues = new Set(['None', 'Some', 'Ok', 'Err']);
 
 function declare(state: CheckState, name: string, type: RustType, mutable: boolean, parameter: boolean): Local
 {
@@ -242,6 +255,14 @@ export const checkPlugins = [
         state.scopes = [new Map()];
         state.loops = [];
         state.returnType = node.returnType;
+        const names = new Set<string>();
+        for (const parameter of node.parameters)
+        {
+            if (names.has(parameter.name))
+                context.reportRecoverableError(`identifier '${parameter.name}' is bound more than once in this parameter list`, node.loc);
+            names.add(parameter.name);
+            bindable(parameter.name, state, context, node.loc);
+        }
         for (const parameter of node.parameters)
             parameter.local = declare(state, parameter.name, parameter.type, parameter.mutable, true);
         expect(visit(node.body), node.returnType, node.body.tail ?? node.body, context);
@@ -266,6 +287,7 @@ export const checkPlugins = [
 
     check('rust-let', (node: LetStatement, state, visit, context) =>
     {
+        bindable(node.name, state, context, node.loc);
         const type = node.type ?? variable('any');
         const init = node.init && visit(node.init);
         if (init)
@@ -308,11 +330,14 @@ export const checkPlugins = [
             context.reportRecoverableError(`cannot find '${name}' in this scope`, node.loc);
         else
             state.bindings.set(node, binding);
+        if ((binding?.kind === 'function' || binding?.kind === 'library') && !state.callees.has(node))
+            context.reportRecoverableError(`a function used as a value is not supported: '${name}'`, node.loc);
         return binding?.kind === 'local' || binding?.kind === 'constant' ? binding.type : variable('any');
     }),
 
     check('rust-call', (node, state, visit, context) =>
     {
+        state.callees.add(node.callee);
         visit(node.callee);
         const binding = state.bindings.get(node.callee);
         const args: RustType[] = node.args.map(visit);
