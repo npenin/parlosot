@@ -48,3 +48,9 @@ export interface LLVMNodeRenderer extends LLVMRenderContext,
     // registerBasePlugin(plugin: LLVMRenderPlugin): void;
     // registerOverridePlugin(plugin: LLVMRenderPlugin): void;
 }
+
+/** attributes of a parameter, argument or result, with the space that follows them */
+export function attributeText(attributes: string[] | undefined): string
+{
+    return attributes?.length ? attributes.join(' ') + ' ' : '';
+}

@@ -12,12 +12,14 @@ export class InlineAsmRenderPlugin extends BaseInstructionRenderPlugin<'inlineas
         let result = `call`;
         if (node.type)
             result += ` ${walker.renderType(node.type)}`;
-        result += ` asm "${node.asm.replaceAll(/"/g, '\\"')}", "${node.constraints}"`;
+        result += ` asm ${node.sideEffect ? 'sideeffect ' : ''}"${node.asm.replaceAll(/"/g, '\\"')}", "${node.constraints}"`;
         if (node.args && node.args.length > 0)
         {
             const args = node.args.map(arg => walker.renderValue(arg)).join(', ');
             result += `(${args})`;
         }
+        else if (node.sideEffect)
+            result += '()';
         if (node.result)
             result = `%${node.result} = ${result}`;
         return context.pass(result);

@@ -14,7 +14,7 @@ export class ModuleRenderPlugin extends LLVMRenderPlugin<LLVMIRModule>
 
             (node, context, walker): PipelineRunResult<string> =>
             {
-                let result = '';
+                let result = node.target ? `target datalayout = "${node.target.dataLayout}"\ntarget triple = "${node.target.triple}"\n` : '';
                 for (const global of node.globals ?? [])
                 {
                     const inst = walker['llvm-serialize'](global, context, walker);
@@ -41,6 +41,12 @@ export class ModuleRenderPlugin extends LLVMRenderPlugin<LLVMIRModule>
                     entries += `${entry} { i32 ${constructor.priority}, void ()* @${constructor.name}, i8* null }`;
                 }
                     result += `@llvm.global_ctors = appending global [${node.constructors.length} x ${entry}] [${entries}]\n`;
+                }
+                if (node.flags?.length)
+                {
+                    result += `!llvm.module.flags = !{${node.flags.map((_, index) => `!${index}`).join(', ')}}\n`;
+                    for (let index = 0; index < node.flags.length; index++)
+                        result += `!${index} = !{i32 ${node.flags[index]!.behavior}, !"${node.flags[index]!.name}", i32 ${node.flags[index]!.value}}\n`;
                 }
                 // a class declared opaque when it was first met by name and defined later in this module: the definition stands alone
                 for (const declaration of result.match(/^%class\.[A-Za-z0-9_$.\-]+ = type opaque$/gm) ?? [])

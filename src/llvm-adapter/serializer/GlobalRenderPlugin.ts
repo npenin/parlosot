@@ -22,7 +22,7 @@ export class GlobalRenderPlugin extends LLVMRenderPlugin<LLVMIRGlobal>
 
             if (node.external)
                 return context.pass(`@${node.name} = external global ${walker.renderType(node.type)}`);
-            return context.pass(`@${node.name} = ${node.linkage ? `${node.linkage} ` : ''}${node.isConst ? 'constant' : 'global'} ${walker.renderType(node.type)} ${node.value ? walker.renderValue(node.value) : 'zeroinitializer'}`);
+            return context.pass(`@${node.name} = ${node.linkage ? `${node.linkage} ` : ''}${node.unnamedAddr ? 'unnamed_addr ' : ''}${node.isConst ? 'constant' : 'global'} ${walker.renderType(node.type)} ${node.value ? walker.renderValue(node.value) : 'zeroinitializer'}${node.align ? `, align ${node.align}` : ''}`);
         });
     }
 }

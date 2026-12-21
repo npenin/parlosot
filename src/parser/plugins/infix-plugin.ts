@@ -83,9 +83,14 @@ export class InfixPlugin<TExpression extends ExpressionLite = BinaryExpression, 
         // plugin instance can have entirely different precedence.
         // const eligible = allMatches.filter(group => group.operators.some(op => op.type === 'infix') && group.operators[0]!.precedence >= (minPrecedence ?? 0));
 
-        const result = allMatches.map(match => ({ ...match, operators: match.operators.filter(op => op.type === 'infix' && op.precedence > (minPrecedence ?? 0)) }));
+        // the longest symbol is the one that is written: when `||` binds too loosely to apply here, its first `|` is not an operator either
+        // (a language may give `|` a higher precedence than the comparisons, and so than `||`)
+        const written = allMatches.find(match => match.operators.some(op => op.type === 'infix'))?.token.value;
+        const result = allMatches.filter(match => match.token.value === written)
+            .map(match => ({ ...match, operators: match.operators.filter(op => op.type === 'infix' && op.precedence > (minPrecedence ?? 0)) }))
+            .filter(match => match.operators.length);
 
-        if (result.length && result.some(m => m.operators.length))
+        if (result.length)
         {
             this.addToCache(context.sourceFileName, source.offset, context.currentMode, result);
 

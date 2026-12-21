@@ -5,7 +5,7 @@ import { nextInModule } from '../pipeline/module-counters.js';
 import type { Type, PropertyDescriptor } from "../compiler/semantic/plugins/type-inference/_types.js";
 
 export type LLVMIRStructType = { kind: 'struct', name: string, fields: Map<string, LLVMIRType> };
-export type LLVMIRTypeType = { kind: 'type', fields: LLVMIRType[] };
+export type LLVMIRTypeType = { kind: 'type', fields: LLVMIRType[], packed?: boolean };
 export type LLVMIRArrayType = { kind: 'array', elementType: LLVMIRType, count: number };
 export type LLVMIRPointerType = { kind: 'ptr', to: LLVMIRType };
 export type LLVMIRCStringType = { kind: 'cstring' };
@@ -101,6 +101,10 @@ export interface LLVMIRModule
     functions: LLVMIRFunction[];
     /** functions run before `main` (`@llvm.global_ctors`), lowest priority first: module-level initializers */
     constructors?: { priority: number; name: string }[];
+    /** what the module is compiled for; unset: the tool that reads the IR decides */
+    target?: { dataLayout: string; triple: string };
+    /** `!llvm.module.flags`, e.g. the PIC level */
+    flags?: { behavior: number; name: string; value: number }[];
 }
 
 export function createBlock(f: LLVMIRFunction, label: string = 'entry'): LLVMIRBasicBlock
@@ -126,7 +130,10 @@ export interface LLVMIRGlobal
     /** declared here, defined by another module */
     external?: boolean;
     /** `internal`: not visible to the linker (per-module constants such as property-name strings); `linkonce_odr`: defined by every module that needs it, the linker keeps one */
-    linkage?: 'internal' | 'linkonce_odr';
+    linkage?: 'internal' | 'private' | 'linkonce_odr';
+    /** the address is not significant: equal constants may be merged */
+    unnamedAddr?: boolean;
+    align?: number;
 }
 
 export interface LLVMIRFunction
@@ -137,6 +144,11 @@ export interface LLVMIRFunction
     parameters: LLVMIRParameter[];
     blocks: LLVMIRBasicBlock[];
     linkage?: 'external' | 'internal' | 'private' | 'linkonce_odr';
+    visibility?: 'hidden';
+    unnamedAddr?: boolean;
+    returnAttributes?: string[];
+    /** the function that unwinds through this one (needed by a `landingpad`) */
+    personality?: string;
     /** function attributes, e.g. `returns_twice` for setjmp, `alwaysinline` for an `inline function` (inline-check.ts) */
     attributes?: string[];
     /** the copy, in this module, of an inline function another module defines (vtable.ts `ensureFunctionDeclared`) */
@@ -149,6 +161,7 @@ export interface LLVMIRParameter
 {
     name: string;
     type: LLVMIRType;
+    attributes?: string[];
 }
 
 export interface LLVMIRBasicBlock
@@ -178,6 +191,10 @@ export type LLVMIRInstruction =
     | LLVMIRLoad
     | LLVMIRStore
     | LLVMIRCall
+    | LLVMIRInvoke
+    | LLVMIRInsertValue
+    | LLVMIRExtractValue
+    | LLVMIRFNeg
     | LLVMIRRet
     | LLVMIRBranch
     | LLVMIRCondBranch
@@ -280,6 +297,7 @@ export interface LLVMIRInlineAsm
     result?: string;
     type?: LLVMIRType;
     args?: LLVMIRValue[];
+    sideEffect?: boolean;
 }
 
 // Exception handling: landingpad, resume, catch
@@ -382,6 +400,7 @@ export interface LLVMIRAlloca
     kind: 'alloca';
     result: string;
     type: LLVMIRType;
+    align?: number;
 }
 
 export interface LLVMIRLoad
@@ -390,6 +409,7 @@ export interface LLVMIRLoad
     result: string;
     type: LLVMIRType;
     ptr: LLVMIRValue;
+    align?: number;
 }
 
 export interface LLVMIRStore
@@ -397,6 +417,7 @@ export interface LLVMIRStore
     kind: 'store';
     value: LLVMIRValue;
     ptr: LLVMIRValue;
+    align?: number;
 }
 
 export interface LLVMIRCall
@@ -408,6 +429,48 @@ export interface LLVMIRCall
     args: LLVMIRValue[];
     type: LLVMIRType;
     optional?: boolean;
+    tail?: boolean;
+    /** of the call site: its own attributes, those of its result and of each argument */
+    attributes?: string[];
+    returnAttributes?: string[];
+    argAttributes?: (string[] | undefined)[];
+}
+
+/** a call that goes to `unwindLabel` (a block that starts with a `landingpad`) when the callee unwinds */
+export interface LLVMIRInvoke
+{
+    kind: 'invoke';
+    result?: string;
+    func: LLVMIRVariable | LLVMIRSSA;
+    args: LLVMIRValue[];
+    type: LLVMIRType;
+    argAttributes?: (string[] | undefined)[];
+    normalLabel: string;
+    unwindLabel: string;
+}
+
+export interface LLVMIRInsertValue
+{
+    kind: 'insertvalue';
+    result: string;
+    aggregate: LLVMIRValue;
+    value: LLVMIRValue;
+    index: number;
+}
+
+export interface LLVMIRExtractValue
+{
+    kind: 'extractvalue';
+    result: string;
+    aggregate: LLVMIRValue;
+    index: number;
+}
+
+export interface LLVMIRFNeg
+{
+    kind: 'fneg';
+    result: string;
+    value: LLVMIRValue;
 }
 
 export interface LLVMIRRet
@@ -446,6 +509,7 @@ export interface LLVMIRCast
     // type: LLVMIRType;
     value: LLVMIRValue;
     toType: LLVMIRType;
+    nuw?: boolean;
 }
 
 export interface LLVMIRGetElementPtr
@@ -473,6 +537,10 @@ export function isValue(value: LLVMIRInstruction | LLVMIRValue | LLVMIRModule | 
         case 'const-float':
         case 'const-bool':
         case 'const-null':
+        case 'const-digits':
+        case 'const-bytes':
+        case 'const-struct':
+        case 'const-poison':
         case 'var':
         case 'ssa':
             return true;
@@ -501,7 +569,13 @@ export type LLVMIRConstant =
     | { kind: 'const-float'; value: number; type: LLVMIRType, ssa?: LLVMIRSSA }
     | { kind: 'const-bool'; value: boolean; type: LLVMIRType, ssa?: LLVMIRSSA }
     | { kind: 'const-string'; value: string; type: LLVMIRType, ssa?: LLVMIRSSA }
-    | { kind: 'const-null'; type: LLVMIRType, ssa?: LLVMIRSSA };
+    | { kind: 'const-null'; type: LLVMIRType, ssa?: LLVMIRSSA }
+    /** an integer in decimal digits: what a `number` cannot hold (`u64`, `i128`) */
+    | { kind: 'const-digits'; digits: string; type: LLVMIRType, ssa?: LLVMIRSSA }
+    /** raw bytes, for an array of `i8` (`const-string` encodes a text as UTF-8) */
+    | { kind: 'const-bytes'; bytes: number[]; type: LLVMIRType, ssa?: LLVMIRSSA }
+    | { kind: 'const-struct'; fields: LLVMIRValue[]; type: LLVMIRType, ssa?: LLVMIRSSA }
+    | { kind: 'const-poison'; type: LLVMIRType, ssa?: LLVMIRSSA };
 
 
 
