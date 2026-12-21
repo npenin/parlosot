@@ -3,7 +3,7 @@
 // uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 'use native';
 
-import { atof, calloc, snprintf } from 'std:libc';
+import { atof, calloc, exit, printf, snprintf } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 
@@ -144,6 +144,119 @@ export class NumberRuntime
         for (let i = 0 as u32; i < size; i++)
             buffer.store(i, text[i] as u32);
         return buffer;
+    }
+
+    /**
+     * `(n).toString(radix)`: V8's algorithm, which writes as many fraction digits as tell the number from its neighbours.
+     * A radix outside 2 to 36 ends the program with ECMAScript's RangeError.
+     */
+    static toStringRadix(value: number, radix: number): ECMAScriptString
+    {
+        // ToIntegerOrInfinity: the fraction of the radix is dropped
+        const base = radix - radix % 1;
+        if (!(base >= 2 && base <= 36))
+        {
+            printf("RangeError: toString() radix must be between 2 and 36\n");
+            exit(1);
+        }
+        // NaN, an infinity and zero read the same in every base
+        if (base === 10 || value - value !== 0 || value === 0)
+            return NumberRuntime.toString(value);
+        const magnitude = value < 0 ? 0 - value : value;
+        let fraction = magnitude % 1;
+        let integer = magnitude - fraction;
+
+        // the digits of the integer part are written before the middle of the buffer, those of the fraction after it
+        const middle = 1100 as u32;
+        const text: ptr = calloc(2200 as u32, 1 as u32);
+        let start = middle;
+        let end = middle;
+
+        // half the distance to the next double: digits past it say nothing
+        let power = 1;
+        while (power * 2 <= magnitude)
+            power = power * 2;
+        while (power > magnitude)
+            power = power / 2;
+        const smallest = 4.9406564584124654e-324;
+        let delta = power * 1.1102230246251565e-16;
+        if (delta < smallest)
+            delta = smallest;
+
+        if (fraction >= delta)
+        {
+            end = NumberRuntime.put(text, end, 46 as u32);
+            let more = true;
+            while (more)
+            {
+                fraction = fraction * base;
+                delta = delta * base;
+                const digit = fraction - fraction % 1;
+                end = NumberRuntime.put(text, end, NumberRuntime.digitChar(digit));
+                fraction = fraction - digit;
+                if ((fraction > 0.5 || (fraction === 0.5 && digit % 2 === 1)) && fraction + delta > 1)
+                {
+                    // round up, carrying over the digits that are already the last one of the base
+                    let carry = true;
+                    while (carry)
+                    {
+                        end--;
+                        if (end === middle)
+                        {
+                            integer = integer + 1;
+                            carry = false;
+                        }
+                        else
+                        {
+                            const c = text[end] as u32;
+                            const last = (c > 57 ? c - 87 : c - 48) as number;
+                            if (last + 1 < base)
+                            {
+                                end = NumberRuntime.put(text, end, NumberRuntime.digitChar(last + 1));
+                                carry = false;
+                            }
+                        }
+                    }
+                    more = false;
+                }
+                else
+                    more = fraction >= delta;
+            }
+        }
+
+        // digits below the precision of a number (from 2 ** 53 on) are written as zeros
+        while (integer / base >= 9007199254740992)
+        {
+            integer = integer / base;
+            start--;
+            text[start] = 48 as u8;
+        }
+        let going = true;
+        while (going)
+        {
+            const remainder = integer % base;
+            start--;
+            text[start] = NumberRuntime.digitChar(remainder) as u8;
+            integer = (integer - remainder) / base;
+            going = integer > 0;
+        }
+        if (value < 0)
+        {
+            start--;
+            text[start] = 45 as u8;
+        }
+
+        const size = end - start;
+        const buffer = ECMAScriptString.alloc(size, size);
+        for (let i = 0 as u32; i < size; i++)
+            buffer.store(i, text[start + i] as u32);
+        return buffer;
+    }
+
+    /** `0` to `9`, then `a` to `z` */
+    private static digitChar(digit: number): u32
+    {
+        return (digit < 10 ? 48 + digit : 87 + digit) as u32;
     }
 
     private static put(target: ptr, at: u32, byte: u32): u32

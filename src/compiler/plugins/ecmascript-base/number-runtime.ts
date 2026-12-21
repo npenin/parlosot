@@ -4,7 +4,7 @@ import { ecmascriptStringType } from "./string-type.js";
 
 /**
  * Compile-time marker for the `NumberRuntime` class (see number-string.tsn).
- * `(n).toString()` is desugared in inferType to `<marker>.toString(n)`; the llvm-string-usage
+ * `(n).toString()` is desugared in inferType to `<marker>.toString(n)` (with a radix, `<marker>.toStringRadix(n, radix)`); the llvm-string-usage
  * phase then swaps the marker for the `#NumberRuntime` import alias.
  */
 export const NumberRuntimeMarker: object = { name: 'NumberRuntime' };
@@ -24,6 +24,18 @@ numberRuntimeType.staticType.properties.set('toString', {
     type: {
         kind: 'function',
         parameters: [{ name: 'value', optional: false, rest: false, type: numberType }],
+        returnType: stringType,
+    },
+});
+numberRuntimeType.staticType.properties.set('toStringRadix', {
+    optional: false,
+    readonly: true,
+    type: {
+        kind: 'function',
+        parameters: [
+            { name: 'value', optional: false, rest: false, type: numberType },
+            { name: 'radix', optional: false, rest: false, type: numberType },
+        ],
         returnType: stringType,
     },
 });

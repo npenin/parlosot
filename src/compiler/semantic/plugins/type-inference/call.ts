@@ -426,8 +426,9 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         return context.pass((rewrittenResult.output ?? guarded) as any) as any;
                     }
                 }
-                const isToString = expression.method.type === ExpressionType.ConstantExpression
-                    && (expression.method as ConstantExpression<string>).value === 'toString' && expression.arguments.length === 0;
+                const namesToString = expression.method.type === ExpressionType.ConstantExpression
+                    && (expression.method as ConstantExpression<string>).value === 'toString';
+                const isToString = namesToString && expression.arguments.length === 0;
                 // (a `number | undefined` or `boolean | undefined` is turned into text by the value, which knows when it is absent)
                 const mayBeAbsent = receiverType?.kind === 'union' && receiverType.members.some(member => member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'));
                 // `(a === b).toString()` -> `(a === b) ? 'true' : 'false'`
@@ -449,11 +450,15 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         // `u32`, `i32`, `u8`, ... (64-bit integers do not all fit in a number)
                         || (plainType.kind === 'native' && smallNumberKinds.has((plainType.native as { kind: string }).kind))
                         || (plainType.kind === 'literal' && plainType.parent.kind === 'primitive' && plainType.parent.name === 'number'));
-                if (isNumber && !mayBeAbsent && isToString)
+                // (a number is also written in a given radix)
+                if (isNumber && !mayBeAbsent && namesToString && expression.arguments.length <= 1)
                 {
                     const marker = { type: ExpressionType.ConstantExpression, value: NumberRuntimeMarker, loc: expression.loc } as unknown as Located & ExpressionLite;
                     context.setType(marker, numberRuntimeType as Type<any>);
-                    (expression as { arguments: unknown[] }).arguments = [previous];
+                    (expression as { arguments: unknown[] }).arguments = [previous, ...expression.arguments];
+                    // `n.toString(16)`
+                    if (!isToString)
+                        expression.method = Object.assign(new ConstantExpression('toStringRadix'), { loc: expression.loc }) as never;
                     expression.source = marker as any;
                     previous = marker;
                 }
