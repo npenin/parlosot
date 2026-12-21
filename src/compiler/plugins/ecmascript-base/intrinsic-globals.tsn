@@ -1,0 +1,94 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The global functions, and `Number` (whose `parseInt` and `parseFloat` are those)
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Intrinsics, given, numberGiven, textGiven } from './intrinsic-common.js';
+import { Value } from './value.js';
+import { NumberRuntime } from './number-string.js';
+import { Number } from './number.js';
+import { TypeError } from './error.js';
+
+let parseIntValue: any;
+let parseFloatValue: any;
+let isNaNValue: any;
+let isFiniteValue: any;
+let numberValue: any;
+
+export class BuiltinParseInt
+{
+    static value(): any
+    {
+        if (!parseIntValue)
+            parseIntValue = Intrinsics.named((text: any, radix: any): any => parsed(text, radix), "parseInt", 2);
+        return parseIntValue;
+    }
+}
+
+function parsed(text: any, base: any): number
+{
+    const radix = base === undefined ? 0 : Value.toNumberValue(base as Value);
+    return NumberRuntime.parseInt(Value.toString(text as Value) as unknown as ECMAScriptString, radix === radix && radix !== 0 ? radix : 10);
+}
+
+export class BuiltinParseFloat
+{
+    static value(): any
+    {
+        if (!parseFloatValue)
+            parseFloatValue = Intrinsics.named((text: any): any => NumberRuntime.parseFloat(Value.toString(text as Value) as unknown as ECMAScriptString), "parseFloat", 1);
+        return parseFloatValue;
+    }
+}
+
+export class BuiltinIsNaN
+{
+    static value(): any
+    {
+        if (!isNaNValue)
+            isNaNValue = Intrinsics.named((value: any): any => Value.isNaNOf(value as Value), "isNaN", 1);
+        return isNaNValue;
+    }
+}
+
+export class BuiltinIsFinite
+{
+    static value(): any
+    {
+        if (!isFiniteValue)
+            isFiniteValue = Intrinsics.named((value: any): any => Value.isFiniteOf(value as Value), "isFinite", 1);
+        return isFiniteValue;
+    }
+}
+
+export class BuiltinNumber
+{
+    static value(): any
+    {
+        if (!numberValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => args.length === 0 ? 0 : numberGiven(args, 0),
+                (...args: any[]): any => { throw new TypeError("new Number is not supported yet"); },
+                "Number", 1, (value: any): boolean => false, "");
+            Intrinsics.method(made, "isNaN", Intrinsics.named((...args: any[]): any => Value.tagOf(given(args, 0) as Value) === 2 && Number.isNaN(numberGiven(args, 0)), "isNaN", 1));
+            Intrinsics.method(made, "isFinite", Intrinsics.named((...args: any[]): any => Value.tagOf(given(args, 0) as Value) === 2 && Number.isFinite(numberGiven(args, 0)), "isFinite", 1));
+            Intrinsics.method(made, "isInteger", Intrinsics.named((...args: any[]): any => Value.tagOf(given(args, 0) as Value) === 2 && Number.isInteger(numberGiven(args, 0)), "isInteger", 1));
+            Intrinsics.method(made, "isSafeInteger", Intrinsics.named((...args: any[]): any => Value.tagOf(given(args, 0) as Value) === 2 && Number.isSafeInteger(numberGiven(args, 0)), "isSafeInteger", 1));
+            Intrinsics.method(made, "parseInt", BuiltinParseInt.value());
+            Intrinsics.method(made, "parseFloat", BuiltinParseFloat.value());
+            Intrinsics.constant(made, "EPSILON", 2.220446049250313e-16);
+            Intrinsics.constant(made, "MAX_SAFE_INTEGER", 9007199254740991);
+            Intrinsics.constant(made, "MIN_SAFE_INTEGER", -9007199254740991);
+            Intrinsics.constant(made, "MAX_VALUE", 1.7976931348623157e+308);
+            Intrinsics.constant(made, "MIN_VALUE", 5e-324);
+            Intrinsics.constant(made, "POSITIVE_INFINITY", 1 / 0);
+            Intrinsics.constant(made, "NEGATIVE_INFINITY", -1 / 0);
+            Intrinsics.constant(made, "NaN", 0 / 0);
+            numberValue = made;
+        }
+        return numberValue;
+    }
+}

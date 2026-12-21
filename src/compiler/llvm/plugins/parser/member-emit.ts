@@ -1,3 +1,4 @@
+import { boxedTypeOf, emitBuiltinValue } from '../builtin-values.js';
 import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
@@ -301,6 +302,10 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return this.emitOptional(expression, context, walker);
         const isIndexAccess = expression.member.type !== ExpressionType.ConstantExpression
             || typeof (expression.member as ConstantExpression<unknown>).value !== 'string';
+        const marks = expression as { builtinMember?: string; builtinRead?: string };
+        // a method of a built-in read without a call (`Math.floor`), where `any` is expected: the one the built-in's value has
+        if (marks.builtinMember && boxedTypeOf(context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined, expression))
+            return context.pass(callBoxRuntime(context, 'AnyMembers.read', [emitBuiltinValue(context, marks.builtinMember), emitKey(context, (expression.member as ConstantExpression<string>).value)], valuePointer));
         const staticRead = isIndexAccess ? undefined : this.emitStaticRead(expression, context);
         if (staticRead)
             return staticRead;
@@ -346,6 +351,14 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return augmentResults<LLVMOutput>(context, sourceResult);
         }
 
+
+        // a member every built-in value has (`x.constructor`): the runtime looks at what the receiver is
+        if (marks.builtinRead && boxedTypeOf(context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined, expression) && isValue(sourceResult.output))
+        {
+            const receiver = isValuePointer(sourceResult.output.type) ? sourceResult.output : boxValue(context, sourceResult.output);
+            if (receiver)
+                return context.pass(callBoxRuntime(context, marks.builtinRead, [receiver], valuePointer));
+        }
 
         // `f.name` on a function value: a property of its bag
         const functionSource = isValue(sourceResult.output) && isFunctionValue(context, expression.source);

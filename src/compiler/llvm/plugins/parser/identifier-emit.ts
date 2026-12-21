@@ -14,6 +14,8 @@ import { resolvePendingDeclaration } from '../../../semantic/plugins/type-infere
 import { emitFunctionValue } from '../statements/closure.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { emitSingletonAccessor, isPlainClass } from '../statements/plain-class.js';
+import { builtinNameTypeOf, emitBuiltinValue } from '../builtin-values.js';
+import { builtinValueType } from '../../../semantic/plugins/type-inference/_types.js';
 import { registeredErrorClasses } from '../../../runtime-classes.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { emitOwnershipUse } from '../ownership/drops.js';
@@ -68,6 +70,12 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         if (expression.name === 'true' || expression.name === 'false')
             return context.pass(i1Type);
 
+        const boxed = builtinNameTypeOf(context, expression);
+        if (boxed)
+        {
+            context.setType(expression, { kind: 'native', native: boxed } as never);
+            return context.pass(boxed);
+        }
         // a module-level variable declared further down: infer it now
         if (!context.lookupVariable(expression.name) && walker)
             resolvePendingDeclaration(context as never, expression.name, declaration => walker.llvmInferType(declaration as LocatedASTNode, context, walker));
@@ -132,6 +140,16 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             return context.pass({ kind: 'const-bool', value: expression.name === 'true', type: i1Type });
         }
 
+        const builtInName = (expression as { builtinValue?: string }).builtinValue;
+        const typed = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
+        if (builtInName && typed)
+        {
+            // nothing expected `any` of a built-in that is only a value
+            if (getSemanticType(typed, expression) === builtinValueType)
+                return context.reportRecoverableError(`'${String(expression.name)}' cannot be used as a value`, (expression as unknown as Located).loc);
+            if (builtinNameTypeOf(typed, expression))
+                return context.pass(emitBuiltinValue(context, builtInName));
+        }
         // a built-in used as a function (`xs.filter(Boolean)`): the runtime function its type names
         const builtIn = this.builtInFunction(expression, context);
         if (builtIn)

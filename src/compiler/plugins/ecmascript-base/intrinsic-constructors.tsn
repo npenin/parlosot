@@ -1,0 +1,317 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The built-in constructors as values: `Object`, `Function`, `Array`, `String`, `Boolean`, `Symbol`, `BigInt`, `RegExp`, `Map`, `Set`, `WeakMap`, `WeakSet`
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Intrinsics, given, textGiven } from './intrinsic-common.js';
+import { Value, Symbol, BigIntValue } from './value.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { JSObject } from './js-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { NumberRuntime } from './number-string.js';
+import { RegExp } from './regexp.js';
+import { Map, Set } from './collections.js';
+import { TypeError } from './error.js';
+
+let builtinObjectValue: any;
+
+export class BuiltinObject
+{
+    static value(): any
+    {
+        if (!builtinObjectValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => toObject(args),
+                (...args: any[]): any => toObject(args),
+                "Object", 1, (value: any): boolean => value !== null && (typeof value === 'object' || typeof value === 'function'), "fromEntries getOwnPropertySymbols setPrototypeOf defineProperties getOwnPropertyDescriptors groupBy");
+            Intrinsics.method(made, "keys", Intrinsics.named((...args: any[]): any => Object.keys(given(args, 0)), "keys", 1));
+            Intrinsics.method(made, "values", Intrinsics.named((...args: any[]): any => Object.values(given(args, 0)), "values", 1));
+            Intrinsics.method(made, "entries", Intrinsics.named((...args: any[]): any => Object.entries(given(args, 0)), "entries", 1));
+            Intrinsics.method(made, "assign", Intrinsics.named((...args: any[]): any => assigned(args), "assign", 2));
+            Intrinsics.method(made, "is", Intrinsics.named((...args: any[]): any => Object.is(given(args, 0), given(args, 1)), "is", 2));
+            Intrinsics.method(made, "getOwnPropertyNames", Intrinsics.named((...args: any[]): any => Object.getOwnPropertyNames(given(args, 0)), "getOwnPropertyNames", 1));
+            Intrinsics.method(made, "defineProperty", Intrinsics.named((...args: any[]): any => Object.defineProperty(given(args, 0), given(args, 1), given(args, 2)), "defineProperty", 3));
+            Intrinsics.method(made, "getOwnPropertyDescriptor", Intrinsics.named((...args: any[]): any => Object.getOwnPropertyDescriptor(given(args, 0), given(args, 1)), "getOwnPropertyDescriptor", 2));
+            Intrinsics.method(made, "freeze", Intrinsics.named((...args: any[]): any => Object.freeze(given(args, 0)), "freeze", 1));
+            Intrinsics.method(made, "seal", Intrinsics.named((...args: any[]): any => Object.seal(given(args, 0)), "seal", 1));
+            Intrinsics.method(made, "preventExtensions", Intrinsics.named((...args: any[]): any => Object.preventExtensions(given(args, 0)), "preventExtensions", 1));
+            Intrinsics.method(made, "isFrozen", Intrinsics.named((...args: any[]): any => Object.isFrozen(given(args, 0)), "isFrozen", 1));
+            Intrinsics.method(made, "isSealed", Intrinsics.named((...args: any[]): any => Object.isSealed(given(args, 0)), "isSealed", 1));
+            Intrinsics.method(made, "isExtensible", Intrinsics.named((...args: any[]): any => Object.isExtensible(given(args, 0)), "isExtensible", 1));
+            Intrinsics.method(made, "create", Intrinsics.named((...args: any[]): any => Object.create(given(args, 0)), "create", 2));
+            Intrinsics.method(made, "getPrototypeOf", Intrinsics.named((...args: any[]): any => Object.getPrototypeOf(given(args, 0)), "getPrototypeOf", 1));
+            Intrinsics.method(made, "hasOwn", Intrinsics.named((...args: any[]): any => Object.hasOwn(given(args, 0), given(args, 1)), "hasOwn", 2));
+            builtinObjectValue = made;
+        }
+        return builtinObjectValue;
+    }
+}
+
+let builtinFunctionValue: any;
+
+export class BuiltinFunction
+{
+    static value(): any
+    {
+        if (!builtinFunctionValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Function(..) is not supported yet"); },
+                (...args: any[]): any => { throw new TypeError("new Function is not supported yet"); },
+                "Function", 1, (value: any): boolean => typeof value === 'function', "");
+            builtinFunctionValue = made;
+        }
+        return builtinFunctionValue;
+    }
+}
+
+let builtinArrayValue: any;
+
+export class BuiltinArray
+{
+    static value(): any
+    {
+        if (!builtinArrayValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => listed(args),
+                (...args: any[]): any => listed(args),
+                "Array", 1, (value: any): boolean => Value.isArray(value as Value), "from of fromAsync");
+            Intrinsics.method(made, "isArray", Intrinsics.named((...args: any[]): any => Array.isArray(given(args, 0)), "isArray", 1));
+            builtinArrayValue = made;
+        }
+        return builtinArrayValue;
+    }
+}
+
+let builtinStringValue: any;
+
+export class BuiltinString
+{
+    static value(): any
+    {
+        if (!builtinStringValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => args.length === 0 ? "" : textGiven(args, 0),
+                (...args: any[]): any => { throw new TypeError("new String is not supported yet"); },
+                "String", 1, (value: any): boolean => false, "raw");
+            Intrinsics.method(made, "fromCharCode", Intrinsics.named((...args: any[]): any => characters(args), "fromCharCode", 1));
+            Intrinsics.method(made, "fromCodePoint", Intrinsics.named((...args: any[]): any => characters(args), "fromCodePoint", 1));
+            builtinStringValue = made;
+        }
+        return builtinStringValue;
+    }
+}
+
+let builtinBooleanValue: any;
+
+export class BuiltinBoolean
+{
+    static value(): any
+    {
+        if (!builtinBooleanValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (value: any): any => Value.truthy(value as Value),
+                (...args: any[]): any => { throw new TypeError("new Boolean is not supported yet"); },
+                "Boolean", 1, (value: any): boolean => false, "");
+            builtinBooleanValue = made;
+        }
+        return builtinBooleanValue;
+    }
+}
+
+let builtinSymbolValue: any;
+
+export class BuiltinSymbol
+{
+    static value(): any
+    {
+        if (!builtinSymbolValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => Symbol.create(given(args, 0)),
+                (...args: any[]): any => { throw new TypeError("Symbol is not a constructor"); },
+                "Symbol", 0, (value: any): boolean => false, "");
+            Intrinsics.method(made, "for", Intrinsics.named((...args: any[]): any => Symbol.for(given(args, 0)), "for", 1));
+            Intrinsics.method(made, "keyFor", Intrinsics.named((...args: any[]): any => Symbol.keyFor(given(args, 0) as Symbol), "keyFor", 1));
+            Intrinsics.constant(made, "asyncIterator", Symbol.asyncIterator);
+            Intrinsics.constant(made, "hasInstance", Symbol.hasInstance);
+            Intrinsics.constant(made, "isConcatSpreadable", Symbol.isConcatSpreadable);
+            Intrinsics.constant(made, "iterator", Symbol.iterator);
+            Intrinsics.constant(made, "match", Symbol.match);
+            Intrinsics.constant(made, "matchAll", Symbol.matchAll);
+            Intrinsics.constant(made, "replace", Symbol.replace);
+            Intrinsics.constant(made, "search", Symbol.search);
+            Intrinsics.constant(made, "species", Symbol.species);
+            Intrinsics.constant(made, "split", Symbol.split);
+            Intrinsics.constant(made, "toPrimitive", Symbol.toPrimitive);
+            Intrinsics.constant(made, "toStringTag", Symbol.toStringTag);
+            Intrinsics.constant(made, "unscopables", Symbol.unscopables);
+            builtinSymbolValue = made;
+        }
+        return builtinSymbolValue;
+    }
+}
+
+let builtinBigIntValue: any;
+
+export class BuiltinBigInt
+{
+    static value(): any
+    {
+        if (!builtinBigIntValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => BigIntValue.from(given(args, 0)),
+                (...args: any[]): any => { throw new TypeError("BigInt is not a constructor"); },
+                "BigInt", 1, (value: any): boolean => false, "asIntN asUintN");
+            builtinBigIntValue = made;
+        }
+        return builtinBigIntValue;
+    }
+}
+
+let builtinRegExpValue: any;
+
+export class BuiltinRegExp
+{
+    static value(): any
+    {
+        if (!builtinRegExpValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => expression(args),
+                (...args: any[]): any => expression(args),
+                "RegExp", 2, (value: any): boolean => Value.isRegExp(value as Value), "escape");
+            builtinRegExpValue = made;
+        }
+        return builtinRegExpValue;
+    }
+}
+
+let builtinMapValue: any;
+
+export class BuiltinMap
+{
+    static value(): any
+    {
+        if (!builtinMapValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor Map requires 'new'"); },
+                (...args: any[]): any => new Map<any, any>(given(args, 0)),
+                "Map", 0, (value: any): boolean => Value.isMap(value as Value), "groupBy");
+            builtinMapValue = made;
+        }
+        return builtinMapValue;
+    }
+}
+
+let builtinSetValue: any;
+
+export class BuiltinSet
+{
+    static value(): any
+    {
+        if (!builtinSetValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor Set requires 'new'"); },
+                (...args: any[]): any => new Set<any>(given(args, 0)),
+                "Set", 0, (value: any): boolean => Value.isSet(value as Value), "");
+            builtinSetValue = made;
+        }
+        return builtinSetValue;
+    }
+}
+
+let builtinWeakMapValue: any;
+
+export class BuiltinWeakMap
+{
+    static value(): any
+    {
+        if (!builtinWeakMapValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor WeakMap requires 'new'"); },
+                (...args: any[]): any => new Map<any, any>(given(args, 0)),
+                "WeakMap", 0, (value: any): boolean => Value.isMap(value as Value), "");
+            builtinWeakMapValue = made;
+        }
+        return builtinWeakMapValue;
+    }
+}
+
+let builtinWeakSetValue: any;
+
+export class BuiltinWeakSet
+{
+    static value(): any
+    {
+        if (!builtinWeakSetValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor WeakSet requires 'new'"); },
+                (...args: any[]): any => new Set<any>(given(args, 0)),
+                "WeakSet", 0, (value: any): boolean => Value.isSet(value as Value), "");
+            builtinWeakSetValue = made;
+        }
+        return builtinWeakSetValue;
+    }
+}
+
+/** `Object(value)` / `new Object(value)`: an object for `undefined` and `null`, else the value (a primitive has no wrapper object yet) */
+function toObject(args: any[]): any
+{
+    const value = given(args, 0);
+    if (value !== undefined && value !== null)
+        return value;
+    const made: any = {};
+    return made;
+}
+
+function assigned(args: any[]): any
+{
+    const target = given(args, 0);
+    for (let i = 1; i < args.length; i++)
+        Object.assign(target, given(args, i));
+    return target;
+}
+
+/** `Array(a, b)`, and `Array(length)`: that many `undefined` */
+function listed(args: any[]): any
+{
+    const made: any[] = [];
+    if (args.length === 1 && typeof given(args, 0) === 'number')
+    {
+        const length = given(args, 0) as number;
+        for (let i = 0; i < length; i++)
+            made.push(undefined);
+        return made;
+    }
+    for (let i = 0; i < args.length; i++)
+        made.push(given(args, i));
+    return made;
+}
+
+function characters(args: any[]): string
+{
+    let text = "";
+    for (let i = 0; i < args.length; i++)
+        text = text + (NumberRuntime.fromCharCode(Value.toNumberValue(given(args, i) as Value)) as unknown as string);
+    return text;
+}
+
+function expression(args: any[]): any
+{
+    const source = given(args, 0) === undefined ? "(?:)" : textGiven(args, 0);
+    const flags = given(args, 1) === undefined ? "" : textGiven(args, 1);
+    return new RegExp(source as unknown as ECMAScriptString, flags as unknown as ECMAScriptString);
+}

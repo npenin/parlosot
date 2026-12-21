@@ -10,6 +10,7 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { getInferredLLVMType } from './inferred-type.js';
+import { builtinNameTypeOf } from '../builtin-values.js';
 
 export class LLVMTypeInferenceParameterExpressionWalkerPlugin
     extends extendWalker<'llvmInferType', LLVMTypeInferenceContext, LocatedASTNode, Located & ParameterExpression<any>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, LLVMTypeInferenceAnalyzer>('llvmInferType',
@@ -24,7 +25,8 @@ export class LLVMTypeInferenceParameterExpressionWalkerPlugin
         )
         {
             const variable = context.lookupVariable(expression.name);
-            const inferredType = getInferredLLVMType(context, expression) ?? variable?.type;
+            const builtin = builtinNameTypeOf(context, expression);
+            const inferredType = builtin ? { kind: 'native' as const, native: builtin } : getInferredLLVMType(context, expression) ?? variable?.type;
             if (!inferredType)
                 return context.reportRecoverableError(`Could not infer type for '${expression.name}'`, expression.loc);
             context.setType(expression, inferredType);

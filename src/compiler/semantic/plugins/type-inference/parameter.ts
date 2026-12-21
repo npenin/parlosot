@@ -8,7 +8,8 @@ import { i32Type, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.j
 import type { Statement } from '../../../../parser/statements/index.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
-import { classValueOf, type Type } from './_types.js';
+import { anyType, builtinValueType, classValueOf, type Type } from './_types.js';
+import { isGlobalName, isJavaScriptModule } from './_javascript.js';
 import { resolvePendingDeclaration } from './_pending.js';
 
 export class TypeInferenceParameterExpressionWalkerPlugin
@@ -28,6 +29,23 @@ export class TypeInferenceParameterExpressionWalkerPlugin
             if (!context.lookupVariable(expression.name))
                 resolvePendingDeclaration(context as never, expression.name, declaration => walker.inferType(declaration as LocatedASTNode, context, walker));
             const variable = context.lookupVariable(expression.name);
+            const marked = expression as { builtinValue?: string };
+            if (marked.builtinValue)
+            {
+                if (!isGlobalName(context as never, marked.builtinValue))
+                    delete marked.builtinValue;
+                // in `.js` a built-in in value position is a value like any other; in `.tsn` only what expects `any` makes it one
+                else if (isJavaScriptModule(context))
+                {
+                    context.setType(expression, anyType);
+                    return context;
+                }
+                else if (!variable && !context.getType(expression))
+                {
+                    context.setType(expression, builtinValueType);
+                    return context;
+                }
+            }
             let inferredType = variable?.type
                 ?? context.getType(expression);
             // whether the name is that of a class declaration, here or in the module it is imported from

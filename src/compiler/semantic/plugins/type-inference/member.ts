@@ -1,4 +1,4 @@
-import { arrayClassName, templateOf } from '../../../runtime-classes.js';
+import { arrayClassName, builtinValueOf, templateOf } from '../../../runtime-classes.js';
 import { chainHasOptional } from '../../../llvm/plugins/parser/optional-chain.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -19,6 +19,7 @@ import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosi
 import type { ConstantExpression } from '../../../../parser/expressions/index.js';
 import { ParameterExpression } from '../../../../parser/expressions/index.js';
 import { resolveIndexedAccess } from './interface.js';
+import { isGlobalName, isJavaScriptModule } from './_javascript.js';
 import { exportOfModule } from './_declare.js';
 
 /** a name this module does not import (a type reached through another module's signature): built from the module that declares it */
@@ -234,6 +235,18 @@ export class TypeInferenceMemberExpressionWalkerPlugin
             walker: TypeInferenceAnalyzer<any>
         ): PipelineRunResult<Located & MemberExpression<any, any, any>>
         {
+            const marks = expression as { builtinMember?: string; builtinRead?: string };
+            if (marks.builtinMember)
+            {
+                if (!isGlobalName(context, marks.builtinMember))
+                    delete marks.builtinMember;
+                // (in `.js` the built-in's value is read, so what it gives is `any`; `.tsn` keeps the function the name stands for)
+                else if (isJavaScriptModule(context))
+                {
+                    context.setType(expression, anyType);
+                    return context.pass(expression as never) as any;
+                }
+            }
             let previous = expression.source as ExpressionLite as Located & ExpressionLite | undefined;
             // `ns.name` on a namespace import: the aliased import `ns.name`
             const namespaced = namespaceMember(expression.source as ExpressionLite, expression.member as ExpressionLite, context);
@@ -290,6 +303,13 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         if (!element)
                             return context.reportRecoverableError('Tuple index out of range', expression.loc);
                         context.setType(expression, element.type as Type<any>);
+                        break;
+                    }
+                    // `x.constructor` in `.js`, on a value no class of the program made: a built-in's value
+                    if (marks.builtinRead && isJavaScriptModule(context) && (['array', 'tuple', 'primitive', 'literal', 'function'].includes(sourceType.kind)
+                        || (sourceType.kind === 'class' || sourceType.kind === 'typeRef') && (!!builtinValueOf(sourceType.name!) || sourceType.name === arrayClassName() || !!arrayElementOf(sourceType))))
+                    {
+                        context.setType(expression, anyType);
                         break;
                     }
                     const sourceNameValue = (expression.source as { name?: unknown }).name;

@@ -1,0 +1,61 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Math` as a value
+'use native';
+
+import { Intrinsics, numberGiven } from './intrinsic-common.js';
+import { Math, Infinity } from './number.js';
+import { Value } from './value.js';
+
+let mathValue: any;
+
+export class BuiltinMath
+{
+    static value(): any
+    {
+        if (!mathValue)
+        {
+            const made: any = Intrinsics.namespace("random cbrt clz32 hypot imul log2 log10 log1p expm1 fround sinh cosh tanh asinh acosh atanh");
+            Intrinsics.method(made, "floor", Intrinsics.named((x: any): any => Math.floor(Value.toNumberValue(x as Value)), "floor", 1));
+            Intrinsics.method(made, "ceil", Intrinsics.named((x: any): any => Math.ceil(Value.toNumberValue(x as Value)), "ceil", 1));
+            Intrinsics.method(made, "trunc", Intrinsics.named((x: any): any => Math.trunc(Value.toNumberValue(x as Value)), "trunc", 1));
+            Intrinsics.method(made, "round", Intrinsics.named((x: any): any => Math.round(Value.toNumberValue(x as Value)), "round", 1));
+            Intrinsics.method(made, "abs", Intrinsics.named((x: any): any => Math.abs(Value.toNumberValue(x as Value)), "abs", 1));
+            Intrinsics.method(made, "sign", Intrinsics.named((x: any): any => Math.sign(Value.toNumberValue(x as Value)), "sign", 1));
+            Intrinsics.method(made, "sqrt", Intrinsics.named((x: any): any => Math.sqrt(Value.toNumberValue(x as Value)), "sqrt", 1));
+            Intrinsics.method(made, "sin", Intrinsics.named((x: any): any => Math.sin(Value.toNumberValue(x as Value)), "sin", 1));
+            Intrinsics.method(made, "cos", Intrinsics.named((x: any): any => Math.cos(Value.toNumberValue(x as Value)), "cos", 1));
+            Intrinsics.method(made, "tan", Intrinsics.named((x: any): any => Math.tan(Value.toNumberValue(x as Value)), "tan", 1));
+            Intrinsics.method(made, "asin", Intrinsics.named((x: any): any => Math.asin(Value.toNumberValue(x as Value)), "asin", 1));
+            Intrinsics.method(made, "acos", Intrinsics.named((x: any): any => Math.acos(Value.toNumberValue(x as Value)), "acos", 1));
+            Intrinsics.method(made, "atan", Intrinsics.named((x: any): any => Math.atan(Value.toNumberValue(x as Value)), "atan", 1));
+            Intrinsics.method(made, "log", Intrinsics.named((x: any): any => Math.log(Value.toNumberValue(x as Value)), "log", 1));
+            Intrinsics.method(made, "exp", Intrinsics.named((x: any): any => Math.exp(Value.toNumberValue(x as Value)), "exp", 1));
+            Intrinsics.method(made, "pow", Intrinsics.named((x: any, y: any): any => Math.pow(Value.toNumberValue(x as Value), Value.toNumberValue(y as Value)), "pow", 2));
+            Intrinsics.method(made, "atan2", Intrinsics.named((x: any, y: any): any => Math.atan2(Value.toNumberValue(x as Value), Value.toNumberValue(y as Value)), "atan2", 2));
+            Intrinsics.method(made, "min", Intrinsics.named((...args: any[]): any => extreme(args, true), "min", 2));
+            Intrinsics.method(made, "max", Intrinsics.named((...args: any[]): any => extreme(args, false), "max", 2));
+            Intrinsics.constant(made, "PI", Math.PI);
+            Intrinsics.constant(made, "E", Math.E);
+            Intrinsics.constant(made, "LN2", Math.LN2);
+            Intrinsics.constant(made, "SQRT2", Math.SQRT2);
+            Intrinsics.constant(made, "LN10", 2.302585092994046);
+            Intrinsics.constant(made, "LOG2E", 1.4426950408889634);
+            Intrinsics.constant(made, "LOG10E", 0.4342944819032518);
+            Intrinsics.constant(made, "SQRT1_2", 0.7071067811865476);
+            mathValue = made;
+        }
+        return mathValue;
+    }
+}
+
+function extreme(args: any[], smallest: boolean): number
+{
+    let result = smallest ? Infinity : -Infinity;
+    for (let i = 0; i < args.length; i++)
+    {
+        const value = numberGiven(args, i);
+        result = smallest ? Math.min2(result, value) : Math.max2(result, value);
+    }
+    return result;
+}

@@ -21,6 +21,21 @@ import { RuntimeFailure } from './failure.js';
 // class prototype) and the constructor object (static members). Instances have `Foo.prototype` as `proto`.
 
 /** the layout of a closure (`closureStruct` in closure-types.ts): only `props` is read here */
+// filled as built-in constructors are taken as values (intrinsic-common.tsn)
+class InstanceTest
+{
+    closure: ptr;
+    test: (value: any) => boolean;
+    next: InstanceTest;
+
+    constructor(closure: ptr, test: (value: any) => boolean)
+    {
+        this.closure = closure;
+        this.test = test;
+    }
+}
+let instanceTests: InstanceTest;
+
 export class FunctionObject
 {
     header: u32;
@@ -1465,9 +1480,23 @@ export class JSObject
         return value.inherits(prototype);
     }
 
+    /** the value of a built-in constructor brings its own `instanceof` test */
+    static addInstanceTest(closure: ptr, test: (value: any) => boolean): void
+    {
+        const added = new InstanceTest(closure, test);
+        added.next = instanceTests;
+        instanceTests = added;
+    }
+
     /** `value instanceof f`, for the function `closure`: false while `f` has no `prototype`, nothing having been constructed */
     static instanceOfValue(value: any, closure: ptr, prototypeKey: ptr): boolean
     {
+        for (let entry = instanceTests; entry; entry = entry.next)
+            if (entry.closure === closure)
+            {
+                const test = entry.test;
+                return test(value);
+            }
         if (value === null || typeof value !== 'object')
             return false;
         const prototype = JSObject.functionProps(closure).get(prototypeKey) as any;

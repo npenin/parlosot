@@ -191,6 +191,14 @@ function readBagProperty(value: Value, name: ptr): Value
     return Value.fromBits(props.get(name));
 }
 
+/** a property the value of a built-in has in JavaScript and not here (`__missing`, intrinsic-common.tsn) is refused, not `undefined` */
+function refuseMissing(object: JSObject, property: string): void
+{
+    const missing = Value.fromBits(object.get(ObjectRuntime.keyOf("__missing" as unknown as Value)));
+    if (Value.tagOf(missing) === 3 && isMethodOf(property, Value.toString(missing)))
+        throw new Error("Reading the method '" + property + "' of " + (object.has(ObjectRuntime.keyOf("name" as unknown as Value)) ? Value.toString(Value.fromBits(object.get(ObjectRuntime.keyOf("name" as unknown as Value)))) : "a built-in") + " as a value is not supported yet");
+}
+
 export class AnyMembers
 {
     /** whether `value.name(..)` is the call of a function the object holds (the compiler makes that call) */
@@ -279,12 +287,20 @@ export class AnyMembers
             const found = Value.fromBits(object.get(name));
             if (Value.tagOf(found) === 0 && isMethodOf(property, objectMethods) && !object.has(name))
                 throw noValueYet(property, "an object");
+            if (Value.tagOf(found) === 0 && !object.has(name))
+                refuseMissing(object, property);
             return found;
         }
         if (tag === 5)
         {
             const closure = Value.toPointer(value as Value);
             const props = JSObject.functionProps(closure);
+            if (!props.hasOwn(name))
+            {
+                if (property === "prototype" && props.hasOwn(ObjectRuntime.keyOf("__builtin" as unknown as Value)))
+                    throw new Error("Reading 'prototype' of a built-in is not supported yet");
+                refuseMissing(props, property);
+            }
             // made when it is first read, as `new` makes it
             if (property === "prototype" && !props.hasOwn(name))
                 JSObject.ensurePrototype(closure, Value.bitsAsSlot(value as Value), name, ObjectRuntime.keyOf("constructor" as unknown as Value));
@@ -495,7 +511,7 @@ export class AnyMembers
         if (method === "toString" && tag !== 8)
             return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);
-        if (tag === 5 && (method === "call" || method === "apply"))
+        if (tag === 5 && (method === "call" || method === "apply" || method === "bind"))
             return AnyMembers.onFunction(value, method, args);
         if (tag === 8)
             return AnyMembers.onArray(pointer as ECMAScriptArray<JSValue>, method, args);
@@ -543,38 +559,90 @@ export class AnyMembers
         return Value.fromBoolean(attributes >= 0 && (attributes as u32) % (2 as u32) === (1 as u32));
     }
 
-    /** `fn.call(receiver, ...args)` / `fn.apply(receiver, list)` where `fn` is only known at run time */
+    /** `fn.call(receiver, ...args)` / `fn.apply(receiver, list)` / `fn.bind(receiver, ...args)` where `fn` is only known at run time */
     private static onFunction(fn: any, method: string, args: any[]): any
+    {
+        const receiver = argument(args, 0) as any;
+        let list: any[] = [];
+        if (method === "apply")
+        {
+            if (args.length > 1 && Value.tagOf(argument(args, 1)) === 8)
+                list = Value.toPointer(argument(args, 1)) as ECMAScriptArray<JSValue> as ptr as any[];
+        }
+        else
+            for (let i = 1; i < args.length; i++)
+                list.push(args[i]);
+        if (method === "bind")
+            return AnyMembers.bound(fn, receiver, list);
+        return AnyMembers.invoke(fn, receiver, list);
+    }
+
+    /** calls the function `fn` on `receiver` with the arguments of `list` */
+    static invoke(fn: any, receiver: any, list: any[]): any
     {
         const closure = Value.toPointer(fn as Value) as FunctionObject;
         const flags = closure.flags as u32;
-        const receiver = argument(args, 0);
-        let list: any[] = [];
-        if (method === "call")
-        {
-            for (let i = 1; i < args.length; i++)
-                list.push(args[i]);
-        }
-        else if (args.length > 1 && Value.tagOf(argument(args, 1)) === 8)
-            list = Value.toPointer(argument(args, 1)) as ECMAScriptArray<JSValue> as ptr as any[];
         // a function that takes the receiver as its first parameter (an accessor) is handed it there, one that reads `this` through the call convention
         if (((flags / (8 as u32)) % (2 as u32)) !== (0 as u32))
         {
-            const given: any[] = [receiver as any];
+            const given: any[] = [receiver];
             for (let i = 0; i < list.length; i++)
                 given.push(list[i]);
             list = given;
         }
+        if (list.length > 8)
+            throw new Error("Calling a function value with more than 8 arguments through call, apply or bind is not supported yet");
         const a = argument(list, 0) as any;
         const b = argument(list, 1) as any;
         const c = argument(list, 2) as any;
+        const d = argument(list, 3) as any;
+        const e = argument(list, 4) as any;
+        const f = argument(list, 5) as any;
+        const g = argument(list, 6) as any;
+        const h = argument(list, 7) as any;
         if (((flags / (4 as u32)) % (2 as u32)) !== (0 as u32))
-            tsn_set_this(Value.toSlot(receiver) as ptr);
-        if (list.length <= 1)
+            tsn_set_this(Value.toSlot(receiver as Value) as ptr);
+        // (the exact number: a rest parameter takes every argument it is given)
+        if (list.length === 0)
+            return fn();
+        if (list.length === 1)
             return fn(a);
         if (list.length === 2)
             return fn(a, b);
-        return fn(a, b, c);
+        if (list.length === 3)
+            return fn(a, b, c);
+        if (list.length === 4)
+            return fn(a, b, c, d);
+        if (list.length === 5)
+            return fn(a, b, c, d, e);
+        if (list.length === 6)
+            return fn(a, b, c, d, e, f);
+        if (list.length === 7)
+            return fn(a, b, c, d, e, f, g);
+        return fn(a, b, c, d, e, f, g, h);
+    }
+
+    /** `fn.bind(receiver, ...preset)`: its `name` and `length` as JavaScript gives them */
+    private static bound(fn: any, receiver: any, preset: any[]): any
+    {
+        const made: any = (...rest: any[]): any =>
+        {
+            const all: any[] = [];
+            for (let i = 0; i < preset.length; i++)
+                all.push(preset[i]);
+            for (let i = 0; i < rest.length; i++)
+                all.push(rest[i]);
+            return AnyMembers.invoke(fn, receiver, all);
+        };
+        const props = JSObject.functionProps(Value.toPointer(fn as Value));
+        const name = Value.fromBits(props.get(ObjectRuntime.keyOf("name" as unknown as Value)));
+        const length = Value.fromBits(props.get(ObjectRuntime.keyOf("length" as unknown as Value)));
+        const left = Value.tagOf(length) === 2 ? Value.toNumberValue(length) - preset.length : 0;
+        const boundName: any = "bound " + (Value.tagOf(name) === 3 ? Value.toString(name) : "");
+        const boundLength: any = left > 0 ? left : 0;
+        Object.defineProperty(made, "name", { value: boundName, configurable: true });
+        Object.defineProperty(made, "length", { value: boundLength, configurable: true });
+        return made;
     }
 
     private static onArray(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any

@@ -21,6 +21,7 @@ import { definingClass, resolveClassType } from './_inheritance.js';
 import type { FunctionType, Type } from './_types.js';
 import { memberTypeOf } from './member.js';
 import { resolveImportedFunction } from './class.js';
+import { isJavaScriptModule } from './_javascript.js';
 
 type Node = Record<string, any>;
 
@@ -51,6 +52,9 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
         return;
     }
     if (pathOf(target) === undefined && target['type'] !== 'function-declaration')
+        return;
+    // `.js` has the values: the runtime binds (a bound function has its own `name` and `length`)
+    if (operation === 'bind' && !isMember && isJavaScriptModule(context))
         return;
 
     const typeOf = (node: unknown): Type<any> | undefined =>
@@ -92,6 +96,9 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
             type = resolveImportedFunction(context, type) ?? type;
         // not a function: an object with its own `call` / `bind` method
         if (type?.kind !== 'function')
+            return;
+        // (in `.js`, a function that reads `this` is handed it at run time)
+        if (isJavaScriptModule(context) && ownerPath === undefined && (type as { usesThis?: boolean }).usesThis)
             return;
         signature = type;
         // `o.m.bind(o)` on an interface or object type: `o` stays the receiver

@@ -1,0 +1,78 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What the values of the built-ins are made with. Each built-in is built the first time it is named as a value, once for the program.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { JSObject } from './js-object.js';
+import { Value, SlotValues } from './value.js';
+
+/** the argument `index` of a call, `undefined` past the last */
+export function given(args: any[], index: number): any
+{
+    return SlotValues.argument(args, index) as any;
+}
+
+/** ToNumber of the argument `index` */
+export function numberGiven(args: any[], index: number): number
+{
+    return Value.toNumberValue(SlotValues.argument(args, index));
+}
+
+/** ToString of the argument `index` */
+export function textGiven(args: any[], index: number): string
+{
+    return Value.toString(SlotValues.argument(args, index));
+}
+
+export class Intrinsics
+{
+    /** `fn` with the `name` and `length` JavaScript gives that built-in */
+    static named(fn: any, name: string, length: number): any
+    {
+        Object.defineProperty(fn, "name", { value: name, configurable: true });
+        Object.defineProperty(fn, "length", { value: length, configurable: true });
+        return fn;
+    }
+
+    /** a property as a built-in has its methods: writable, configurable, not listed */
+    static method(target: any, name: string, value: any): void
+    {
+        Object.defineProperty(target, name, { value: value, writable: true, configurable: true });
+    }
+
+    /** a property as a built-in has its constants: none of the three */
+    static constant(target: any, name: string, value: any): void
+    {
+        Object.defineProperty(target, name, { value: value });
+    }
+
+    /** `Math`, `JSON`: an object holding what the built-in has; `missing` names what it has in JavaScript and not here */
+    static namespace(missing: string): any
+    {
+        const made: any = {};
+        if (missing !== "")
+            Intrinsics.method(made, "__missing", missing);
+        return made;
+    }
+
+    /**
+     * The value of a built-in constructor: `call` is what a call without `new` runs, `construct` what `new` runs. `isInstance` answers
+     * `value instanceof it` (the objects a built-in makes have no `prototype` chain yet)
+     */
+    static constructorValue(call: any, construct: any, name: string, length: number, isInstance: (value: any) => boolean, missing: string): any
+    {
+        const statics: any = {};
+        const closure = Value.toPointer(call as Value);
+        JSObject.classValue(closure, Value.toPointer(construct as Value), statics as JSObject);
+        Intrinsics.named(call, name, length);
+        // (reading its `prototype` is refused: there is none to give yet)
+        Intrinsics.method(call, "__builtin", true);
+        if (missing !== "")
+            Intrinsics.method(call, "__missing", missing);
+        JSObject.addInstanceTest(closure, isInstance);
+        return call;
+    }
+}
