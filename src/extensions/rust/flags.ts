@@ -1,11 +1,12 @@
 /** The flags of `rustc` this compiler knows; any other is refused, never ignored. */
-import type { CrateOptions } from './syntax.js';
+import { type CrateOptions, gatedConfiguration } from './syntax.js';
 
 /** the configuration `rustc --print cfg` gives for this target, in a debug build */
 const targetConfiguration = ['debug_assertions', 'panic="unwind"', 'target_abi=""', 'target_arch="aarch64"', 'target_endian="little"', 'target_env=""',
     'target_family="unix"', 'target_os="macos"', 'target_pointer_width="64"', 'target_vendor="apple"', 'unix',
     ...['8', '16', '32', '64', '128', 'ptr'].map(size => `target_has_atomic="${size}"`), 'target_has_atomic'];
-const builtIn = new Set([...targetConfiguration.map(name => name.replace(/=.*/, '')), 'windows', 'test', 'doc', 'doctest', 'miri', 'proc_macro', 'true', 'false']);
+const builtIn = new Set([...targetConfiguration.map(name => name.replace(/=.*/, '')), 'windows', 'test', 'doc', 'doctest', 'miri', 'proc_macro', 'true', 'false', 'crate', 'self', 'super', 'Self', ...gatedConfiguration]);
+const expected = /^cfg\(\s*(?:[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*(?:\s*,\s*values\(\s*(?:(?:"[^"\\]*"|none\(\)|any\(\))(?:\s*,\s*(?:"[^"\\]*"|none\(\)|any\(\)))*)?\s*,?\s*\))?\s*,?)?\s*\)$/;
 
 export function crateOptions(flags: string[]): CrateOptions
 {
@@ -33,7 +34,7 @@ export function crateOptions(flags: string[]): CrateOptions
             }
             // (which names are expected: only warnings depend on it)
             case '--check-cfg':
-                if (!/^cfg\((?:[\w\s,"=.()-]*)\)$/.test(value))
+                if (!expected.test(value))
                     refuse(`--check-cfg ${value}`);
                 break;
             case '-A':
@@ -41,7 +42,7 @@ export function crateOptions(flags: string[]): CrateOptions
             case '--allow':
             case '--warn':
             case '--force-warn':
-                if (!/^[a-z_-]+$/.test(value))
+                if (!/^[a-z_-]+$/.test(value) || name === '--force-warn' && value === 'warnings')
                     refuse(`${name} ${value}`);
                 break;
             case '--crate-type':

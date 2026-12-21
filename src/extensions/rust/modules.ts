@@ -13,7 +13,7 @@ export type Value = Constant | Static | CrateFunction | LibraryFunction;
 export interface Alias { kind: 'alias'; type: RustType; module: Module }
 
 /** what a name of a module stands for, and the module that (with what is in it) may use it: none for everyone */
-interface Entry<T> { target: T; visibleIn: Module | undefined; glob?: boolean; loc: SourceSpan }
+interface Entry<T> { target: T; visibleIn: Module | undefined; glob?: boolean; /** by a `use` */ imported?: boolean; loc: SourceSpan }
 
 export class Module
 {
@@ -76,7 +76,7 @@ export class Crate
     {
         // (2015: the standard library is an item of the crate; later, a name that is always there)
         if (edition < 2018)
-            this.root.types.set('std', { target: this.std, visibleIn: this.root, glob: true, loc: { start: { offset: 0 }, end: { offset: 0 } } as SourceSpan });
+            this.root.types.set('std', { target: this.std, visibleIn: this.root, loc: { start: { offset: 0 }, end: { offset: 0 } } as SourceSpan });
     }
 
     private element(namespace: 't' | 'v', name: string, parent: PathElement[]): PathElement[]
@@ -115,7 +115,16 @@ export class Crate
         const known = names.get(name);
         if (known && !known.glob)
             this.report(`the name '${name}' is defined multiple times`, entry.loc);
+        else if (known && entry.imported)
+            this.shadows(name, known.target, entry.target, entry.loc);
         names.set(name, entry);
+    }
+
+    /** a `use` of a name that a `use …::*` gives too: which one other imports meant can depend on their order */
+    private shadows(name: string, one: unknown, other: unknown, at: SourceSpan): void
+    {
+        if (one !== other)
+            this.report(`'${name}' is imported by its name and by '*': this is not supported`, at);
     }
 
     /** gives each item its module and symbol, and its name to the module */
@@ -194,8 +203,13 @@ export class Crate
     {
         const { use, module } = entry;
         const scope = this.importScope(use, module);
-        if (!scope)
+        if (!scope || use.glob && scope === module && !use.empty)
             return false;
+        if (use.empty)
+        {
+            entry.done = true;
+            return false;
+        }
         const visibleIn = this.visibleIn(use.visibility, module, use.loc);
         if (use.glob)
         {
@@ -208,6 +222,13 @@ export class Crate
                     if (!this.sees(module, found))
                         continue;
                     const known = to.get(name);
+                    if (scope.ambiguous.has(name) && !module.ambiguous.has(name) && (!known || known.glob))
+                    {
+                        module.ambiguous.add(name);
+                        changed = true;
+                    }
+                    if (known?.imported)
+                        this.shadows(name, known.target, found.target, use.loc);
                     if (known?.glob && known.target !== found.target)
                         module.ambiguous.add(name);
                     if (known)
@@ -230,9 +251,9 @@ export class Crate
         if (use.name === '_')
             return true;
         if (type)
-            this.add<Module | Alias>(module.types, use.name, { target: type, visibleIn, loc: use.loc });
+            this.add<Module | Alias>(module.types, use.name, { target: type, visibleIn, imported: true, loc: use.loc });
         if (value)
-            this.add<Value>(module.values, use.name, { target: value, visibleIn, loc: use.loc });
+            this.add<Value>(module.values, use.name, { target: value, visibleIn, imported: true, loc: use.loc });
         return true;
     }
 
@@ -254,6 +275,8 @@ export class Crate
     {
         const scope = this.importScope(use, module);
         const wanted = this.visibleIn(use.visibility, module, use.loc);
+        if (use.visibility && this.itself(use))
+            this.report(`'${use.path.join('::')}' cannot be re-exported`, use.loc);
         const entries = scope ? [scope.types.get(use.path.at(-1)!), scope.values.get(use.path.at(-1)!)].filter(entry => entry !== undefined) : [];
         if (use.visibility && entries.length && entries.every(entry => entry.visibleIn && !(wanted && wanted.isIn(entry.visibleIn))))
             this.report(`'${use.name}' is private, and cannot be re-exported`, use.loc);
@@ -275,11 +298,23 @@ export class Crate
         if (relative)
             return path.length ? this.walk(path, module, module) : module.enclosing;
         if (!path.length)
-            return use.glob ? undefined : this.lexical(module, scope => scope.types.has(first!) || scope.values.has(first!)) ?? undefined;
+        {
+            const found = use.glob ? undefined : this.lexical(module, scope => scope.types.has(first!) || scope.values.has(first!));
+            this.checkCrateName(found, first!, use.loc);
+            return found;
+        }
         const start = this.lexical(module, scope => scope.types.has(first!));
+        this.checkCrateName(start, first!, use.loc);
         if (start)
             return this.walk(path, start, module);
         return first === 'std' ? this.walk(path.slice(1), this.std, module) : undefined;
+    }
+
+    /** a name `*` brings in cannot hide that of a crate */
+    private checkCrateName(scope: Module | undefined, name: string, at: SourceSpan): void
+    {
+        if (['std', 'core', 'alloc'].includes(name) && scope?.types.get(name)?.glob)
+            this.report(`'${name}' is ambiguous`, at);
     }
 
     /** the first scope around `module` that has a name: its blocks, then its own `mod` */

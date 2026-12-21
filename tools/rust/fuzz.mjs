@@ -24,6 +24,9 @@ function generator(seed)
     const chance = percent => random(100) < percent;
     const anyType = () => pick([...integers, ...integers, 'bool', 'bool', 'i32', 'i32', 'char', ...floats]);
     const functions = [];
+    /** `static` items, in modules; the mutable ones are used in `unsafe` blocks */
+    const statics = [];
+    const pathTo = item => `crate::${item.module}::${item.name}`;
     let scope, names, loops, returns, depth;
 
     const literal = type =>
@@ -42,11 +45,17 @@ function generator(seed)
         const known = variables(type);
         if (level <= 0 || chance(15))
             return known.length && chance(80) ? pick(known).name : literal(type);
+        const shared = statics.filter(item => item.type === type);
+        if (shared.length && chance(12))
+        {
+            const item = pick(shared);
+            return item.mutable ? `(unsafe { ${pathTo(item)} })` : pathTo(item);
+        }
         const sub = wanted => expression(wanted, level - 1);
         const choices = [() => sub(type), () => `(${sub(type)})`];
         const callable = functions.filter(candidate => candidate.result === type);
         if (callable.length)
-            choices.push(() => { const called = pick(callable); return `${called.name}(${called.parameters.map(sub).join(', ')})`; });
+            choices.push(() => { const called = pick(callable); return `${pathTo(called)}(${called.parameters.map(sub).join(', ')})`; });
         choices.push(() => `(if ${sub('bool')} { ${sub(type)} } else { ${sub(type)} })`);
         choices.push(() => `({ ${block(level - 1, 1)} ${sub(type)} })`);
         if (type === 'bool')
@@ -79,8 +88,10 @@ function generator(seed)
         const known = variables(type);
         if (known.length && chance(50)) return pick(known).name;
         if (type === 'bool' || type === 'char') return expression(type, level);
-        return `id_${type}(${expression(type, level)})`;
+        return `crate::id_${type}(${expression(type, level)})`;
     };
+    const assignments = type => type === 'bool' ? ['=', '&=', '|=', '^='] : type === 'char' ? ['='] : floats.includes(type) ? ['=', '+=', '-=', '*=', '/=', '%=']
+        : ['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>='];
     const statement = level =>
     {
         const type = anyType();
@@ -91,11 +102,12 @@ function generator(seed)
             () => `${typed(type, 2)};`,
             () => `if ${expression('bool', 2)} { ${block(level - 1)} }${chance(50) ? ` else { ${block(level - 1)} }` : chance(20) ? ` else if ${expression('bool', 1)} { ${block(level - 1)} }` : ''}`,
         ];
+        const shared = statics.filter(item => item.mutable && item.type === type);
+        if (shared.length)
+            choices.push(() => { const value = expression(type, 2); return `unsafe { ${pathTo(pick(shared))} ${pick(assignments(type))} ${value}; }`; });
         if (target.length)
             for (let i = 0; i < 3; i++)
-                choices.push(() => { const { name } = pick(target);
-                    const operators = type === 'bool' ? ['=', '&=', '|=', '^='] : type === 'char' ? ['='] : floats.includes(type) ? ['=', '+=', '-=', '*=', '/=', '%=']
-                        : ['=', '+=', '-=', '*=', '/=', '%=', '&=', '|=', '^=', '<<=', '>>=']; return `${name} ${pick(operators)} ${expression(type, 2)};`; });
+                choices.push(() => { const { name } = pick(target); return `${name} ${pick(assignments(type))} ${expression(type, 2)};`; });
         if (level > 0)
             choices.push(() => { const condition = outOfLoops(() => expression('bool', 2)); return inLoop(() => `while ${condition} { ${block(level - 1)} }`); },
                 () => inLoop(() => `loop { ${block(level - 1)} ${chance(80) ? `if ${expression('bool', 1)} { break; }` : ''} }`),
@@ -123,18 +135,25 @@ function generator(seed)
         names = 0; loops = []; returns = result; depth = 0;
         const signature = scope.map(({ name: parameter, type, mutable }) => `${mutable ? 'mut ' : ''}${parameter}: ${type}`).join(', ');
         const body = Array.from({ length: 2 + random(6) }, () => `    ${statement(2)}`).join('\n');
-        return `fn ${name}(${signature}) -> ${result} {\n${body}\n    ${expression(result, 3)}\n}`;
+        return `${pick(['', '', '#[inline] ', '#[inline(never)] ', '#[cold] '])}pub fn ${name}(${signature}) -> ${result} {\n${body}\n    ${expression(result, 3)}\n}`;
     };
-    const lines = ['#![allow(warnings, arithmetic_overflow, unconditional_panic)]', ...[...integers, ...floats].map(type => `fn id_${type}(x: ${type}) -> ${type} { x }`)];
+    const lines = ['#![allow(warnings, arithmetic_overflow, unconditional_panic, static_mut_refs)]', ...[...integers, ...floats].map(type => `fn id_${type}(x: ${type}) -> ${type} { x }`)];
+    for (let i = 0; i < 6; i++)
+    {
+        const item = { name: `S${i}`, module: `g${i % 2}`, type: anyType(), mutable: chance(60) };
+        lines.push(`mod ${item.module}${i} { pub static ${item.mutable ? 'mut ' : ''}${item.name}: ${item.type} = ${literal(item.type)}; }`);
+        statics.push({ ...item, module: `${item.module}${i}` });
+    }
     for (let i = 0; i < 4; i++)
     {
         const parameters = Array.from({ length: random(5) }, anyType);
         const result = anyType();
-        lines.push(define(`f${i}`, parameters, result));
-        functions.push({ name: `f${i}`, parameters, result });
+        const module = `m${i}`;
+        lines.push(`mod ${module} {`, define(`f${i}`, parameters, result), '}');
+        functions.push({ name: `f${i}`, module, parameters, result });
     }
     scope = []; loops = []; names = 0; depth = 0; returns = undefined;
-    lines.push(`fn main() {\n${functions.map(({ name, parameters }) => `    ${name}(${parameters.map(literal).join(', ')});`).join('\n')}\n}`);
+    lines.push(`fn main() {\n${functions.map(({ name, module, parameters }) => `    ${module}::${name}(${parameters.map(literal).join(', ')});`).join('\n')}\n}`);
     return lines.join('\n') + '\n';
 }
 

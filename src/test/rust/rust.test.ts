@@ -65,6 +65,31 @@ describe('Rust extension', () =>
     for (const [name, body, message] of invalid)
         it(`refuses ${name}`, () => assert.throws(() => compile(`fn main() { ${body} }`), message));
 
+    const invalidCrates: [string, string, RegExp][] = [
+        ['a private function', 'mod a { fn f() {} } fn main() { a::f(); }', /'f' is private/],
+        ['a private module on the way', 'mod a { mod b { pub fn f() {} } } fn main() { a::b::f(); }', /cannot find|private/],
+        ['an import of nothing', 'use a::b; mod a {} fn main() {}', /unresolved import 'a::b'/],
+        ['two items of one name', 'fn f() {} fn f() {} fn main() {}', /defined multiple times/],
+        ['a name two globs give', 'mod a { pub fn f() {} } mod b { pub fn f() {} } use a::*; use b::*; fn main() { f(); }', /ambiguous/],
+        ['a mutable static in safe code', 'static mut S: i32 = 1; fn main() { S = 2; }', /needs an 'unsafe' block/],
+        ['an unsafe function in safe code', 'unsafe fn f() {} fn main() { f(); }', /needs an 'unsafe' block/],
+        ['a call in a constant function', 'fn f() -> i32 { 1 } const fn g() -> i32 { f() } fn main() { g(); }', /can only call constant functions/],
+        ['a type alias of itself', 'type A = B; type B = A; fn main() {}', /cycle/],
+        ['code `cfg` leaves out that is not Rust', '#[cfg(windows)] fn f( {} fn main() {}', /expected/],
+    ];
+    for (const [name, source, message] of invalidCrates)
+        it(`refuses ${name}`, () => assert.throws(() => compile(source), message));
+
+    it('knows the flags of rustc, and refuses the others', () =>
+    {
+        const withFlags = (source: string, ...flags: string[]): string => compileRust(source, 'test.rs', toolchain, flags).program;
+        withFlags('fn main() { f(); } #[cfg(fast)] fn f() {}', '--cfg', 'fast', '--edition=2021');
+        // (a word since 2018)
+        withFlags('fn main() { let async = 1; }', '--edition=2015');
+        assert.throws(() => withFlags('fn main() { let async = 1; }', '--edition=2018'), /word of the language/);
+        assert.throws(() => withFlags('fn main() {}', '-O'), /flag '-O' is not supported/);
+    });
+
     it('accepts a variable that has a value on every way', () =>
     {
         compile('fn f(c: bool) -> i32 { let mut x: i32; if c { x = 1; } else { x = 2; } x } fn main() { f(true); }');

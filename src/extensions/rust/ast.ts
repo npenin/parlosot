@@ -75,6 +75,8 @@ export interface UseItem extends Item
     statementKind: 'rust-use';
     path: string[];
     glob?: boolean;
+    /** `use a::{}`: only the path has to exist */
+    empty?: boolean;
     /** `use a::{self}` */
     moduleOnly?: boolean;
     /** starts with `::` */

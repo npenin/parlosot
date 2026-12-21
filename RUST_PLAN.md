@@ -37,8 +37,8 @@ other targets, libraries, several code generation units.
 
 | Phase | File | What it does |
 |---|---|---|
-| `parse` | `syntax.ts`, `operators.ts` | parser plugins; operators are data for the generic `InfixPlugin` and `PrefixPlugin` |
-| `inferType` | `check.ts` | names, types (unification, `i32` / `f64` by default), constants |
+| `parse` | `flags.ts`, `syntax.ts`, `operators.ts` | the command line, then parser plugins; operators are data for the generic `InfixPlugin` and `PrefixPlugin` |
+| `inferType` | `modules.ts`, `check.ts` | modules, `use` and visibility, then names, types (unification, `i32` / `f64` by default), constants |
 | `llvm-lower` | `mir.ts` | `rustc`'s MIR, then the passes of a debug build, in its order |
 | `emit` | `emit.ts`, `start.ts`, `symbols.ts` | LLVM IR objects, `std::rt::lang_start` for this crate, `v0` symbol names and the crate hash |
 | `llvm-serialize` | shared | the renderers of the LLVM backend |
@@ -124,6 +124,20 @@ Each stage ends with a number from the test runner.
 Most refusals are features of the stages above: 3,114 tests stop at their first item that is not `fn`, `const` or
 `extern "C"`, 620 at a command-line flag (`--edition`, `--cfg`, `-C`). Rejecting what `rustc` rejects is cheap while
 most of Rust is refused: the measure that counts is the first line.
+
+### Progress
+
+| Date | Slice | accepted by `rustc`, and here | wrongly accepted |
+|---|---|---|---|
+| 2026-12-21 | baseline | 32 of 5,052 (0.63 %), 10 built and identical | 0 |
+| 2026-12-21 | P1a: modules, `use`, visibility, statics, type aliases, `const fn`, `unsafe fn`, items in functions, `cfg`, `inline` / `cold` / `must_use`, editions, the flags `--edition` `--cfg` `--check-cfg` `--crate-type` `-A` `-W` | 160 (3.17 %), 64 built and identical | 0 |
+
+Next, P1b: `struct`, tuples and inherent `impl` (77 more tests, and aggregates in the generated code: layouts, `memcpy`, how
+they are passed), then P1c: `enum` and `match`, then references. Features are ranked by the tests they unlock; there is no
+single one that unlocks many.
+
+Refused on purpose for now, where `rustc` accepts (never the other way round): importing a name that `*` gives too, doc
+comments in functions, `deny` and `forbid` (they can refuse a program), `inline(always)`.
 
 For scale: `rustc` itself is about 600,000 lines of Rust in `compiler/`. This is a long project; the test runner says how
 far along it is at any time.

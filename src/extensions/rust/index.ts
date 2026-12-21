@@ -44,6 +44,8 @@ export interface RustOutput { program: string; allocator: string; /** a library:
 export function compileRust(source: string, sourcePath: string, toolchain: Toolchain, flags: string[] = []): RustOutput
 {
     const crate = crateOptions(flags);
+    if (!/^\w+$/.test(crateNameOf(sourcePath)))
+        throw new Error(`invalid character in crate name: '${crateNameOf(sourcePath)}'`);
     const loader = new ExtensionLoader<any>();
     loader.registerExtension(createRustExtension({ toolchain, source, sourcePath, crateName: crateNameOf(sourcePath), crate }));
     const compiler = new Compiler<any, LLVMIRModule>({ loader, source: sourcePath });

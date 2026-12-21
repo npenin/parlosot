@@ -5,7 +5,7 @@ use shapes::inner::*;
 use std::process;
 #[cfg(target_os = "macos")] const OS: i32 = 1;
 #[cfg(not(target_os = "macos"))] const OS: i32 = 2;
-#[cfg(any(windows, all(unix, not(debug_assertions))))] fn gone() -> i32 { "not even checked" }
+#[cfg(any(windows, all(unix, not(debug_assertions))))] fn gone() -> i32 { missing(not, checked) }
 mod shapes {
     pub type Length = i32;
     pub(crate) const SCALE: Length = 1 << 3 | 1;

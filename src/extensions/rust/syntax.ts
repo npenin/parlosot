@@ -19,6 +19,10 @@ const lintAttribute = new RegExp(String.raw`(?:allow|warn|expect)\s*\(\s*(?:${li
 /** how an item can start (in a block, where an expression can too) */
 const itemWord = /(?:pub|fn|static|mod|use|extern)\b|const\s+(?!\{)|unsafe\s+(?:fn|extern)\b|type\s+\w/y;
 
+/** conditions stable Rust refuses */
+export const gatedConfiguration = new Set(['overflow_checks', 'ub_checks', 'sanitize', 'sanitizer_cfi_generalize_pointers', 'sanitizer_cfi_normalize_integers', 'relocation_model',
+    'target_thread_local', 'target_has_atomic_equal_alignment', 'target_has_atomic_load_store', 'target_has_reliable_f16', 'target_has_reliable_f128', 'target_object_format', 'version', 'emscripten_wasm_eh', 'contract_checks', 'fmt_debug', 'rustfmt', 'clippy', 'bootstrap']);
+
 /** what the command line and the attributes of the file say about the crate */
 export interface CrateOptions
 {
@@ -201,7 +205,7 @@ class Reader
     private letStatement(start: SourceSpan['start']): LetStatement
     {
         const mutable = this.word('mut');
-        const name = this.word('_') ? '_' : this.binding();
+        const name = !mutable && this.word('_') ? '_' : this.binding();
         const type = this.read(':') ? this.type() : undefined;
         const init = this.read('=') ? this.expression() : undefined;
         this.expect(';');
@@ -316,6 +320,8 @@ class Reader
                 this.fail("'not' takes one condition");
             return name === 'all' ? parts.every(Boolean) : name === 'any' ? parts.some(Boolean) : !parts[0];
         }
+        if (gatedConfiguration.has(name) || ['crate', 'self', 'super', 'Self'].includes(name))
+            this.fail(`the condition '${name}' is not supported`);
         if (this.matches(/\(/y))
             this.fail(`the condition '${name}(…)' is not supported`);
         if (name === 'true' || name === 'false')
@@ -326,19 +332,6 @@ class Reader
             return this.crate.cfg.has(`${name}="${value}"`);
         }
         return this.crate.cfg.has(name);
-    }
-
-    /** skips an item whose `cfg` is false: up to its `;` or the end of its braces */
-    private skipItem(): void
-    {
-        for (let depth = 0; ;)
-        {
-            const token = this.exec(/"(?:\\[\s\S]|[^"\\])*"|'(?:\\.[^']*|[^'\\])'|[^{};"']+|[{};']/y)?.[0] ?? this.fail('expected an item');
-            if (token === '{')
-                depth++;
-            else if (token === '}' && --depth <= 0 || token === ';' && depth === 0)
-                return depth < 0 ? this.fail('expected an item') : undefined;
-        }
     }
 
     private visibility(): Visibility
@@ -354,7 +347,8 @@ class Reader
     {
         if (!attributes.present)
         {
-            this.skipItem();
+            // (it is not part of the program, but has to be written correctly)
+            this.item({ present: true });
             return [];
         }
         const start = this.position();
@@ -451,6 +445,8 @@ class Reader
         if (this.read('{'))
         {
             const uses: UseItem[] = [];
+            if (this.read('}'))
+                return prefix.length ? [{ statementKind: 'rust-use', name: '', path: prefix, glob: true, empty: true, loc: this.span(start) }] : [];
             while (!this.read('}'))
             {
                 uses.push(...this.useTree(prefix, this.position()));
@@ -484,7 +480,7 @@ class Reader
             if (this.read('...'))
                 this.fail('variadic functions are not supported');
             const mutable = this.word('mut');
-            const parameter = this.word('_') ? '_' : this.binding();
+            const parameter = !mutable && this.word('_') ? '_' : this.binding();
             this.expect(':');
             parameters.push({ name: parameter, mutable, type: this.type() });
             if (!this.read(','))
@@ -512,6 +508,9 @@ const itemStart = /^\s*(?:(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/|#!?\[[^\]]*\])\s*)*(?:p
 function checkDocComments(reader: Reader): void
 {
     const text = reader.source.string;
+    const bidirectional = text.search(/[\u202a-\u202e\u2066-\u2069]/);
+    if (bidirectional >= 0)
+        reader.fail('a character here changes the direction text is shown in');
     // (once per text: the parser asks this plugin for each item)
     const key = reader.source as unknown as { string: string };
     if (checkedTexts.has(key) || reader.source.offset > 0 && /\S/.test(text.slice(0, reader.source.offset).replace(/\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '')))
