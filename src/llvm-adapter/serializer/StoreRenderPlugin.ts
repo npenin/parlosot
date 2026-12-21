@@ -9,6 +9,6 @@ export class StoreRenderPlugin extends BaseInstructionRenderPlugin<'store'>
     constructor() { super('store'); }
     handle(node: Extract<LLVMIRInstruction, { kind: 'store'; }>, context: PipelineContext<'llvm-serialize'>, walker: LLVMNodeRenderer): PipelineRunResult<string>
     {
-        return context.pass(`store ${walker.renderType(node.value.type || { kind: 'i32' })} ${walker.renderValue(node.value)}, ${walker.renderType(node.ptr.type || { kind: 'ptr', to: { kind: 'i32' } })} ${walker.renderValue(node.ptr)}`);
+        return context.pass(`store ${walker.renderType(node.value.type || { kind: 'i32' })} ${walker.renderValue(node.value)}, ${walker.renderType(node.ptr.type || { kind: 'ptr', to: { kind: 'i32' } })} ${walker.renderValue(node.ptr)}${node.align ? `, align ${node.align}` : ''}`);
     }
 }

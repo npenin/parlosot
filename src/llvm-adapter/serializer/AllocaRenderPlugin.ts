@@ -9,6 +9,6 @@ export class AllocaRenderPlugin extends BaseInstructionRenderPlugin<'alloca'>
     constructor() { super('alloca'); }
     handle(node: Extract<LLVMIRInstruction, { kind: 'alloca'; }>, context: PipelineContext<'llvm-serialize'>, walker: LLVMNodeRenderer): PipelineRunResult<string>
     {
-        return context.pass(`%${node.result} = alloca ${walker.renderType(node.type)}`);
+        return context.pass(`%${node.result} = alloca ${walker.renderType(node.type)}${node.align ? `, align ${node.align}` : ''}`);
     }
 }

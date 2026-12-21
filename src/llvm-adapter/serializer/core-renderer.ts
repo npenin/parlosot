@@ -36,7 +36,10 @@ export class LLVMNodeRenderEngine extends PhaseHolder<LLVMIRType, 'llvm-serializ
                 ? (type.name.startsWith('%') ? type.name : `%${type.name}`)
                 : `{ ${(type.fields ? [...type.fields.values()] : []).map(field => this.renderType(field)).join(', ') || ''} }`;
         if (type.kind === 'type')
-            return `{ ${type.fields?.map(field => this.renderType(field)).join(', ') || ''} }`;
+        {
+            const fields = `{ ${type.fields?.map(field => this.renderType(field)).join(', ') || ''} }`;
+            return type.packed ? `<${fields}>` : fields;
+        }
         if (type.kind === 'function')
             return `${this.renderType(type.returnType)} (${type.parameters.map(param => this.renderType(param.type)).join(', ')})`;
         if (type.kind === 'u8')
@@ -86,6 +89,17 @@ export class LLVMNodeRenderEngine extends PhaseHolder<LLVMIRType, 'llvm-serializ
             case 'const-null':
                 // an array or struct has no `null`: all zero bytes (also the empty value of a struct held by value)
                 return value.type.kind === 'array' || value.type.kind === 'struct' ? 'zeroinitializer' : 'null';
+            case 'const-digits':
+                return value.digits;
+            case 'const-bytes':
+                return `c"${value.bytes.map(byte => '\\' + (byte < 16 ? '0' : '') + byte.toString(16).toUpperCase()).join('')}"`;
+            case 'const-struct':
+            {
+                const fields = `{ ${value.fields.map(field => `${this.renderType(field.type)} ${this.renderValue(field)}`).join(', ')} }`;
+                return value.type.kind === 'type' && value.type.packed ? `<${fields}>` : fields;
+            }
+            case 'const-poison':
+                return 'poison';
             case 'var':
                 return value.name.startsWith('@') ? value.name : `@${value.name}`;
             case 'ssa':

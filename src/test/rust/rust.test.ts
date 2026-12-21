@@ -1,0 +1,102 @@
+/**
+ * Rust as an extension (`src/extensions/rust/`, RUST_PLAN.md): the programs of `programs/` give the same executable as
+ * `rustc`, byte for byte, and what is not in the subset, or not Rust, is an error.
+ */
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { buildRust, compileRust, cratePath, findToolchain, type Toolchain } from '../../extensions/rust/index.js';
+
+// (this file runs from `dist/test/rust/`)
+const programs = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../src/test/rust/programs');
+
+/** enough of a toolchain to write IR: no Rust has to be installed */
+const toolchain: Toolchain = { version: '1.97.1 (8bab26f4f 2026-07-14) (Homebrew)', std: 'Cs1_3std', core: 'Cs2_4core', rustc: 'Cs3_7___rustc', libraries: [] };
+const compile = (source: string): string => compileRust(source, 'test.rs', toolchain).program;
+
+/** why the bytes cannot be compared here: they need the same LLVM on both sides */
+function cannotCompare(): string | false
+{
+    if (process.platform !== 'darwin' || process.arch !== 'arm64')
+        return 'only aarch64-apple-darwin is supported';
+    const version = (program: string, ...args: string[]): string | undefined =>
+        /LLVM version:? (\d+\.\d+\.\d+)/.exec(spawnSync(program, args, { encoding: 'utf8' }).stdout ?? '')?.[1];
+    const [rust, llc] = [version('rustc', '-vV'), version('llc', '--version')];
+    return !rust ? 'rustc is not installed' : rust !== llc ? `rustc has LLVM ${rust}, llc is ${llc}` : false;
+}
+
+describe('Rust extension', () =>
+{
+    it('gives a crate the hash rustc gives it', () =>
+    {
+        assert.equal(cratePath('t', toolchain.version), 'Cs4LDiVsrbEjz_1t');
+        assert.equal(cratePath('n', toolchain.version), 'CshcjMnJMxTQ7_1n');
+    });
+
+    it('reads `||` after an operand of a tighter operator as one symbol, not as `|`', () =>
+    {
+        assert.match(compile('fn f(x: i32) -> i32 { if x > 0 || x < -5 { 1 } else { 2 } } fn main() { f(1); }'), /icmp sgt i32/);
+    });
+
+    it('reads a prefix operator after an infix one of the same symbol', () =>
+    {
+        assert.match(compile('fn f(x: i32) -> i32 { 1 + -x } fn main() { f(1); }'), /sub i32 0, %/);
+    });
+
+    const invalid: [string, string, RegExp][] = [
+        ['a wrong type', 'let x: i32 = true;', /mismatched types: expected 'i32', found 'bool'/],
+        ['an unknown name', 'y;', /cannot find 'y'/],
+        ['a second value for an immutable variable', 'let x = 1; x = 2;', /cannot assign twice/],
+        ['an unsigned negation', 'let x: u32 = -1;', /cannot apply unary operator '-'/],
+        ['a literal out of range', 'let x: u8 = 300;', /literal out of range/],
+        ['a variable read before it has a value', 'let mut x: i32; let y = x;', /used before it has a value/],
+        ['a variable that has a value on one way only', 'let mut x: i32; if 1 < 2 { x = 1; } let y = x;', /used before it has a value/],
+        ['chained comparisons', 'let a = 1; a < 2 == true;', /cannot be chained/],
+        ['a keyword as a name', 'let fn = 1;', /word of the language/],
+        ['two integer types', '1i32 + 1i64;', /no implementation for 'i32 \+ i64'/],
+        ['a condition that is no bool', 'if 1 { }', /expected 'bool'/],
+        ['a macro', 'println!("hi");', /macros are not supported/],
+        ['match', 'match 1 { _ => {} }', /'match' is not supported/],
+    ];
+    for (const [name, body, message] of invalid)
+        it(`refuses ${name}`, () => assert.throws(() => compile(`fn main() { ${body} }`), message));
+
+    it('accepts a variable that has a value on every way', () =>
+    {
+        compile('fn f(c: bool) -> i32 { let mut x: i32; if c { x = 1; } else { x = 2; } x } fn main() { f(true); }');
+    });
+
+    describe('executables are byte-identical to those of rustc', { skip: cannotCompare() }, () =>
+    {
+        for (const file of readdirSync(programs))
+            it(file, () =>
+            {
+                const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-test-'));
+                const start = process.cwd();
+                try
+                {
+                    const name = path.basename(file, '.rs');
+                    for (const side of ['rustc', 'ours'])
+                    {
+                        mkdirSync(path.join(directory, side));
+                        copyFileSync(path.join(programs, file), path.join(directory, side, file));
+                    }
+                    execFileSync('rustc', ['-Awarnings', file, '-o', name], { cwd: path.join(directory, 'rustc'), stdio: 'pipe' });
+                    // (the path of the source is in the program: both are built from its folder)
+                    process.chdir(path.join(directory, 'ours'));
+                    buildRust(file, name, findToolchain());
+                    const [expected, actual] = ['rustc', 'ours'].map(side => readFileSync(path.join(directory, side, name)));
+                    assert.ok(expected!.equals(actual!), `${file}: the executables differ`);
+                }
+                finally
+                {
+                    process.chdir(start);
+                    rmSync(directory, { recursive: true, force: true });
+                }
+            });
+    });
+});

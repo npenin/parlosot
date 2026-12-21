@@ -86,7 +86,7 @@ export class PrefixPlugin<TExpression extends Located & ExpressionLite = Located
         // just evaluated per matched operator GROUP instead of against one
         // static value, since different symbols matched by this same
         // plugin instance can have entirely different precedence.
-        const eligible = allMatches?.filter(group => group.operators.some(op => op.type == 'prefix') && group.operators[0]!.precedence > (minPrecedence ?? 0));
+        const eligible = allMatches?.filter(group => group.operators.some(op => op.type == 'prefix' && op.precedence > (minPrecedence ?? 0)));
 
         this.cachedOperators = { offset: source.offset, result: eligible?.map(match => ({ ...match, operators: match.operators.filter(op => op.type === 'prefix') })) };
 

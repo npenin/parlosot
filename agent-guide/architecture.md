@@ -80,6 +80,7 @@ src/
   extensions/                ★ Extension bundles (lists of plugin instances)
     base.ts, math.ts, logic.ts, core-statements.ts, typescript.ts, llvm.ts,
                              javascript.ts, decorators.ts, wasm-interop.ts, native-class.ts (empty shim), presets.ts
+    rust/                    A subset of Rust with its own phases, byte-identical to rustc's debug builds (RUST_PLAN.md)
 
   stdlib/*.d.ts              Type declarations for libc and number brands
   test/                      node:test suites (+ test/turtle/: a toy "turtle graphics" DSL built from plugins)
