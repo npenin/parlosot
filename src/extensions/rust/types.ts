@@ -1,9 +1,21 @@
 /** The types of the Rust subset, and the variables inference solves them with. */
+import type { SourceSpan } from '../../parser/types.js';
+
 export type RustType =
     | { kind: 'int'; name: string; bits: number; signed: boolean }
     | { kind: 'float'; name: string; bits: 32 | 64 }
     | { kind: 'bool' | 'char' | 'unit' | 'never'; name: string }
+    | NamedType
     | TypeVariable;
+
+/** a type as the program writes it, until the checker finds what its path names */
+export interface NamedType
+{
+    kind: 'path';
+    name: string;
+    path: string[];
+    loc: SourceSpan;
+}
 
 /** a type not known yet; a literal's can only become an integer (or a float) */
 export interface TypeVariable

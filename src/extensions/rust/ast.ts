@@ -1,5 +1,6 @@
 import type { BinaryExpression, ExpressionLite, UnaryExpression } from '../../parser/expressions/index.js';
 import type { SourcePosition, SourceSpan } from '../../parser/types.js';
+import type { Module } from './modules.js';
 import type { RustOperator } from './operators.js';
 import type { RustType } from './types.js';
 
@@ -13,25 +14,74 @@ export interface Local
     parameter: boolean;
 }
 
-export interface FunctionItem
+/** who can name an item: everyone (`pub`), a module and what is in it (`pub(super)`), or, without it, its own module */
+export type Visibility = 'pub' | string[] | undefined;
+
+interface Item
+{
+    name: string;
+    visibility?: Visibility;
+    /** the symbol of what is generated for it, set when the items are collected */
+    symbol?: string;
+    /** the module it is written in: where its paths start */
+    module?: Module;
+    loc: SourceSpan;
+}
+
+export interface FunctionItem extends Item
 {
     statementKind: 'rust-fn';
-    name: string;
+    unsafe?: boolean;
+    /** `const fn` */
+    constant?: boolean;
+    inline?: 'hint' | 'never';
+    cold?: boolean;
     parameters: { name: string; mutable: boolean; type: RustType; local?: Local }[];
     returnType: RustType;
     /** none for a C function (`extern "C" { fn f(); }`) */
     body?: Block;
-    loc: SourceSpan;
 }
 
-export interface ConstantItem
+export interface ConstantItem extends Item
 {
     statementKind: 'rust-const';
-    name: string;
     type: RustType;
     value: Expression;
-    loc: SourceSpan;
 }
+
+export interface StaticItem extends Item
+{
+    statementKind: 'rust-static';
+    mutable: boolean;
+    type: RustType;
+    value: Expression;
+}
+
+export interface TypeAlias extends Item
+{
+    statementKind: 'rust-type';
+    type: RustType;
+}
+
+export interface ModuleItem extends Item
+{
+    statementKind: 'rust-mod';
+    items: RustItem[];
+}
+
+/** one name (or `*`) a `use` brings in; `use a::{b, c as d}` is two */
+export interface UseItem extends Item
+{
+    statementKind: 'rust-use';
+    path: string[];
+    glob?: boolean;
+    /** `use a::{self}` */
+    moduleOnly?: boolean;
+    /** starts with `::` */
+    global?: boolean;
+}
+
+export type RustItem = FunctionItem | ConstantItem | StaticItem | TypeAlias | ModuleItem | UseItem;
 
 export interface LetStatement
 {
@@ -56,6 +106,10 @@ export interface Block
 {
     type: 'rust-block';
     statements: (LetStatement | ExpressionStatement)[];
+    /** the items of the block: they are visible in all of it */
+    items?: RustItem[];
+    /** where the names of those items are */
+    scope?: Module;
     tail?: Expression;
     /** `unsafe { … }`: the only place that may call a C function */
     unsafe?: boolean;
@@ -78,7 +132,7 @@ export type Expression =
     | { type: 'rust-return'; value?: Expression; loc: SourceSpan }
     | Block;
 
-export type RustNode = Expression | Binary | Unary | FunctionItem | ConstantItem | LetStatement | ExpressionStatement;
+export type RustNode = Expression | Binary | Unary | RustItem | LetStatement | ExpressionStatement;
 
 /** where an expression starts: the generic infix plugin records where its operator is */
 export function startOf(node: unknown): SourcePosition

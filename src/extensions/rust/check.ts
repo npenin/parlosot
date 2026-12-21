@@ -1,25 +1,38 @@
 /** Phase `inferType`: names, types and constants of a Rust program. */
-import type { Binary, Block, ConstantItem, Expression, FunctionItem, LetStatement, Local, Unary } from './ast.js';
+import type { Binary, Block, ConstantItem, Expression, FunctionItem, LetStatement, Local, StaticItem, Unary } from './ast.js';
 import { startOf } from './ast.js';
+import type { PathElement } from './symbols.js';
+import type { CrateOptions } from './syntax.js';
 import type { SourceSpan } from '../../parser/types.js';
-import { type LibraryFunction, libraryFunctions } from './known.js';
+import { type Constant, Crate, Module, type Static, type Value } from './modules.js';
 import { on, type RustContext, RustPhaseRoot, type Visit } from './phase.js';
 import { bitsOf, boolType, charType, finalType, isZeroSized, neverType, resolve, type RustType, unify, unitType, variable, wrap } from './types.js';
 
 export type ConstantValue = bigint | number | boolean;
-export interface Constant { kind: 'constant'; item: ConstantItem; type: RustType; value?: ConstantValue }
-export interface CrateFunction { kind: 'function'; item: FunctionItem }
-export type Binding = Local | Constant | CrateFunction | LibraryFunction;
+/** `i32::MAX`: a constant of a type */
+export interface TypeConstant { kind: 'type-constant'; type: RustType; value: ConstantValue }
+export type Binding = Local | Value | TypeConstant;
+
+/** a block being checked: its variables, and its items when it has some */
+interface Scope { locals: Map<string, Local>; module?: Module }
 
 interface LoopScope { label?: string; type: RustType; breaks: boolean; value: boolean; inCondition?: boolean }
 
 export class CheckState
 {
+    constructor(readonly cratePath: string, readonly options: CrateOptions) { }
+
     readonly types = new Map<unknown, RustType>();
     /** what each path stands for */
     readonly bindings = new Map<unknown, Binding>();
-    readonly items = new Map<string, Constant | CrateFunction>();
-    scopes: Map<string, Local>[] = [];
+    crate!: Crate;
+    /** the function `main` */
+    main?: FunctionItem;
+    scopes: Scope[] = [];
+    /** where the paths of what is being checked start */
+    module!: Module;
+    /** in a `const fn` */
+    constant = false;
     loops: LoopScope[] = [];
     returnType: RustType = unitType;
     unsafe = 0;
@@ -117,8 +130,10 @@ function operatorType(node: Binary, left: RustType, right: RustType, context: Co
 function assignable(target: Expression, state: CheckState, context: Context): void
 {
     const binding = state.bindings.get(target);
+    if (binding?.kind === 'static' && binding.item.mutable)
+        return;
     if (binding?.kind !== 'local')
-        context.reportRecoverableError('this cannot be assigned: only local variables can', startOf(target));
+        context.reportRecoverableError('this cannot be assigned: only variables can', startOf(target));
     else if (!binding.mutable)
         context.reportRecoverableError(`cannot assign twice to immutable variable '${binding.name}'`, startOf(target));
 }
@@ -126,7 +141,7 @@ function assignable(target: Expression, state: CheckState, context: Context): vo
 /** a name in a pattern that already stands for a constant or a variant is that value, not a new variable */
 function bindable(name: string, state: CheckState, context: Context, at: SourceSpan): void
 {
-    if (state.items.get(name)?.kind === 'constant' || preludeValues.has(name))
+    if (name !== '_' && (state.crate.constantNamed(name, state.scopes.findLast(scope => scope.module)?.module ?? state.module) || preludeValues.has(name)))
         context.reportRecoverableError(`'${name}' is a constant or a variant here, not a new variable: such patterns are not supported`, at);
 }
 
@@ -136,7 +151,8 @@ const preludeValues = new Set(['None', 'Some', 'Ok', 'Err']);
 function declare(state: CheckState, name: string, type: RustType, mutable: boolean, parameter: boolean): Local
 {
     const local: Local = { kind: 'local', name, type, mutable, parameter };
-    state.scopes.at(-1)!.set(name, local);
+    if (name !== '_')
+        state.scopes.at(-1)!.locals.set(name, local);
     return local;
 }
 
@@ -177,28 +193,86 @@ function evaluate(node: Expression, state: CheckState, context: Context): Consta
     if (inner.type === 'rust-path')
     {
         const binding = state.bindings.get(inner);
-        return binding?.kind === 'constant' ? constantValue(binding, state, context) : fail('not a constant');
+        return binding?.kind === 'constant' ? constantValue(binding, state, context) : binding?.kind === 'type-constant' ? binding.value : fail('not a constant');
     }
     if ('overloads' in inner)
     {
         const { rule, mir } = inner.overloads[0]!.rust;
         if ('operand' in inner && rule === 'negation')
             return fit(-(evaluate(inner.operand as unknown as Expression, state, context) as number));
-        if ('left' in inner && rule === 'arithmetic')
+        if ('operand' in inner)
         {
-            const left = evaluate(inner.left as unknown as Expression, state, context) as bigint;
-            const right = evaluate(inner.right as unknown as Expression, state, context) as bigint;
-            if ((mir === 'Div' || mir === 'Rem') && right === 0n)
-                return fail('this constant divides by zero');
-            return fit(mir === 'Add' ? left + right : mir === 'Sub' ? left - right : mir === 'Mul' ? left * right : mir === 'Div' ? left / right : left % right);
+            const operand = evaluate(inner.operand as unknown as Expression, state, context);
+            return typeof operand === 'boolean' ? !operand : type.kind === 'int' ? wrap(~(operand as bigint), type.bits, type.signed) : fail('this constant expression is not supported');
         }
+        const left = evaluate(inner.left as unknown as Expression, state, context);
+        if (rule === 'cast')
+            return convertConstant(left, state.typeOf(inner.left), type);
+        // (the right side of `false && …` is not evaluated)
+        if (rule === 'logical' && left === (mir === 'Or'))
+            return left;
+        const right = evaluate(inner.right as unknown as Expression, state, context);
+        if (rule === 'logical')
+            return right;
+        if (rule === 'comparison')
+            return mir === 'Eq' ? left === right : mir === 'Ne' ? left !== right : mir === 'Lt' ? left < right : mir === 'Le' ? left <= right : mir === 'Gt' ? left > right : left >= right;
+        if (typeof left === 'boolean' && rule === 'bitwise')
+            return mir === 'BitAnd' ? left && right as boolean : mir === 'BitOr' ? left || right as boolean : left !== right;
+        if (typeof left === 'number' && typeof right === 'number' && rule === 'arithmetic')
+            return fit(mir === 'Add' ? left + right : mir === 'Sub' ? left - right : mir === 'Mul' ? left * right : mir === 'Div' ? left / right : left % right);
+        if (typeof left === 'bigint' && typeof right === 'bigint' && type.kind === 'int')
+            switch (mir)
+            {
+                case 'Add': return fit(left + right);
+                case 'Sub': return fit(left - right);
+                case 'Mul': return fit(left * right);
+                case 'Div':
+                case 'Rem':
+                    if (right === 0n)
+                        return fail('this constant divides by zero');
+                    if (right === -1n && left === -(1n << BigInt(type.bits - 1)))
+                        return fail('this constant overflows its type');
+                    return mir === 'Div' ? left / right : left % right;
+                case 'BitAnd': return left & right;
+                case 'BitOr': return left | right;
+                case 'BitXor': return left ^ right;
+                case 'Shl':
+                case 'Shr':
+                    if (right < 0n || right >= BigInt(type.bits))
+                        return fail('this constant overflows its type');
+                    return mir === 'Shl' ? wrap(left << right, type.bits, type.signed) : left >> right;
+            }
     }
     return fail('this constant expression is not supported');
 }
 
-const evaluating = new Set<Constant>();
+/** `as` on a constant */
+function convertConstant(value: ConstantValue, from: RustType, to: RustType): ConstantValue
+{
+    if (to.kind === 'float')
+    {
+        const number = Number(value);
+        return to.bits === 32 ? Math.fround(number) : number;
+    }
+    if (to.kind !== 'int')
+        return value;
+    if (from.kind !== 'float')
+        return wrap(BigInt(value), to.bits, to.signed);
+    // (out of range: the nearest value; NaN: 0)
+    const largest = (1n << BigInt(to.bits - (to.signed ? 1 : 0))) - 1n;
+    const smallest = to.signed ? -largest - 1n : 0n;
+    const number = value as number;
+    if (Number.isNaN(number))
+        return 0n;
+    if (!Number.isFinite(number))
+        return number > 0 ? largest : smallest;
+    const whole = BigInt(Math.trunc(number));
+    return whole > largest ? largest : whole < smallest ? smallest : whole;
+}
 
-export function constantValue(constant: Constant, state: CheckState, context: Context): ConstantValue
+const evaluating = new Set<Constant | Static>();
+
+export function constantValue(constant: Constant | Static, state: CheckState, context: Context): ConstantValue
 {
     if (constant.value === undefined)
     {
@@ -214,34 +288,119 @@ export function constantValue(constant: Constant, state: CheckState, context: Co
     return constant.value;
 }
 
+/** gives the items of each block of a function a scope of their own, in the order they are written */
+function collectBlocks(node: unknown, module: Module, path: PathElement[], crate: Crate): void
+{
+    if (typeof node !== 'object' || node === null)
+        return;
+    const block = node as Block;
+    if (block.type === 'rust-block' && block.items)
+    {
+        const scope = block.scope = new Module('', module, path, true);
+        const parts = [...block.items, ...block.statements, ...block.tail ? [block.tail] : []].sort((a, b) => startOf(a).offset! - startOf(b).offset!);
+        for (const part of parts)
+        {
+            if (!(block.items as unknown[]).includes(part))
+            {
+                collectBlocks(part, scope, path, crate);
+                continue;
+            }
+            const before = crate.functions.length;
+            crate.collect([part as FunctionItem], scope);
+            for (const item of crate.functions.slice(before))
+                if (item.body)
+                    collectBlocks(item.body, item.module!, crate.paths.get(item)!, crate);
+        }
+        return;
+    }
+    for (const [key, value] of Object.entries(node))
+        if (key !== 'loc' && key !== 'module' && key !== 'scope' && key !== 'overloads' && key !== 'parenthesis')
+            for (const part of Array.isArray(value) ? value : [value])
+                collectBlocks(part, module, path, crate);
+}
+
+function modulesOf(module: Module): Module[]
+{
+    return [module, ...[...module.types.values()].flatMap(({ target, glob }) => target.kind === 'module' && target.parent === module && !glob ? modulesOf(target) : [])];
+}
+
+const moduleHere = (state: CheckState): Module => state.scopes.findLast(scope => scope.module)?.module ?? state.module;
+
+/** what a path names: the variables and items of the blocks around it, innermost first, then those of the module */
+function resolvePath(path: string[], at: SourceSpan, state: CheckState): Binding | undefined
+{
+    if (path.length === 1)
+        for (const scope of state.scopes.toReversed())
+        {
+            const local = scope.locals.get(path[0]!);
+            if (local)
+                return local;
+            if (scope.module?.values.has(path[0]!))
+                break;
+        }
+    const constant = state.crate.typeConstant(path, moduleHere(state));
+    return constant ? { kind: 'type-constant', ...constant } : state.crate.value(path, moduleHere(state), at);
+}
+
+function checkConstant(node: ConstantItem | StaticItem, state: CheckState, visit: (node: unknown) => RustType, context: Context): RustType
+{
+    state.module = node.module!;
+    state.scopes = [];
+    state.constant = true;
+    state.unsafe = 0;
+    expect(visit(node.value), node.type, node.value, context);
+    return unitType;
+}
+
 export const checkPlugins = [
     check('program', (node, state, visit, context) =>
     {
-        for (const item of node.statements as (FunctionItem | ConstantItem)[])
+        const crate = state.crate = new Crate(state.cratePath, state.options.edition, (message, at) => void context.reportRecoverableError(message, at));
+        crate.collect(node.statements, crate.root);
+        for (const item of [...crate.functions])
+            if (item.body)
+                collectBlocks(item.body, item.module!, crate.paths.get(item)!, crate);
+        crate.import();
+        // the types of the signatures, before anything uses them
+        for (const item of crate.functions)
         {
-            if (state.items.has(item.name))
-                context.reportRecoverableError(`'${item.name}' is defined several times`, item.loc);
-            state.items.set(item.name, item.statementKind === 'rust-fn' ? { kind: 'function', item } : { kind: 'constant', item, type: item.type });
+            item.returnType = crate.type(item.returnType, item.module!);
+            for (const parameter of item.parameters)
+                parameter.type = crate.type(parameter.type, item.module!);
         }
-        for (const item of node.statements)
+        for (const constant of [...crate.constants, ...crate.statics])
+        {
+            constant.type = constant.item.type = crate.type(constant.item.type, constant.item.module!);
+            if (constant.type.kind === 'never' || constant.kind === 'static' && isZeroSized(constant.type))
+                context.reportRecoverableError(`a constant of type '${constant.type.name}' is not supported`, constant.item.loc);
+        }
+        for (const module of modulesOf(crate.root))
+            for (const { target } of module.types.values())
+                if (target.kind === 'alias')
+                    crate.type(target.type, target.module);
+        if (!context.success)
+            return unitType;
+        for (const item of [...crate.constants.map(({ item }) => item), ...crate.statics.map(({ item }) => item), ...crate.functions])
             visit(item);
-        const main = state.items.get('main');
-        if (main?.kind !== 'function' || !main.item.body || main.item.parameters.length || main.item.returnType.kind !== 'unit')
-            context.reportRecoverableError("the program needs a 'fn main()' without parameters and result", node.loc);
+        const main = crate.root.values.get('main')?.target;
+        if (state.options.crateType === undefined || state.options.crateType === 'bin')
+        {
+            if (main?.kind !== 'function' || !main.item.body || main.item.parameters.length || main.item.returnType.kind !== 'unit' || main.item.module !== crate.root
+                || main.item.unsafe || main.item.inline || main.item.cold)
+                context.reportRecoverableError("the program needs a 'fn main()' without parameters and result", node.loc);
+            else
+                state.main = main.item;
+        }
         for (const check of state.later)
             check();
         if (context.success)
-            for (const item of state.items.values())
-                if (item.kind === 'constant')
-                    constantValue(item, state, context);
+            for (const item of [...crate.constants, ...crate.statics])
+                constantValue(item, state, context);
         return unitType;
     }),
 
-    check('rust-const', (node: ConstantItem, _state, visit, context) =>
-    {
-        expect(visit(node.value), node.type, node.value, context);
-        return unitType;
-    }),
+    check('rust-const', (node: ConstantItem, state, visit, context) => checkConstant(node, state, visit, context)),
+    check('rust-static', (node: StaticItem, state, visit, context) => checkConstant(node, state, visit, context)),
 
     check('rust-fn', (node: FunctionItem, state, visit, context) =>
     {
@@ -252,13 +411,16 @@ export const checkPlugins = [
                     context.reportRecoverableError(`'${type.name}' is not supported in a C function`, node.loc);
             return unitType;
         }
-        state.scopes = [new Map()];
+        state.module = node.module!;
+        state.scopes = [{ locals: new Map() }];
         state.loops = [];
         state.returnType = node.returnType;
+        state.constant = !!node.constant;
+        state.unsafe = node.unsafe ? 1 : 0;
         const names = new Set<string>();
         for (const parameter of node.parameters)
         {
-            if (names.has(parameter.name))
+            if (parameter.name !== '_' && names.has(parameter.name))
                 context.reportRecoverableError(`identifier '${parameter.name}' is bound more than once in this parameter list`, node.loc);
             names.add(parameter.name);
             bindable(parameter.name, state, context, node.loc);
@@ -271,7 +433,7 @@ export const checkPlugins = [
 
     check('rust-block', (node: Block, state, visit, context) =>
     {
-        state.scopes.push(new Map());
+        state.scopes.push({ locals: new Map(), ...(node.scope ? { module: node.scope } : {}) });
         if (node.unsafe)
             state.unsafe++;
         let diverges = false;
@@ -288,7 +450,9 @@ export const checkPlugins = [
     check('rust-let', (node: LetStatement, state, visit, context) =>
     {
         bindable(node.name, state, context, node.loc);
-        const type = node.type ?? variable('any');
+        const type = node.type ? state.crate.type(node.type, moduleHere(state)) : variable('any');
+        if (node.name === '_' && !node.init)
+            context.reportRecoverableError("'let _;' is not supported", node.loc);
         const init = node.init && visit(node.init);
         if (init)
             expect(init, type, node.init, context);
@@ -323,16 +487,19 @@ export const checkPlugins = [
     check('rust-path', (node, state, _visit, context) =>
     {
         const name = node.path.join('::');
-        const binding = node.path.length === 1
-            ? state.scopes.findLast(scope => scope.has(name))?.get(name) ?? state.items.get(name)
-            : libraryFunctions.find(candidate => candidate.path.join('::') === name);
-        if (!binding)
-            context.reportRecoverableError(`cannot find '${name}' in this scope`, node.loc);
-        else
+        const binding = resolvePath(node.path, node.loc, state);
+        if (binding)
             state.bindings.set(node, binding);
+        if (binding?.kind === 'static')
+        {
+            if (binding.item.mutable && !state.unsafe)
+                context.reportRecoverableError(`use of the mutable static '${name}' needs an 'unsafe' block`, node.loc);
+            if (state.constant)
+                context.reportRecoverableError(`a constant function cannot use the static '${name}'`, node.loc);
+        }
         if ((binding?.kind === 'function' || binding?.kind === 'library') && !state.callees.has(node))
             context.reportRecoverableError(`a function used as a value is not supported: '${name}'`, node.loc);
-        return binding?.kind === 'local' || binding?.kind === 'constant' ? binding.type : variable('any');
+        return binding && 'type' in binding ? binding.type : variable('any');
     }),
 
     check('rust-call', (node, state, visit, context) =>
@@ -349,8 +516,10 @@ export const checkPlugins = [
         }
         const [parameters, returnType] = binding.kind === 'function'
             ? [binding.item.parameters.map(parameter => parameter.type), binding.item.returnType] : [binding.parameters, binding.returnType];
-        if (binding.kind === 'function' && !binding.item.body && !state.unsafe)
-            context.reportRecoverableError(`call to C function '${binding.item.name}' needs an 'unsafe' block`, startOf(node));
+        if (state.constant && !(binding.kind === 'function' && binding.item.constant))
+            context.reportRecoverableError('a constant function can only call constant functions', startOf(node));
+        if (binding.kind === 'function' && binding.item.unsafe && !state.unsafe)
+            context.reportRecoverableError(`call to unsafe function '${binding.item.name}' needs an 'unsafe' block`, startOf(node));
         if (args.length !== parameters.length)
             context.reportRecoverableError(`this function takes ${parameters.length} arguments but ${args.length} were given`, startOf(node));
         else
@@ -441,7 +610,8 @@ export const checkPlugins = [
         const left = visit(node.left);
         if (rule === 'cast')
         {
-            const target = node.right as unknown as RustType;
+            const target = state.crate.type(node.right as unknown as RustType, moduleHere(state));
+            node.right = target as unknown as Binary['right'];
             const from = resolve(left);
             const numeric = ['int', 'float'];
             const allowed = numeric.includes(target.kind) && isOneOf(left, numeric)
@@ -484,4 +654,4 @@ export const checkPlugins = [
 ];
 
 /** (a new one for each compile: a root is bound to the loader that first initialized it) */
-export const checkRoot = () => new RustPhaseRoot('inferType', () => new CheckState(), false);
+export const checkRoot = (cratePath: string, options: CrateOptions) => new RustPhaseRoot('inferType', () => new CheckState(cratePath, options), false);

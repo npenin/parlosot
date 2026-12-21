@@ -74,3 +74,15 @@ export function functionSymbol(crate: string, ...path: string[]): string
     const modules = path.slice(0, -1);
     return `_RNv${'Nt'.repeat(modules.length)}${crate}${path.map(mangledIdentifier).join('')}`;
 }
+
+/** one step of the path of an item: a module (`t`) or a value (`v`), and how many of the same name come before it */
+export interface PathElement { namespace: 't' | 'v'; name: string; index: number }
+
+/** the symbol of an item; `shared` for one each crate that uses it has a copy of (`#[inline]`): it names that crate too */
+export function mangledPath(crate: string, path: PathElement[], shared = false): string
+{
+    const kinds = path.toReversed().map(element => `N${element.namespace}`).join('');
+    const names = path.map(({ name, index }) => (index ? `s${base62(BigInt(index - 1))}` : '') + mangledIdentifier(name)).join('');
+    // (the crate again: `B` and where it is written)
+    return `_R${kinds}${crate}${names}${shared ? `B${base62(BigInt(kinds.length))}` : ''}`;
+}

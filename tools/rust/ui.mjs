@@ -158,12 +158,10 @@ async function shard(cases)
             try
             {
                 const source = readFileSync(`${name}.rs`, 'utf8');
-                if (testCase.flags.length)
-                    throw new Error(`flags are not supported yet: ${testCase.flags.join(' ')}`);
                 if (expected.executable)
-                    buildRust(`${name}.rs`, name, toolchain);
+                    buildRust(`${name}.rs`, name, toolchain, testCase.flags);
                 else
-                    compileRust(source, `${name}.rs`, toolchain);
+                    compileRust(source, `${name}.rs`, toolchain, testCase.flags);
             }
             catch (error)
             {

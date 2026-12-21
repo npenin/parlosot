@@ -3,8 +3,8 @@
  * change what is generated. The order of the operations and of a branch's targets is `rustc`'s: the bytes depend on it.
  */
 import type { SourcePosition } from '../../parser/types.js';
-import { type Binary, type Block, type Expression, type FunctionItem, type LetStatement, type Local as Variable, startOf, type Unary } from './ast.js';
-import type { CheckState, Constant, ConstantValue } from './check.js';
+import { type Binary, type Block, type Expression, type FunctionItem, type LetStatement, type Local as Variable, startOf, type StaticItem, type Unary } from './ast.js';
+import type { CheckState, ConstantValue } from './check.js';
 import type { LibraryFunction } from './known.js';
 import type { MirBinary } from './operators.js';
 import { on, RustPhaseRoot, type Visit } from './phase.js';
@@ -14,13 +14,16 @@ export type Local = number;
 export type Operand =
     | { kind: 'constant'; type: RustType; value: ConstantValue }
     /** `field`: of the (result, overflowed) pair of a checked operation */
-    | { kind: 'local'; local: Local; field?: 0 | 1 };
+    | { kind: 'local'; local: Local; field?: 0 | 1 }
+    | { kind: 'static'; item: StaticItem };
 export type Rvalue =
     | { kind: 'use'; operand: Operand }
     | { kind: 'binary' | 'checked'; operation: MirBinary; left: Operand; right: Operand }
-    | { kind: 'not' | 'negate'; operand: Operand }
+    /** `address`: is the address of the static null? */
+    | { kind: 'not' | 'negate' | 'address'; operand: Operand }
     | { kind: 'cast'; operand: Operand; to: RustType };
-export interface Assignment { target: Local; value: Rvalue }
+/** (`static`: to a static, and `target` is no local) */
+export interface Assignment { target: Local; value: Rvalue; static?: StaticItem }
 export type Callee = { kind: 'function'; item: FunctionItem } | LibraryFunction;
 export type Terminator =
     | { kind: 'goto'; target: number }
@@ -77,9 +80,26 @@ export class MirState
         return this.current.blocks.push({ statements: [] }) - 1;
     }
 
-    assign(target: Local, value: Rvalue): void
+    assign(target: Local | StaticItem, value: Rvalue): void
     {
-        this.current.blocks[this.block]!.statements.push({ target, value });
+        for (const part of [target, ...('left' in value ? [value.left, value.right] : [value.operand])])
+        {
+            const item = typeof part === 'number' ? undefined : 'statementKind' in part ? part : part.kind === 'static' && value.kind !== 'address' ? part.item : undefined;
+            if (item?.mutable)
+                this.checkAddress(item);
+        }
+        this.current.blocks[this.block]!.statements.push(typeof target === 'number' ? { target, value } : { target: -1, value, static: target });
+    }
+
+    /** where the statement being written is in the source, for the checks it needs */
+    position!: SourcePosition;
+
+    /** a mutable static is used through a pointer: a debug build checks that it is not null (`CheckNull`) */
+    private checkAddress(item: StaticItem): void
+    {
+        const isNull = this.temporary(boolType, { kind: 'address', operand: { kind: 'static', item } });
+        const fails = this.temporary(boolType, { kind: 'binary', operation: 'BitAnd', left: isNull, right: { kind: 'constant', type: boolType, value: true } });
+        this.assert(this.temporary(boolType, { kind: 'not', operand: fails }), true, 'null_pointer_dereference', this.position);
     }
 
     /** ends the current block; what follows goes to `next`, or to a block nothing reaches */
@@ -208,10 +228,10 @@ export const mirPlugins = [
         'llvm-lower': (node: any, context: any, root: any) =>
         {
             const state = context.state as MirState;
-            for (const item of node.statements)
-                if (item.statementKind === 'rust-fn' && item.body)
+            for (const item of state.check.crate.functions)
+                if (item.body)
                     root['llvm-lower'](item, context).output.into(0);
-            return context.pass({ statementKind: 'rust-mir', functions: state.functions });
+            return context.pass({ statementKind: 'rust-mir', functions: state.functions, statics: state.check.crate.statics, main: state.check.main });
         },
     },
 
@@ -239,6 +259,14 @@ export const mirPlugins = [
 
     lower('rust-let', (node: LetStatement, state, visit) => leaves(() =>
     {
+        if (node.name === '_')
+        {
+            // nothing keeps the value, and a variable or static is not even read
+            const init = node.init as Expression;
+            if (init.type !== 'rust-path' || !['local', 'static'].includes(state.check.bindings.get(init)!.kind))
+                visit(init).into(state.local(state.check.typeOf(init)));
+            return;
+        }
         const type = state.check.typeOf(node.init ?? node);
         const local = state.local(type.kind === 'never' ? unitType : declaredType(node, type), { variable: true });
         if (node.init)
@@ -269,11 +297,19 @@ export const mirPlugins = [
     lower('rust-path', (node, state) =>
     {
         const binding = state.check.bindings.get(node)!;
-        if (binding.kind === 'constant')
+        if (binding.kind === 'constant' || binding.kind === 'type-constant')
         {
-            const constant: Operand = { kind: 'constant', type: (binding as Constant).type, value: binding.value! };
+            const constant: Operand = { kind: 'constant', type: binding.type, value: binding.value! };
             return { constant, into: target => state.assign(target, use(constant)) };
         }
+        if (binding.kind === 'static')
+            return {
+                into(target)
+                {
+                    state.position = startOf(node);
+                    state.assign(target, use({ kind: 'static', item: binding.item }));
+                },
+            };
         const local = state.variables.get(binding as Variable)!;
         return { into: target => state.assign(target, use({ kind: 'local', local })) };
     }),
@@ -387,11 +423,17 @@ export const mirPlugins = [
         if (rule === 'assignment' || assigns)
             return leaves(() =>
             {
-                const target = state.variables.get(state.check.bindings.get(node.left) as Variable)!;
+                const binding = state.check.bindings.get(node.left)!;
+                const target = binding.kind === 'static' ? binding.item : state.variables.get(binding as Variable)!;
                 if (rule === 'assignment')
-                    return state.assign(target, rvalue(state, node.right, visit));
+                {
+                    const value = rvalue(state, node.right, visit);
+                    state.position = startOf(node);
+                    return state.assign(target, value);
+                }
                 const right = operand(state, node.right, visit);
-                state.assign(target, operation(state, mir as MirBinary, state.check.typeOf(node.left), { kind: 'local', local: target }, right,
+                state.position = startOf(node);
+                state.assign(target, operation(state, mir as MirBinary, state.check.typeOf(node.left), typeof target === 'number' ? { kind: 'local', local: target } : { kind: 'static', item: target }, right,
                     state.check.typeOf(node.right), startOf(node)));
             });
         if (rule === 'cast')
@@ -555,7 +597,7 @@ function simplify(mir: MirFunction): MirFunction
     simplifyGraph(blocks);
     // `RemoveZsts`
     for (const block of blocks)
-        block.statements = block.statements.filter(statement => !isZeroSized(locals[statement.target]!.type));
+        block.statements = block.statements.filter(statement => statement.static || !isZeroSized(locals[statement.target]!.type));
     // (blocks no branch leads to any more stay until the graph is simplified again, and what they read counts as read)
     const present = simplifyGraph(blocks);
     for (const block of present)
@@ -580,7 +622,7 @@ function knownCondition({ statements, end }: BasicBlock): ConstantValue | undefi
     if (condition.kind === 'constant')
         return condition.value;
     const last = statements.at(-1);
-    return end!.kind === 'switch' && last?.target === condition.local && last.value.kind === 'use' && last.value.operand.kind === 'constant' ? last.value.operand.value : undefined;
+    return end!.kind === 'switch' && condition.kind === 'local' && last?.target === condition.local && last.value.kind === 'use' && last.value.operand.kind === 'constant' ? last.value.operand.value : undefined;
 }
 
 /** `SimplifyConstCondition` */
@@ -713,7 +755,7 @@ function singleAssignment({ blocks, item }: MirFunction, order: number[]): Set<L
     for (const index of order)
     {
         const { statements, end } = blocks[index]!;
-        statements.forEach((statement, position) => define(statement.target, index, position));
+        statements.forEach((statement, position) => statement.static || define(statement.target, index, position));
         if (end!.kind === 'call')
             define(end!.result, setByCall(end!, index, dominatorsOf), -1);
     }
@@ -788,7 +830,7 @@ function removeUnused({ locals }: MirFunction, blocks: BasicBlock[]): void
         }
         for (const block of blocks)
         {
-            const kept = block.statements.filter(({ target }) => target === 0 || locals[target]!.variable || used.has(target));
+            const kept = block.statements.filter(({ target }) => target <= 0 || locals[target]!.variable || used.has(target));
             changed ||= kept.length !== block.statements.length;
             block.statements = kept;
         }
@@ -802,7 +844,7 @@ function inlineSingleUseConstants({ item }: MirFunction, blocks: BasicBlock[]): 
     const uses = new Map<Local, ((by: Operand) => void)[]>();
     for (const block of blocks)
     {
-        for (const statement of block.statements)
+        for (const statement of block.statements.filter(statement => !statement.static))
             assignments.set(statement.target, [...assignments.get(statement.target) ?? [], statement]);
         if (block.end!.kind === 'call')
             assignments.set(block.end!.result, [...assignments.get(block.end!.result) ?? [], { target: block.end!.result, value: use({ kind: 'local', local: 0 }) }]);

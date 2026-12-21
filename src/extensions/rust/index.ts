@@ -20,7 +20,9 @@ import { emitPlugins, type RustOptions } from './emit.js';
 import { mirPlugins, mirRoot } from './mir.js';
 import { rustOperators } from './operators.js';
 import { allocatorModule } from './start.js';
-import { syntaxPlugins } from './syntax.js';
+import { crateOptions } from './flags.js';
+import { cratePath } from './symbols.js';
+import { createSyntaxPlugins } from './syntax.js';
 import type { Toolchain } from './toolchain.js';
 
 export { findToolchain, type Toolchain } from './toolchain.js';
@@ -29,20 +31,21 @@ export { cratePath } from './symbols.js';
 export const createRustExtension = (options: RustOptions): Extension<any> => ({
     metadata: { name: 'rust', version: '0.1.0', description: 'A subset of Rust, compiled as rustc does' },
     phases: (['parse', 'inferType', 'llvm-lower', 'emit'] as const).map(name => ({ name, enabled: true })),
-    plugins: [...syntaxPlugins, new InfixPlugin(), new PrefixPlugin(), operatorPlugin(...rustOperators), checkRoot(), ...checkPlugins, mirRoot(), ...mirPlugins, ...emitPlugins(options),
+    plugins: [...createSyntaxPlugins(options.crate), new InfixPlugin(), new PrefixPlugin(), operatorPlugin(...rustOperators), checkRoot(cratePath(options.crateName, options.toolchain.version), options.crate), ...checkPlugins, mirRoot(), ...mirPlugins, ...emitPlugins(options),
         ...createInstructionRenderPlugins()] as any,
 });
 
 /** the name `rustc` gives the crate of a file */
 export const crateNameOf = (sourcePath: string): string => path.basename(sourcePath, '.rs').replaceAll('-', '_');
 
-export interface RustOutput { program: string; allocator: string }
+export interface RustOutput { program: string; allocator: string; /** a library: only checked */ library: boolean }
 
 /** the LLVM IR of a program, and of the allocator module that goes with it; throws the diagnostics of a program it cannot compile */
-export function compileRust(source: string, sourcePath: string, toolchain: Toolchain): RustOutput
+export function compileRust(source: string, sourcePath: string, toolchain: Toolchain, flags: string[] = []): RustOutput
 {
+    const crate = crateOptions(flags);
     const loader = new ExtensionLoader<any>();
-    loader.registerExtension(createRustExtension({ toolchain, source, sourcePath, crateName: crateNameOf(sourcePath) }));
+    loader.registerExtension(createRustExtension({ toolchain, source, sourcePath, crateName: crateNameOf(sourcePath), crate }));
     const compiler = new Compiler<any, LLVMIRModule>({ loader, source: sourcePath });
     // (the compiler does this only for a loader it made)
     loader.initializeOptions(compiler.options);
@@ -57,7 +60,7 @@ export function compileRust(source: string, sourcePath: string, toolchain: Toolc
             throw new Error(rendered.diagnostics.map(diagnostic => diagnostic.message).join('\n'));
         return rendered.output!;
     };
-    return { program: text(result.output), allocator: text(allocatorModule(toolchain, result.output)) };
+    return { program: text(result.output), allocator: text(allocatorModule(toolchain, result.output)), library: crate.crateType !== undefined && crate.crateType !== 'bin' };
 }
 
 export function assemble(ir: string, object: string): void
@@ -66,9 +69,11 @@ export function assemble(ir: string, object: string): void
 }
 
 /** `rustc <sourcePath> -o <output>`: run from the same folder, with the same names, it writes the same bytes */
-export function buildRust(sourcePath: string, output: string, toolchain: Toolchain): void
+export function buildRust(sourcePath: string, output: string, toolchain: Toolchain, flags: string[] = []): void
 {
-    const ir = compileRust(readFileSync(sourcePath, 'utf8'), sourcePath, toolchain);
+    const ir = compileRust(readFileSync(sourcePath, 'utf8'), sourcePath, toolchain, flags);
+    if (ir.library)
+        throw new Error('building a library is not supported');
     const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-'));
     try
     {
