@@ -6,8 +6,8 @@
 <link rel="stylesheet" href="style.css"></head><body>
 <header class="site"><div class="wrap"><a class="logo" href="index.html">parlo<b>sot</b></a>
 <nav><a href="index.html">Home</a><a href="user.html" class="u">Use Parlosot</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on Parlosot</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
-<a href="https://github.com/npenin/tsn">GitHub</a>
-<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+<a href="https://github.com/npenin/parlosot">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/parlosot" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/parlosot on GitHub">Star</a></span></nav></div></header>
 
 
 <div class="wrap doc"><div class="toc"><a href="#install">Install</a><a href="#first">First program</a><a href="#cli">CLI</a><a href="#targets">Targets</a><a href="#config">Config and presets</a><a href="#batch">Many programs, caches</a><a href="#memory">Memory</a><a href="#native">Native compiler</a><a href="#editor">Editor</a><a href="#trouble">Troubleshooting</a><a href="language.html">Language reference &rarr;</a></div>
@@ -22,8 +22,8 @@
 <tr><td><code>llc</code> and <code>wasm-ld</code></td><td>WebAssembly</td></tr>
 <tr><td><code>cmake</code></td><td>once, to build the Boehm collector in <code>build/</code></td></tr></table>
 <pre><code class="lang-bash">
-git clone --recurse-submodules https://github.com/npenin/tsn
-cd tsn
+git clone --recurse-submodules https://github.com/npenin/parlosot
+cd parlosot
 pnpm install
 pnpm build
 </code></pre>
@@ -119,6 +119,6 @@ pnpm build:native                                     # a few minutes; writes bu
 <tr><td><code>ld: warning: no platform load command</code></td><td>Harmless, on macOS.</td></tr>
 <tr><td>Native exe killed or crashing at start</td><td>Linked without the collector. Do not pass <code>--no-gc</code> unless the program is <code>owned</code>.</td></tr></table>
 </article></div>
-<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/parlosot">source</a></div></footer>
 <script src="site.js"></script>
 <script async defer src="https://buttons.github.io/buttons.js"></script></body></html>
