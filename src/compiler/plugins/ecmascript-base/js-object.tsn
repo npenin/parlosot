@@ -6,6 +6,11 @@ import { strcmp, free, calloc, printf, exit, memcpy } from 'std:libc';
 import { TypedArray } from './typed-array.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { RuntimeFailure } from './failure.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
+native function tsn_set_this(self: ptr): void;
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
@@ -35,6 +40,12 @@ class InstanceTest
     }
 }
 let instanceTests: InstanceTest;
+
+/** the C string of a literal, which is what a property key is */
+function keyOfText(text: ECMAScriptString): ptr
+{
+    return text.data;
+}
 
 export class FunctionObject
 {
@@ -323,7 +334,12 @@ class PropertyShape
     static plainRoot(): PropertyShape
     {
         if (!rootPropertyShape)
+        {
             rootPropertyShape = new PropertyShape();
+            // The first object of the program: from here on one held as `any` converts by its own methods. (Not when the module starts:
+            // the linker would keep all of this in a program that makes no object.)
+            Value.onOwnConversion((value: any, hint: string): any => JSObject.toPrimitive(value, hint));
+        }
         return rootPropertyShape;
     }
 
@@ -775,6 +791,95 @@ export class JSObject
     static createFrom(closure: ptr, self: JSValue, prototypeKey: ptr, constructorKey: ptr): JSObject
     {
         return new JSObject(JSObject.ensurePrototype(closure, self, prototypeKey, constructorKey));
+    }
+
+    /** the object that `key` of an object, a function or an array is looked up on: undefined when it cannot have one of its own */
+    private static methodHolder(value: Value): JSObject
+    {
+        const pointer = Value.toPointer(value);
+        const header = (pointer as JSObject).header as number;
+        if (header === 5)
+            return (pointer as FunctionObject).props as JSObject;
+        return header === 8 ? JSObject.arrayProps(pointer, false) : pointer as JSObject;
+    }
+
+    /**
+     * Calls the function `closure` as a method of `receiver`, with `hint` (undefined: no argument).
+     * (not `fn(hint)` on an `any`: any-members.tsn checks such a call, and every program with an object would then link it)
+     */
+    private static callMethod(closure: ptr, receiver: Value, hint: Value): Value
+    {
+        const held = closure as FunctionObject;
+        const flags = held.flags as u32;
+        // (4: it reads its receiver from the slot of the call convention)
+        if ((flags / (4 as u32)) % (2 as u32) !== (0 as u32))
+            tsn_set_this(Value.toSlot(receiver) as ptr);
+        let called = closure;
+        // (1: a method of a class, which takes it where another function takes what it captured)
+        if (flags % (2 as u32) === (1 as u32))
+        {
+            const method = new FunctionObject();
+            method.header = held.header;
+            method.fn = held.fn;
+            method.env = Value.toSlot(receiver) as ptr;
+            method.flags = held.flags;
+            method.takes = held.takes;
+            called = method as ptr;
+        }
+        let first = Value.toSlot(hint);
+        // (2: its last parameter is a rest one, which takes an array)
+        if ((flags / (2 as u32)) % (2 as u32) !== (0 as u32) && (flags / (65536 as u32)) % (256 as u32) === (1 as u32))
+        {
+            const rest: any[] = [];
+            if (hint !== undefined)
+                rest.push(hint as any);
+            first = rest as ptr as JSValue;
+        }
+        // (a parameter past this one reads `undefined`: a call fills in what the function may declare)
+        const call = called as (hint: JSValue) => JSValue;
+        const given = call(first);
+        // what it hands back is a slot of the kind its flags say (`returnKindOf`)
+        return Value.fromDynamic(((flags / (256 as u32)) % (256 as u32)) as number, given, 0, false);
+    }
+
+    /**
+     * ToPrimitive of an object (`Value.toPrimitive`): its `[Symbol.toPrimitive]`, else its `toString` and `valueOf` in the order of the hint.
+     * One it does not bring is that of `Object.prototype`: a `toString` that gives the text of its kind, a `valueOf` that gives the object
+     */
+    static toPrimitive(value: any, hint: string): any
+    {
+        const holder = JSObject.methodHolder(value as Value);
+        if (!holder)
+            return Value.objectText(value as Value);
+        const exotic = Value.fromBits(holder.get(keyOfText("__toPrimitive")));
+        const exoticTag = Value.tagOf(exotic);
+        if (exoticTag !== 0 && exoticTag !== 9)
+        {
+            if (exoticTag !== 5)
+                RuntimeFailure.typeError("Symbol.toPrimitive is not a function");
+            const given = JSObject.callMethod(Value.toPointer(exotic), value as Value, (hint as any) as Value);
+            if (!Value.isObjectTag(Value.tagOf(given)))
+                return given;
+            RuntimeFailure.typeError("Cannot convert object to primitive value");
+        }
+        for (let turn = 0; turn < 2; turn++)
+        {
+            const asText = (turn === 0) === (hint === "string");
+            if (asText ? !holder.has(keyOfText("toString")) : !holder.has(keyOfText("valueOf")))
+            {
+                if (asText)
+                    return Value.objectText(value as Value);
+                continue;
+            }
+            const method = Value.fromBits(asText ? holder.get(keyOfText("toString")) : holder.get(keyOfText("valueOf")));
+            if (Value.tagOf(method) !== 5)
+                continue;
+            const given = JSObject.callMethod(Value.toPointer(method), value as Value, undefined as Value);
+            if (!Value.isObjectTag(Value.tagOf(given)))
+                return given;
+        }
+        RuntimeFailure.typeError("Cannot convert object to primitive value");
+        return undefined;
     }
 
     /** an argument for a native integer parameter: -1 when absent, which is what a default test looks for */

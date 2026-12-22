@@ -94,19 +94,7 @@ function indexIn(items: ECMAScriptArray<JSValue>, wanted: Value): number
 
 function joined(items: ECMAScriptArray<JSValue>, separator: string): string
 {
-    let result: string = "";
-    for (let i = 0; i < items.length; i++)
-    {
-        if (i > 0)
-            result = result + separator;
-        const element = Value.element(items, i);
-        const tag = Value.tagOf(element);
-        if (tag === 8)
-            result = result + joined(Value.toPointer(element) as ECMAScriptArray<JSValue>, ",");
-        else if (tag !== 0 && tag !== 9)
-            result = result + Value.toString(element);
-    }
-    return result;
+    return Value.joined(items, separator, undefined);
 }
 
 function copy(items: ECMAScriptArray<JSValue>, from: number, to: number): any[]

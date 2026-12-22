@@ -227,7 +227,14 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
         associativity: 'left',
         parsingModes: ['expressions'],
         assignable: true,
-        convertOperands: (context, expression) => stringifyNumberOperand(context, expression, ecmascriptStringType as Type<any>),
+        convertOperands(context, expression)
+        {
+            stringifyNumberOperand(context, expression, ecmascriptStringType as Type<any>);
+            // a template asks an object for its text, `+` for its value first
+            const right = expression.right as unknown as { isAddend?: boolean };
+            if (!(expression as { isTemplate?: boolean }).isTemplate && isDynamicOperand(context.getType(expression.right)))
+                right.isAddend = true;
+        },
         replace(context, left: ExpressionLite, right: ExpressionLite)
         {
             // `"x" + 1`: anything that is not a string is converted first (`String(right)`, which call inference turns into `right.toString()`)
@@ -268,7 +275,9 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
                 method: {
                     type: ExpressionType.ConstantExpression,
                     value: 'concat'
-                }
+                },
+                // (read where the call is emitted)
+                ...((right as { isAddend?: boolean }).isAddend ? { addsOperands: true } : {}),
             } as CallExpression<any, any>;
         }
     })),

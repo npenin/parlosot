@@ -251,5 +251,7 @@ export function emitAdd(context: LLVMCodeGenContext, operands: BinaryOperands, e
     const right = boxValue(context, values.right);
     if (!left || !right)
         return context.reportRecoverableError(`Operands of '+' cannot be boxed`, expression.loc);
-    return context.pass(callValueFunction(context, 'add', [left, right], valuePointer));
+    // (a template asks an object for its text, `+` for its value first)
+    const isTemplate = (expression as { isTemplate?: boolean }).isTemplate;
+    return context.pass(callValueFunction(context, isTemplate ? 'addText' : 'add', [left, right], valuePointer));
 }

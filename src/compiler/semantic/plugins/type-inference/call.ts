@@ -514,7 +514,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     const at = <T extends object>(node: T): T => Object.assign(node, { loc });
                     const separator = expression.arguments[0] ?? at(new ConstantExpression(','));
                     const parameter = (name: string) => ({ name, type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc });
-                    const concat = (left: unknown, right: unknown) => at(new BinaryExpression(left as ExpressionLite, '+', right as ExpressionLite));
+                    // (as in a template, not as in a sum: an element is turned into text)
+                    const concat = (left: unknown, right: unknown) => Object.assign(at(new BinaryExpression(left as ExpressionLite, '+', right as ExpressionLite)), { isTemplate: true });
                     // an array element is joined itself (`[[1, 2], [3]]` reads "1,2,3")
                     const element = arrayElementOf(arrayish);
                     const text = () => element && isArrayLike(element)
