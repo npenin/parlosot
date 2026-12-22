@@ -191,6 +191,14 @@ Still to do:
 > **Merged from `shapes` (2026-12-12):** property attributes, accessor properties, descriptor validation, the `Object.*`
 > functions and `TypeError` are now in this branch. Smoke after the merge: 227 / 4 073, 0 regressions.
 
+> **ToPrimitive of values held as `any` (2026-12-22, `src/test/selfhost/object-to-primitive.test.ts`):** `String(o)`, templates, `+`, `Number(o)`,
+> `<`, `BigInt(o)`, property keys, `join` and the default `sort()` call the object's `[Symbol.toPrimitive]`, `toString` and `valueOf` in the order
+> of the hint (`Value.toPrimitive`, `JSObject.toPrimitive`). Measured on 250 paths, 1,611 runs (`built-ins/String` constructor, `addition`,
+> `Array/prototype/{sort,join,toString}`, `Number`, `BigInt`, `Object/prototype/to*String`, `less-than`, `equals`, `template-literal` and others):
+> 452 -> 516 pass, 179 -> 115 fail, none lost; 832 compile errors, 146 skips and 2 crashes as before.
+> `sort` 18 -> 24 pass, `built-ins/String` constructor 60 -> 62, `addition` 24 -> 26, `String/prototype/{concat,indexOf}` 26 -> 32.
+> What is still not as JavaScript is listed in `ROADMAP.md` under this date.
+
 - Property descriptors (writable / enumerable / configurable, accessors), `[[Prototype]]` chains, own-key order
   (integer keys, strings, symbols), `delete`, `in`, non-extensible / sealed / frozen objects.
 - Functions are objects: properties on functions, `length` / `name` / `prototype`, constructors as values,
