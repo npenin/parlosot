@@ -7,7 +7,7 @@
  *
  *     node dist/test/support/run-tests.js [node options] [files or globs]
  *
- * `TSN_TEST_FILE_TIMEOUT` (ms) limits a file, `TSN_TEST_CONCURRENCY` the number of files at once.
+ * `PSOT_TEST_FILE_TIMEOUT` (ms) limits a file, `PSOT_TEST_CONCURRENCY` the number of files at once.
  */
 import { spawn } from 'node:child_process';
 import { closeSync, existsSync, globSync, mkdtempSync, openSync, readFileSync, rmSync } from 'node:fs';
@@ -15,8 +15,8 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import type { Outcome, Result } from './run-reporter.js';
 
-const fileLimit = Number(process.env.TSN_TEST_FILE_TIMEOUT ?? 900_000);
-const concurrency = Number(process.env.TSN_TEST_CONCURRENCY ?? Math.max(1, availableParallelism() - 1));
+const fileLimit = Number(process.env.PSOT_TEST_FILE_TIMEOUT ?? 900_000);
+const concurrency = Number(process.env.PSOT_TEST_CONCURRENCY ?? Math.max(1, availableParallelism() - 1));
 
 const args = process.argv.slice(2).filter(arg => arg !== '--');
 const options = args.filter(arg => arg.startsWith('-'));
@@ -35,7 +35,7 @@ for (const pattern of patterns.length ? patterns : ['dist/**/*.test.js'])
         files.add(file);
 }
 
-const directory = mkdtempSync(join(tmpdir(), 'tsn-tests-'));
+const directory = mkdtempSync(join(tmpdir(), 'psot-tests-'));
 /** The process groups of the running files */
 const running = new Set<number>();
 
@@ -82,7 +82,7 @@ function run(file: string, index: number): Promise<void>
         file,
     ], {
         stdio: ['ignore', fd, fd],
-        env: { ...env, TSN_TEST_RESULT: results, ...(process.stdout.isTTY ? { FORCE_COLOR: '1' } : {}) },
+        env: { ...env, PSOT_TEST_RESULT: results, ...(process.stdout.isTTY ? { FORCE_COLOR: '1' } : {}) },
         // its own process group, so that what it started dies with it
         detached: true,
     });

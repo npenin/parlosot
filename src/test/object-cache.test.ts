@@ -9,7 +9,7 @@ describe('object cache', () =>
 {
     it('compiles again only when the input or the options change', async () =>
     {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-cache-test-'));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-cache-test-'));
         try
         {
             const input = path.join(dir, 'in.ll');

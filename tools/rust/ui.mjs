@@ -142,7 +142,7 @@ async function shard(cases)
             print(JSON.stringify({ test: relative, result: 'skipped', reason: testCase.skip }));
             continue;
         }
-        const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-ui-'));
+        const directory = mkdtempSync(path.join(tmpdir(), 'psot-rust-ui-'));
         try
         {
             const name = path.basename(testCase.file, '.rs');
@@ -188,8 +188,8 @@ async function shard(cases)
 
 async function main()
 {
-    if (process.env.TSN_RUST_UI_SHARD)
-        return shard(JSON.parse(readFileSync(process.env.TSN_RUST_UI_SHARD, 'utf8')));
+    if (process.env.PSOT_RUST_UI_SHARD)
+        return shard(JSON.parse(readFileSync(process.env.PSOT_RUST_UI_SHARD, 'utf8')));
     if (!existsSync(suite))
         throw new Error('vendor/rust is missing: git submodule update --init vendor/rust');
     const limit = Number(argument('limit', Infinity));
@@ -203,7 +203,7 @@ async function main()
     {
         const list = path.join(output, `shard-${index}.json`);
         writeFileSync(list, JSON.stringify(part));
-        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, TSN_RUST_UI_SHARD: list }, stdio: ['ignore', 'pipe', 'inherit'] });
+        const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2)], { env: { ...process.env, PSOT_RUST_UI_SHARD: list }, stdio: ['ignore', 'pipe', 'inherit'] });
         let pending = '';
         child.stdout.on('data', data =>
         {

@@ -1,6 +1,6 @@
 /**
  * A compiler process that stays alive between programs: `node dist/cli.js --batch -` reads one JSON array of arguments
- * per line from its standard input and answers each with a `tsn-batch {...}` line. The extensions are loaded and the
+ * per line from its standard input and answers each with a `psot-batch {...}` line. The extensions are loaded and the
  * runtime is compiled once per process (agent-guide/architecture.md 5.4), not once per program.
  *
  * Programs are compiled one at a time (a queue). A program that runs past its timeout, or a process that dies, is
@@ -37,7 +37,7 @@ export class CompileService
     private queue: Promise<unknown> = Promise.resolve();
     /** how many compiler processes were started (1 when nothing hung or died) */
     starts = 0;
-    private logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-service-'));
+    private logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-service-'));
     private jobs = 0;
 
     /** `compilerArguments`: what goes before each program's own arguments on the command line (`--arch`, `-c`, ...) */
@@ -80,7 +80,7 @@ export class CompileService
 
     private deliver(line: string | undefined)
     {
-        if (line !== undefined && !line.startsWith('tsn-batch '))
+        if (line !== undefined && !line.startsWith('psot-batch '))
             return;
         if (this.waiting)
         {
@@ -120,7 +120,7 @@ export class CompileService
             }
             if (line === undefined)
                 return { ok: false, timedOut: false, log: `${readLog()}\ncompiler process ended\n${this.stderr}`, ms: Date.now() - began };
-            const info = JSON.parse(line.slice('tsn-batch '.length)) as { success: boolean; ms: number };
+            const info = JSON.parse(line.slice('psot-batch '.length)) as { success: boolean; ms: number };
             return { ok: info.success, timedOut: false, log: readLog(), ms: info.ms };
         }
         finally

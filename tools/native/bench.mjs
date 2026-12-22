@@ -1,5 +1,5 @@
-// Times the Node compiler and the native `tsn` on the same command lines and compares the IR they write (`pnpm bench:native`).
-// Uses `build/tsn` and, when it exists, `build/tsn-O` (`pnpm build:native`, `pnpm build:native -O`).
+// Times the Node compiler and the native `psot` on the same command lines and compares the IR they write (`pnpm bench:native`).
+// Uses `build/psot` and, when it exists, `build/psot-O` (`pnpm build:native`, `pnpm build:native -O`).
 // `--runs <n>` timed runs per case (default 5; the median is shown). Programs may be given as arguments.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -14,7 +14,7 @@ const runs = at >= 0 ? Number(args.splice(at, 2)[1]) : 5;
 const programs = args.length ? args : ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/hello-libc.tsn', 'examples/ownership.tsn'];
 
 const compilers = [{ name: 'node', command: process.execPath, prefix: [path.join(root, 'dist/cli.js')] }];
-for (const name of ['tsn', 'tsn-O'])
+for (const name of ['psot', 'psot-O'])
 {
     const binary = path.join(root, 'build', name);
     if (fs.existsSync(binary))
@@ -26,7 +26,7 @@ if (compilers.length === 1)
     process.exit(1);
 }
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-bench-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-bench-'));
 
 /** one compile into `directory`: its time, whether it worked, and what it wrote there */
 function compile(compiler, program, flags, output, directory)

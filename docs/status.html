@@ -1,11 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TSN: status</title>
-<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<title>Parlosot: status</title>
+<meta name="description" content="Parlosot: a universal compilation infrastructure built from plugins, targeting LLVM, WebAssembly and JavaScript.">
 <link rel="stylesheet" href="style.css"></head><body>
-<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
-<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">parlo<b>sot</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use Parlosot</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on Parlosot</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
@@ -37,7 +37,7 @@
 <p>The <a href="test262/index.html">results page</a> has the history, the breakdown by directory and every test.</p>
 
 <h2 id="speed">Speed</h2>
-<p>Time of 11 small programs compiled by TSN, as a multiple of Node's time, start-up excluded. Lower is better and 1&times; is as fast as Node (<code>pnpm bench</code>, macOS arm64, 2026-12-15).</p>
+<p>Time of 11 small programs compiled by Parlosot, as a multiple of Node's time, start-up excluded. Lower is better and 1&times; is as fast as Node (<code>pnpm bench</code>, macOS arm64, 2026-12-15).</p>
 <table><tr><th>Program</th><th>Default</th><th>With -O</th></tr>
 <tr><td>fib (calls)</td><td>1.1&times;</td><td>1.1&times;</td></tr>
 <tr><td>array</td><td>1.7&times;</td><td>1.1&times;</td></tr>
@@ -82,6 +82,6 @@ node dist/cli.js examples/hello-world.tsn -r
 </code></pre>
 <p class="note">Run the CLI from the repository root: it loads <code>./compiler.config.json</code> from the current directory.</p>
 </article></div>
-<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
 <script src="site.js"></script>
 <script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

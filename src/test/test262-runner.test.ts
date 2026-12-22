@@ -51,9 +51,9 @@ describe('test262 compile service (one long-lived `cli --batch -` process)', () 
 
 /**
  * The same files, scored by the batch compiler process and by one process per batch (`--spawn`), must give the same
- * outcome for every test. Slow (two runs of ~200 files): set TSN_TEST262_EQUIVALENCE=1, or run `pnpm test262:equivalence`.
+ * outcome for every test. Slow (two runs of ~200 files): set PSOT_TEST262_EQUIVALENCE=1, or run `pnpm test262:equivalence`.
  */
-describe('test262 runner: compiler service and process per batch agree', { skip: process.env.TSN_TEST262_EQUIVALENCE ? false : 'set TSN_TEST262_EQUIVALENCE=1' }, () =>
+describe('test262 runner: compiler service and process per batch agree', { skip: process.env.PSOT_TEST262_EQUIVALENCE ? false : 'set PSOT_TEST262_EQUIVALENCE=1' }, () =>
 {
     it('gives the same outcome on a sample of at least 200 files', () =>
     {

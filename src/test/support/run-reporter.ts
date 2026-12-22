@@ -1,6 +1,6 @@
 /**
  * The reporter of one test file run by `run-tests.ts`: the `spec` output without its totals and list of failures, and one
- * JSON line per result in the file named by `TSN_TEST_RESULT`. Each line is written at once, so the
+ * JSON line per result in the file named by `PSOT_TEST_RESULT`. Each line is written at once, so the
  * results known so far survive a test process that crashes or is killed.
  */
 import { appendFileSync } from 'node:fs';
@@ -18,7 +18,7 @@ export type Result =
 /** the diagnostics the harness ends a file with */
 const total = /^(tests|suites|pass|fail|cancelled|skipped|todo|duration_ms) [\d.]+$/;
 const cancelled = ['cancelledByParent', 'testAborted', 'testTimeoutFailure'];
-const target = process.env.TSN_TEST_RESULT!;
+const target = process.env.PSOT_TEST_RESULT!;
 
 function write(result: Result): void
 {

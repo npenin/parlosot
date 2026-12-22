@@ -14,7 +14,7 @@ const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/ma
 /** known not to (ROADMAP.md, self-hosting): reported, and worth moving above once they do */
 const knownDifferent = ['examples/hello-libc.tsn'];
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-selfhost-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-selfhost-'));
 const native = path.join(work, 'driver');
 const run = (command, args) => spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 });
 

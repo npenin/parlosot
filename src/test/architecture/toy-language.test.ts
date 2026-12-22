@@ -55,7 +55,7 @@ describe('toy second language', () =>
 
     it('runs', { skip: hasClang() ? false : 'clang is not installed' }, () =>
     {
-        const directory = mkdtempSync(path.join(tmpdir(), 'tsn-toy-'));
+        const directory = mkdtempSync(path.join(tmpdir(), 'psot-toy-'));
         try
         {
             const ir = path.join(directory, 'toy.ll');
