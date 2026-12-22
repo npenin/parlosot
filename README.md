@@ -11,8 +11,8 @@ The site in [`docs/`](docs/index.html) has the full documentation. This file is 
 You build from source. You need Node 24 and pnpm; native output also needs `llc` and `clang` (or `musl-gcc`), WebAssembly needs `llc` and `wasm-ld`, and the garbage collector needs `cmake` once.
 
 ```bash
-git clone --recurse-submodules https://github.com/npenin/tsn
-cd tsn
+git clone --recurse-submodules https://github.com/npenin/parlosot
+cd parlosot
 pnpm install
 pnpm build          # tsc emits even on errors: check for "error TS"
 node dist/cli.js examples/hello-world.tsn -r

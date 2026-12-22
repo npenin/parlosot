@@ -6,8 +6,8 @@
 <link rel="stylesheet" href="style.css"></head><body>
 <header class="site"><div class="wrap"><a class="logo" href="index.html">parlo<b>sot</b></a>
 <nav><a href="index.html">Home</a><a href="user.html" class="u">Use Parlosot</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on Parlosot</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
-<a href="https://github.com/npenin/tsn">GitHub</a>
-<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
+<a href="https://github.com/npenin/parlosot">GitHub</a>
+<span class="ghbtn"><a class="github-button" href="https://github.com/npenin/parlosot" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/parlosot on GitHub">Star</a></span></nav></div></header>
 
 <div class="wrap doc"><div class="toc"><a href="#now">Now</a><a href="#test262">test262</a><a href="#speed">Speed</a><a href="#open">Known open</a><a href="#next">Next</a><a href="#try">Try it</a></div>
 <article><h1>Status</h1>
@@ -73,8 +73,8 @@
 <h2 id="try">Try it</h2>
 <p>You need Node 24 and pnpm. Native output also needs <code>llc</code> and <code>clang</code> (or <code>musl-gcc</code>); the collector needs <code>cmake</code> once.</p>
 <pre><code class="lang-bash">
-git clone --recurse-submodules https://github.com/npenin/tsn
-cd tsn
+git clone --recurse-submodules https://github.com/npenin/parlosot
+cd parlosot
 pnpm install
 pnpm build          # check that tsc prints no "error TS"
 pnpm test
@@ -82,6 +82,6 @@ node dist/cli.js examples/hello-world.tsn -r
 </code></pre>
 <p class="note">Run the CLI from the repository root: it loads <code>./compiler.config.json</code> from the current directory.</p>
 </article></div>
-<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/parlosot">source</a></div></footer>
 <script src="site.js"></script>
 <script async defer src="https://buttons.github.io/buttons.js"></script></body></html>
