@@ -1,6 +1,6 @@
 # Parlosot for VS Code
 
-Language support for TSN (`.tsn`), the TypeScript-like language of [Parlosot](https://github.com/npenin/tsn), a plugin-based compiler. Parlosot compiles to LLVM IR, then to a native executable, WebAssembly or JavaScript.
+Language support for TSN (`.tsn`), the TypeScript-like language of [Parlosot](https://github.com/npenin/parlosot), a plugin-based compiler. Parlosot compiles to LLVM IR, then to a native executable, WebAssembly or JavaScript.
 
 ## Features
 

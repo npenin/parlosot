@@ -1058,9 +1058,9 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 const restElement = restElementSemantic(restParameter.type);
                 const restElementType = restElement && typeContext ? lowerSemanticType(restElement, typeContext) : undefined;
                 actualValue = textArgument(context, actualValue, restElementType?.kind === 'native' ? restElementType.native : undefined) ?? actualValue;
-                // `"x" + anyValue`: a box is printed with its own `toString`, not unboxed to a pointer
+                // `"x" + anyValue`: a box is turned into text by the value itself, not unboxed to a pointer
                 if (emittedMethodName === 'ECMAScriptString.concat' && boxingEnabled(context) && isValuePointer(actualValue.type))
-                    actualValue = callValueFunction(context, 'toString', [actualValue], { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } });
+                    actualValue = callValueFunction(context, (expression as { addsOperands?: boolean }).addsOperands ? 'operandText' : 'toString', [actualValue], { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } });
                 const restSlot = concreteForSlot(context, actualValue, typeContext ? getSemanticType(typeContext, arg as ASTNode as LocatedASTNode) : undefined);
                 restValues.push(boxRestValues && !isValuePointer(restSlot.type) ? boxValue(context, restSlot) ?? restSlot : restSlot);
                 continue;

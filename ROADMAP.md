@@ -166,7 +166,21 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
 (`</dev/null`), or it hangs when started from Node.
 
 - [x] `a.sort(compare)` left an array of strings unchanged (2026-12-20). Two causes: an arrow returning `c ? -1 : 1` was lowered as `i32` while the caller read a `number`, and `<`, `>`, `<=`, `>=` on two `any` values converted both to numbers (`Value.order` now compares two strings by text). `undefined` elements also go last without reaching the comparator. `Array/prototype/sort`: 14 → 18 pass, none lost.
-- [ ] ToString of an object held as `any` ignores its `toString` (`String(o)`, default `sort()` of objects): `S15.4.4.11_A2.1_T3`, `A2.2_T3` and `bug_596_1` still fail for that.
+- [x] ToString of an object held as `any` ignored its `toString` (2026-12-22, `src/test/selfhost/object-to-primitive.test.ts`). Conversions of an `any`
+  follow ToPrimitive (`Value.toPrimitive`): `[Symbol.toPrimitive]`, then `toString` / `valueOf` in the order of the hint, else a `TypeError`. Used by
+  `String(o)`, templates, `+`, `Number(o)`, `<`, `BigInt(o)`, property keys, `join` and the default `sort()`. `S15.4.4.11_A2.1_T3`, `A2.2_T3` and
+  `bug_596_1` pass. Counts in `TEST262_PLAN.md`, phase B.
+  - [ ] Still not as JavaScript:
+    - `==` between an object and a primitive converts nothing (`o == 'text'`), nor do two primitives of different types.
+    - An object typed by its class or interface: `'' + o` asks for `toString` first, `valueOf` never.
+    - `String(error)` is the message alone (JavaScript: `Error: message`); a `Date`, a RegExp and a function held as `any` give no real text.
+    - A symbol in `sym + ""` or as a template part gives its text, not a `TypeError`.
+  - [ ] Seen on the way, already on `main`:
+    - An array literal of an `any` and a number is a `number[]`: `[o, 1].join('-')` gives `NaN-1`, `[1, undefined, o].join()` `1,undefined,NaN`.
+    - A `.js` closure inside a function that reads a top-level `var` does not compile (`llc`: "use of undefined value"):
+      `var outer = 'x'; function make(t) { return { f: function () { return t + outer; } }; }`.
+    - `null` returned by a function called through an `any` arrives as `undefined`.
+    - `.tsn`: `const s: any = Symbol('s'); String(s)` gives `[object Object]` (a BigInt too); the same in `.js` is right.
 - [ ] `join` on an `any[]` holding `undefined` prints `undefined` (JavaScript prints nothing); an array literal with a hole (`[3, , 1]`) does not compile.
 - [x] Runner outcomes (2026-12-17, `src/test/test262/execution.ts`). Main cause of `no result printed`: a compiled program's `process.argv` has no
   script name, so `argv[2]` never saw the restart index and every restart began at test 0. The program now reads the last argument; the tests that did
@@ -308,7 +322,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
       - `i8` is not a type name the compiler knows (`(0 - 1) as i8` fails: "cannot be converted to ptr"), although `llvm.d.ts` declares it.
       - In a runtime class, `"" + (this.data[i] as number)` with `this.data[i]: T` fails to compile ("Expected argument 0 ...").
       - `i32[] + ""` (the array on the left) has no overload; `x.length` / `x[0]` on an `any` holding an `i32[]` give `undefined`.
-      - An `any` holding an `Array` still converts to "[object Object]" as text.
+      - [x] An `any` holding an `Array` converted to "[object Object]" as text (2026-12-22, `object-to-primitive.test.ts`): it is its elements joined.
     - A top-level `.js` function types a parameter by its default: `function f(x = 1)` called as `f('s')` does not compile, and
       `function m([x] = [])` emits `alloca void`.
     - A `.js` class needs its fields declared with a value (`this.sum = 1` alone: "cannot access sum"; `sum;`: no type).
@@ -330,11 +344,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   plain-object member its static type does not declare is checked at run time (it segfaulted, and `toString` printed `[object Object]` over an
   object's own). On the 758 runs that failed with "`hasOwnProperty` is not a function": 570 pass, 188 fail, only these runs re-run.
   - [ ] The rest of the 188: getter / setter identity through `getOwnPropertyDescriptor`; `Date.prototype` members are not own properties; keys
-    that need ToPrimitive (`new Number(123)`, an object with `toString`); the `var` index bug below.
+    that need ToPrimitive (`new Number(123)`; an object with `toString` works since 2026-12-22); the `var` index bug below.
   - [ ] Still not as JavaScript: reading the methods as values (`Object.prototype.hasOwnProperty.call`, `typeof o.toString`: built-ins as
     values); `Object.create(null)` has them too (no `Object.prototype` on the chain); a function's `length` / `name` are not own properties;
-    `toLocaleString` of a number or an array; `f.hasOwnProperty(..)` on a statically typed function is a compile error; `String(o)` and
-    `'' + o` ignore an object's own `toString`, as does `toString()` on an instance typed as a class without one when a subclass has one.
+    `toLocaleString` of a number or an array; `f.hasOwnProperty(..)` on a statically typed function is a compile error;
+    `toString()`, `String(o)` and `'' + o` on an instance typed as a class without a `toString` ignore the one a subclass has (static dispatch;
+    held as `any`, they find it since 2026-12-22, `object-to-primitive.test.ts`).
   - [x] `a[i]` with a key known only at run time (a `var` index is `any`; 2026-12-17): the box was taken to hold a plain object, so arrays and
     strings read `undefined` and writes threw. Reads, writes (also `a[0] = 5` on an `any`) and calls `fns[i]()` now ask the value what it
     holds (`AnyMembers.readByKey` / `writeByKey`; a write past the end fills with `undefined`, there are no holes). Also in `.tsn` on `any`.

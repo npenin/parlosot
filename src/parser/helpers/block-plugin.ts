@@ -178,8 +178,9 @@ export abstract class BlockExpressionPlugin<T extends object = Located & Express
                         expressions.push(Object.assign(new ConstantExpression(this.decode(literal)), { loc: { start: literalStart, end: source.getPosition() } }));
 
                     let expression = expressions[0]!;
+                    // (`isTemplate`: a part is turned into text, which `+` does not ask of an operand)
                     for (const part of expressions.slice(1))
-                        expression = Object.assign(new BinaryExpression(expression, '+', part), { loc: { start: expression.loc?.start ?? start, end: part.loc?.end ?? source.getPosition() } });
+                        expression = Object.assign(new BinaryExpression(expression, '+', part), { isTemplate: true, loc: { start: expression.loc?.start ?? start, end: part.loc?.end ?? source.getPosition() } });
 
                     result = Object.assign(expression as unknown as T, { loc: { start, end: source.getPosition() } });
                     context.tokens.push({ start: start.offset, end: source.offset, type: 'string' })
