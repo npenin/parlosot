@@ -59,11 +59,49 @@ describe('Rust extension', () =>
         ['a keyword as a name', 'let fn = 1;', /word of the language/],
         ['two integer types', '1i32 + 1i64;', /no implementation for 'i32 \+ i64'/],
         ['a condition that is no bool', 'if 1 { }', /expected 'bool'/],
+        ['a use of a moved value', 'struct A(i32); let a = A(1); let b = a; let c = a;', /after its value was moved/],
+        ['a use of a partly moved value', 'struct A(i32); struct B { a: A, b: A } let b = B { a: A(1), b: A(2) }; let c = b.a; let d = b;', /after its value was moved/],
+        ['a move in a loop', 'struct A(i32); let a = A(1); loop { let b = a; }', /after its value was moved/],
+        ['a move out of a static', 'struct A(i32); static S: A = A(1); let a = S;', /cannot move out of the static/],
+        ['a missing field', 'struct A { a: i32, b: i32 } let a = A { a: 1 };', /missing fields: b/],
+        ['an unknown field', 'let a = (1, 2); a.2;', /no field '2'/],
+        ['a private field', 'mod m { pub struct A { a: i32 } impl A { pub fn new() -> A { A { a: 1 } } } } m::A::new().a;', /field 'a' of 'A' is private/],
+        ['a value of a private type', 'mod m { struct A; pub type B = A; } let a: m::B;', /the type 'A' is private/],
+        ['a field of an immutable variable', 'let a = (1, 2); a.0 = 3;', /not declared as mutable/],
+        ['a struct that contains itself', 'struct A { a: (i32, A) }', /infinite size/],
+        ['Copy with a field that is not', 'struct A; #[derive(Clone, Copy)] struct B(A);', /cannot derive '(Clone|Copy)'/],
+        ['a pattern without every field', 'struct A { a: i32, b: i32 } let A { a } = A { a: 1, b: 2 };', /does not mention every field/],
+        ['a struct value in a condition', 'struct A { a: bool } if A { a: true }.a { }', /expected|cannot/],
         ['a macro', 'println!("hi");', /macros are not supported/],
         ['match', 'match 1 { _ => {} }', /'match' is not supported/],
     ];
     for (const [name, body, message] of invalid)
         it(`refuses ${name}`, () => assert.throws(() => compile(`fn main() { ${body} }`), message));
+
+    const invalidCrates: [string, string, RegExp][] = [
+        ['a private function', 'mod a { fn f() {} } fn main() { a::f(); }', /'f' is private/],
+        ['a private module on the way', 'mod a { mod b { pub fn f() {} } } fn main() { a::b::f(); }', /cannot find|private/],
+        ['an import of nothing', 'use a::b; mod a {} fn main() {}', /unresolved import 'a::b'/],
+        ['two items of one name', 'fn f() {} fn f() {} fn main() {}', /defined multiple times/],
+        ['a name two globs give', 'mod a { pub fn f() {} } mod b { pub fn f() {} } use a::*; use b::*; fn main() { f(); }', /ambiguous/],
+        ['a mutable static in safe code', 'static mut S: i32 = 1; fn main() { S = 2; }', /needs an 'unsafe' block/],
+        ['an unsafe function in safe code', 'unsafe fn f() {} fn main() { f(); }', /needs an 'unsafe' block/],
+        ['a call in a constant function', 'fn f() -> i32 { 1 } const fn g() -> i32 { f() } fn main() { g(); }', /can only call constant functions/],
+        ['a type alias of itself', 'type A = B; type B = A; fn main() {}', /cycle/],
+        ['code `cfg` leaves out that is not Rust', '#[cfg(windows)] fn f( {} fn main() {}', /expected/],
+    ];
+    for (const [name, source, message] of invalidCrates)
+        it(`refuses ${name}`, () => assert.throws(() => compile(source), message));
+
+    it('knows the flags of rustc, and refuses the others', () =>
+    {
+        const withFlags = (source: string, ...flags: string[]): string => compileRust(source, 'test.rs', toolchain, flags).program;
+        withFlags('fn main() { f(); } #[cfg(fast)] fn f() {}', '--cfg', 'fast', '--edition=2021');
+        // (a word since 2018)
+        withFlags('fn main() { let async = 1; }', '--edition=2015');
+        assert.throws(() => withFlags('fn main() { let async = 1; }', '--edition=2018'), /word of the language/);
+        assert.throws(() => withFlags('fn main() {}', '-O'), /flag '-O' is not supported/);
+    });
 
     it('accepts a variable that has a value on every way', () =>
     {

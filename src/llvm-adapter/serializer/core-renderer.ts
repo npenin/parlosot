@@ -100,6 +100,12 @@ export class LLVMNodeRenderEngine extends PhaseHolder<LLVMIRType, 'llvm-serializ
             }
             case 'const-poison':
                 return 'poison';
+            case 'const-undef':
+                return 'undef';
+            case 'const-offset':
+                return `getelementptr inbounds (i8, ${this.renderType(value.of.type)} ${this.renderValue(value.of)}, i64 ${value.offset})`;
+            case 'const-address':
+                return `ptrtoint (${this.renderType(value.of.type)} ${this.renderValue(value.of)} to ${this.renderType(value.type)})`;
             case 'var':
                 return value.name.startsWith('@') ? value.name : `@${value.name}`;
             case 'ssa':

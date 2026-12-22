@@ -519,6 +519,8 @@ export interface LLVMIRGetElementPtr
     type: LLVMIRType;
     ptr: LLVMIRValue;
     indices: LLVMIRValue[];
+    /** the result is in the same object */
+    inbounds?: boolean;
 }
 
 export interface LLVMIRComment
@@ -541,6 +543,9 @@ export function isValue(value: LLVMIRInstruction | LLVMIRValue | LLVMIRModule | 
         case 'const-bytes':
         case 'const-struct':
         case 'const-poison':
+        case 'const-address':
+        case 'const-undef':
+        case 'const-offset':
         case 'var':
         case 'ssa':
             return true;
@@ -575,7 +580,13 @@ export type LLVMIRConstant =
     /** raw bytes, for an array of `i8` (`const-string` encodes a text as UTF-8) */
     | { kind: 'const-bytes'; bytes: number[]; type: LLVMIRType, ssa?: LLVMIRSSA }
     | { kind: 'const-struct'; fields: LLVMIRValue[]; type: LLVMIRType, ssa?: LLVMIRSSA }
-    | { kind: 'const-poison'; type: LLVMIRType, ssa?: LLVMIRSSA };
+    | { kind: 'const-poison'; type: LLVMIRType, ssa?: LLVMIRSSA }
+    /** any bytes: nothing reads them */
+    | { kind: 'const-undef'; type: LLVMIRType, ssa?: LLVMIRSSA }
+    /** the address of a global, as an integer */
+    | { kind: 'const-address'; of: LLVMIRValue; type: LLVMIRType, ssa?: LLVMIRSSA }
+    /** the address `offset` bytes into a global */
+    | { kind: 'const-offset'; of: LLVMIRValue; offset: number; type: LLVMIRType, ssa?: LLVMIRSSA };
 
 
 

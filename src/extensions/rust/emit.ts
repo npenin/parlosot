@@ -1,17 +1,22 @@
 /** Phase `emit`: the MIR of a program as the LLVM IR `rustc` gives LLVM in a debug build. */
 import { createHash } from 'node:crypto';
 import type {
-    LLVMIRBasicBlock, LLVMIRBinaryOp, LLVMIRConstant, LLVMIRFunction, LLVMIRICmp, LLVMIRInstruction, LLVMIRModule, LLVMIRType, LLVMIRTypeType, LLVMIRValue,
+    LLVMIRBasicBlock, LLVMIRBinaryOp, LLVMIRConstant, LLVMIRFunction, LLVMIRGlobal, LLVMIRICmp, LLVMIRInstruction, LLVMIRModule, LLVMIRType, LLVMIRTypeType, LLVMIRValue,
 } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { SourcePosition } from '../../parser/types.js';
-import type { Callee, Local, MirFunction, Operand, Rvalue, Terminator } from './mir.js';
-import { dominators, reachable, runnable, setByCall, successors } from './mir.js';
+import type { FunctionItem, StaticItem } from './ast.js';
+import type { ConstantValue } from './check.js';
+import { alignAt, fieldTypes, isZeroSized, layoutOf, passing } from './layout.js';
+import type { Assignment, Callee, Local, MirFunction, Operand, Place, Rvalue, Terminator } from './mir.js';
+import type { Static } from './modules.js';
+import { dominators, operandsOf, placeType, reachable, runnable, setByCall, successors, typeOf } from './mir.js';
 import type { MirBinary } from './operators.js';
 import { RustPhaseRoot } from './phase.js';
 import { addStart } from './start.js';
 import { cratePath, functionSymbol } from './symbols.js';
+import type { CrateOptions } from './syntax.js';
 import type { Toolchain } from './toolchain.js';
-import { bitsOf, isZeroSized, type RustType, wrap } from './types.js';
+import { bitsOf, type RustType, wrap } from './types.js';
 
 export const pointer: LLVMIRType = { kind: 'ptr', to: { kind: 'i8' } };
 export const voidType: LLVMIRType = { kind: 'void' };
@@ -22,11 +27,54 @@ export const functionAttributes = (...own: string[]): string[] => [...own, 'uwta
 export const entryAttributes = ['"frame-pointer"="non-leaf"', '"target-cpu"="apple-m1"'];
 
 const integer = (bits: number): LLVMIRType => ({ kind: `i${bits}` } as LLVMIRType);
+/** the type of a scalar */
 const valueType = (type: RustType): LLVMIRType =>
     isZeroSized(type) ? voidType : type.kind === 'float' ? { kind: type.bits === 32 ? 'float' : 'double' } : integer(bitsOf(type));
 /** a `bool` is a byte in memory */
 const memoryType = (type: RustType): LLVMIRType => type.kind === 'bool' ? integer(8) : valueType(type);
-const alignOf = (type: RustType): number => Math.max(1, bitsOf(type) / 8 | 0);
+const byteArray = (count: number): LLVMIRType => ({ kind: 'array', elementType: integer(8), count });
+/** what a slot for a value is made of */
+const slotType = (type: RustType): LLVMIRType => type.kind === 'struct' || type.kind === 'tuple' ? byteArray(layoutOf(type).size) : memoryType(type);
+const pairType = (scalars: RustType[]): LLVMIRType => ({ kind: 'type', fields: scalars.map(valueType) });
+
+/** what a function returns, for LLVM */
+function returnedType(type: RustType): LLVMIRType
+{
+    const { size, scalars } = layoutOf(type);
+    switch (passing(type, true))
+    {
+        case 'direct': return valueType(scalars![0]!);
+        case 'pair': return pairType(scalars!);
+        case 'integer': return integer(size * 8);
+        default: return voidType;
+    }
+}
+
+/** the attributes of the pointer to where the result goes */
+const resultAttributes = (type: RustType): string[] => [`sret([${layoutOf(type).size} x i8])`, `align ${layoutOf(type).align}`];
+const flag = (type: RustType): string[] | undefined => type.kind === 'bool' ? ['zeroext'] : undefined;
+
+/** what a value is for LLVM, as a parameter */
+function parameterTypes(type: RustType): { type: LLVMIRType; attributes?: string[] }[]
+{
+    const { size, align, scalars } = layoutOf(type);
+    switch (passing(type))
+    {
+        case 'ignored': return [];
+        case 'integer': return [{ type: integer(size * 8) }];
+        case 'indirect': return [{ type: pointer, attributes: [`align ${align}`] }];
+        default: return scalars!.map(scalar => ({ type: valueType(scalar), ...(flag(scalar) ? { attributes: flag(scalar)! } : {}) }));
+    }
+}
+
+/** the slot an integer goes through: as large as it is aligned */
+function integerSlot(type: RustType): { size: number; align: number }
+{
+    const { size } = layoutOf(type);
+    const align = 2 ** Math.ceil(Math.log2(size));
+    return { size: align, align };
+}
+
 const literal = (type: LLVMIRType, value: bigint): LLVMIRConstant => ({ kind: 'const-digits', digits: String(value), type });
 const bool = (value: boolean): LLVMIRConstant => ({ kind: 'const-bool', value, type: i1 });
 
@@ -40,7 +88,7 @@ export class ModuleBuilder
 {
     readonly module: LLVMIRModule;
     readonly crate: string;
-    private readonly constants = new Map<string, LLVMIRValue>();
+    private readonly constants = new Map<string, LLVMIRGlobal>();
     private readonly declared = new Set<string>();
     private readonly anonymous: string;
 
@@ -68,11 +116,14 @@ export class ModuleBuilder
         let known = this.constants.get(key);
         if (!known)
         {
-            const name = `${this.anonymous}.${this.module.globals.length}`;
-            this.module.globals.push({ kind: 'global', name, type: value.type, value, isConst: true, linkage: 'private', unnamedAddr: true, align });
-            this.constants.set(key, known = { kind: 'var', name, type: pointer });
+            known = {
+                kind: 'global', name: `${this.anonymous}.${this.constants.size}`, type: value.type, value, isConst: true, linkage: 'private', unnamedAddr: true, align,
+            };
+            this.module.globals.push(known);
+            this.constants.set(key, known);
         }
-        return known;
+        known.align = Math.max(known.align!, align);
+        return { kind: 'var', name: known.name, type: pointer };
     }
 
     /** where a panic says it happened (`core::panic::Location`) */
@@ -126,30 +177,38 @@ const compare = (mir: MirBinary, a: any, b: any): boolean =>
     mir === 'Eq' ? a === b : mir === 'Ne' ? a !== b : mir === 'Lt' ? a < b : mir === 'Le' ? a <= b : mir === 'Gt' ? a > b : a >= b;
 const arithmetic: Partial<Record<MirBinary, string>> = { Add: 'add', Sub: 'sub', Mul: 'mul', BitAnd: 'and', BitOr: 'or', BitXor: 'xor', Shl: 'shl' };
 
+/** where something is in memory */
+interface Address { ptr: LLVMIRValue; align: number }
+/** a value: its scalars (none when it has no size), or, when it is not one or two scalars, where it is */
+type Held = LLVMIRValue[] | Address;
+const inMemory = (value: Held): value is Address => !Array.isArray(value);
+
 /** writes one function; `LLVM`'s builder folds what it is given as constants, so this does too */
 class FunctionEmitter
 {
     private readonly function: LLVMIRFunction;
     private block: LLVMIRBasicBlock;
     private readonly labels = new Map<number, LLVMIRBasicBlock>();
-    private readonly slots = new Map<Local, LLVMIRValue>();
+    private readonly slots = new Map<Local, Address>();
     private readonly values = new Map<Local, LLVMIRValue[]>();
     private temporaries = 0;
     private readonly predecessors = new Map<number, number>();
 
-    constructor(private readonly builder: ModuleBuilder, private readonly mir: MirFunction)
+    constructor(private readonly builder: ModuleBuilder, private readonly mir: MirFunction, isMain: boolean)
     {
         const { item } = mir;
-        const isMain = item.name === 'main';
         const start: LLVMIRBasicBlock = { kind: 'block', label: 'start', instructions: [] };
         this.block = start;
         this.function = {
-            kind: 'function', name: functionSymbol(builder.crate, item.name), returnType: valueType(item.returnType), blocks: [start], unnamedAddr: true,
+            kind: 'function', name: item.symbol!, returnType: returnedType(item.returnType), blocks: [start], unnamedAddr: true,
             ...(isMain ? { visibility: 'hidden' as const } : { linkage: 'internal' as const }),
-            ...(item.returnType.kind === 'bool' ? { returnAttributes: ['zeroext'] } : {}),
-            attributes: functionAttributes(...(item.returnType.kind === 'never' ? ['noreturn'] : [])),
-            parameters: item.parameters.flatMap((parameter, index) => isZeroSized(parameter.type) ? [] :
-                [{ name: `a${index + 1}`, type: valueType(parameter.type), ...(parameter.type.kind === 'bool' ? { attributes: ['zeroext'] } : {}) }]),
+            ...this.returnAttributes(item.returnType, false),
+            attributes: functionAttributes(...(item.returnType.kind === 'never' ? ['noreturn'] : []), ...(item.inline ? [item.inline === 'hint' ? 'inlinehint' : 'noinline'] : []),
+                ...(item.cold ? ['cold'] : [])),
+            parameters: [
+                ...(passing(item.returnType, true) === 'indirect' ? [{ name: 'result', type: pointer, attributes: resultAttributes(item.returnType) }] : []),
+                ...item.parameters.flatMap(({ type }, index) => parameterTypes(type).map((parameter, part) => ({ name: `a${index + 1}.${part}`, ...parameter }))),
+            ],
         };
         builder.module.functions.push(this.function);
         this.labels.set(0, start);
@@ -168,6 +227,101 @@ class FunctionEmitter
         return { kind: 'ssa', name, type };
     }
 
+    /** of a result that is one scalar */
+    private returnAttributes(type: RustType, foreign: boolean): { returnAttributes?: string[] }
+    {
+        const { scalars } = layoutOf(type);
+        const attributes = scalars?.length === 1 ? foreign ? extension(scalars[0]!) : flag(scalars[0]!) : undefined;
+        return attributes ? { returnAttributes: attributes } : {};
+    }
+
+    /** memory for a value (each slot goes to the start of the function: they end up in reverse) */
+    private slot(type: LLVMIRType, align: number, name = `s${this.temporaries++}`): Address
+    {
+        this.function.blocks[0]!.instructions.unshift({ kind: 'alloca', result: name, type, align });
+        return { ptr: { kind: 'ssa', name, type: pointer }, align };
+    }
+
+    private slotFor(type: RustType): Address
+    {
+        return this.slot(slotType(type), layoutOf(type).align);
+    }
+
+    private copy(to: Address, from: Address, size: number): void
+    {
+        const [i64, isVolatile] = [integer(64), i1];
+        const func = this.builder.declare('llvm.memcpy.p0.p0.i64', voidType, [{ type: pointer }, { type: pointer }, { type: i64 }, { type: isVolatile, attributes: ['immarg'] }]);
+        this.push({
+            kind: 'call', type: voidType, func, args: [to.ptr, from.ptr, literal(i64, BigInt(size)), bool(false)], argAttributes: [[`align ${to.align}`], [`align ${from.align}`]],
+        });
+    }
+
+    /** `offset` bytes after an address, in the same object */
+    private at({ ptr, align }: Address, offset: number): Address
+    {
+        if (!offset)
+            return { ptr, align };
+        const to = ptr.kind === 'var' ? { kind: 'const-offset' as const, of: ptr, offset, type: pointer }
+            : ptr.kind === 'const-offset' ? { ...ptr, offset: ptr.offset + offset }
+                : this.result(pointer, result => ({ kind: 'gep', result, type: integer(8), ptr, indices: [literal(integer(64), BigInt(offset))], inbounds: true }));
+        return { ptr: to, align: alignAt(align, offset) };
+    }
+
+    private store(type: RustType, value: Held, to: Address): void
+    {
+        const { size, scalars, second } = layoutOf(type);
+        if (!size)
+            return;
+        if (inMemory(value))
+            return this.copy(to, value, size);
+        value.forEach((part, index) =>
+        {
+            const { ptr, align } = this.at(to, index ? second! : 0);
+            this.push({ kind: 'store', value: scalars![index]!.kind === 'bool' ? this.cast('zext', part, integer(8)) : part, ptr, align });
+        });
+    }
+
+    private load(type: RustType, from: Address): Held
+    {
+        const { scalars, second } = layoutOf(type);
+        return scalars ? scalars.map((scalar, index) =>
+        {
+            const { ptr, align } = this.at(from, index ? second! : 0);
+            const value = this.result(memoryType(scalar), result => ({ kind: 'load', result, type: memoryType(scalar), ptr, align }));
+            return scalar.kind === 'bool' ? this.result(i1, result => ({ kind: 'cast', op: 'trunc', nuw: true, result, value, toType: i1 })) : value;
+        }) : from;
+    }
+
+    /** where a place is, unless it is a value that has no place in memory */
+    private address(place: Place): Address | undefined
+    {
+        let type = place.kind === 'static' ? place.item.type : this.mir.locals[place.local]!.type;
+        let address = place.kind === 'static' ? this.staticSlot(place.item) : this.slots.get(place.local);
+        for (const field of address ? place.path ?? [] : [])
+        {
+            address = this.at(address!, layoutOf(type).offsets[field]!);
+            type = fieldTypes(type)[field]!;
+        }
+        return address;
+    }
+
+    /** an integer with the bytes of a value */
+    private asInteger(type: RustType, from: Address): LLVMIRValue
+    {
+        const { size, align } = integerSlot(type);
+        const scratch = this.slot(byteArray(size), align);
+        this.copy(scratch, from, layoutOf(type).size);
+        return this.result(integer(layoutOf(type).size * 8), result => ({ kind: 'load', result, type: integer(layoutOf(type).size * 8), ptr: scratch.ptr, align }));
+    }
+
+    private storeInteger(type: RustType, value: LLVMIRValue, to: Address): void
+    {
+        const { size, align } = integerSlot(type);
+        const scratch = this.slot(byteArray(size), align);
+        this.push({ kind: 'store', value, ptr: scratch.ptr, align });
+        this.copy(to, scratch, layoutOf(type).size);
+    }
+
     emit(): void
     {
         const { blocks, locals, item } = this.mir;
@@ -176,32 +330,39 @@ class FunctionEmitter
             for (const next of successors(blocks[index]!))
                 this.predecessors.set(next, (this.predecessors.get(next) ?? 0) + 1);
         const runs = runnable(blocks);
-        const inMemory = this.memoryLocals(order, runs);
-        const slot = (local: Local): void =>
-        {
-            const type = locals[local]!.type;
-            const name = `l${local}`;
-            // (each slot goes to the start of the function: they end up in reverse)
-            this.function.blocks[0]!.instructions.unshift({ kind: 'alloca', result: name, type: memoryType(type), align: alignOf(type) });
-            this.slots.set(local, { kind: 'ssa', name, type: { kind: 'ptr', to: memoryType(type) } });
-        };
+        const kept = this.memoryLocals(order, runs);
         const parameters = item.parameters.map((_, index) => index + 1);
         for (const local of parameters)
         {
-            if (isZeroSized(locals[local]!.type))
-                continue;
-            const value: LLVMIRValue = { kind: 'ssa', name: `a${local}`, type: valueType(locals[local]!.type) };
-            if (inMemory.has(local))
-            {
-                slot(local);
-                this.write(local, value);
-            }
+            const { type } = locals[local]!;
+            const parts: LLVMIRValue[] = parameterTypes(type).map((part, index) => ({ kind: 'ssa', name: `a${local}.${index}`, type: part.type }));
+            const way = passing(type);
+            if (!kept.has(local))
+                this.values.set(local, parts);
+            else if (way === 'indirect')
+                this.slots.set(local, { ptr: parts[0]!, align: layoutOf(type).align });
             else
-                this.values.set(local, [value]);
+            {
+                const slot = this.slot(slotType(type), layoutOf(type).align, `l${local}`);
+                this.slots.set(local, slot);
+                if (way === 'integer')
+                    this.storeInteger(type, parts[0]!, slot);
+                else
+                    this.store(type, parts, slot);
+            }
         }
         for (let local = 0; local < locals.length; local++)
-            if (inMemory.has(local) && !parameters.includes(local))
-                slot(local);
+        {
+            const { type } = locals[local]!;
+            const { align } = layoutOf(type);
+            const way = local === 0 ? passing(type, true) : undefined;
+            if (way === 'indirect')
+                this.slots.set(0, { ptr: { kind: 'ssa', name: 'result', type: pointer }, align });
+            else if (way === 'integer')
+                this.slots.set(0, this.slot(byteArray(integerSlot(type).size), align, 'l0'));
+            else if (kept.has(local) && !parameters.includes(local))
+                this.slots.set(local, this.slot(slotType(type), align, `l${local}`));
+        }
         const done = new Set<number>();
         for (const first of runs)
         {
@@ -212,7 +373,7 @@ class FunctionEmitter
             {
                 done.add(next);
                 for (const statement of blocks[next]!.statements)
-                    this.assign(statement.target, statement.value);
+                    this.assign(statement);
                 next = this.terminate(blocks[next]!.end!);
             }
         }
@@ -226,6 +387,8 @@ class FunctionEmitter
     {
         const { blocks, locals, item } = this.mir;
         const definitions = new Map<Local, { block: number; count: number }>();
+        /** those with a field that is assigned on its own */
+        const parts = new Set<Local>();
         const define = (local: Local, block: number): void =>
         {
             if (!isZeroSized(locals[local]!.type))
@@ -236,12 +399,15 @@ class FunctionEmitter
         for (const index of runs)
         {
             for (const statement of blocks[index]!.statements)
-                define(statement.target, index);
+                if (statement.path)
+                    parts.add(statement.target);
+                else if (!statement.static)
+                    define(statement.target, index);
             const end = blocks[index]!.end!;
             if (end.kind === 'call' && end.target !== undefined)
                 define(end.result, setByCall(end, index, dominatorsOf));
         }
-        const memory = new Set([...definitions].filter(([, { count }]) => count > 1).map(([local]) => local));
+        const memory = new Set([...definitions].filter(([local, { count }]) => count > 1 || !layoutOf(locals[local]!.type).scalars).map(([local]) => local).concat([...parts]));
         const read = (value: Operand, block: number): void =>
         {
             if (value.kind === 'local' && !dominatorsOf.get(block)!.has(definitions.get(value.local)?.block ?? -1))
@@ -250,7 +416,7 @@ class FunctionEmitter
         for (const index of runs)
         {
             for (const { value } of blocks[index]!.statements)
-                ('left' in value ? [value.left, value.right] : [value.operand]).forEach(operand => read(operand, index));
+                operandsOf(value).forEach(operand => read(operand, index));
             const end = blocks[index]!.end!;
             if (end.kind === 'switch' || end.kind === 'assert')
                 read(end.condition, index);
@@ -259,7 +425,7 @@ class FunctionEmitter
             else if (end.kind === 'return' && !isZeroSized(item.returnType))
                 read({ kind: 'local', local: 0 }, index);
         }
-        return new Set([...memory].filter(local => !isZeroSized(locals[local]!.type)));
+        return new Set([...memory].filter(local => local >= 0 && !isZeroSized(locals[local]!.type)));
     }
 
     /** the LLVM block of a MIR block: created, and so placed, when it is first named */
@@ -278,34 +444,54 @@ class FunctionEmitter
         return block;
     }
 
-    private write(local: Local, value: LLVMIRValue): void
+    private staticSlot(item: StaticItem): Address
     {
-        const type = this.mir.locals[local]!.type;
-        const slot = this.slots.get(local);
-        if (!slot)
-            this.values.set(local, [value]);
-        else
-            this.push({ kind: 'store', value: type.kind === 'bool' ? this.cast('zext', value, integer(8)) : value, ptr: slot, align: alignOf(type) });
+        return { ptr: { kind: 'var', name: item.symbol!, type: pointer }, align: layoutOf(item.type).align };
     }
 
+    private write(local: Local, value: Held): void
+    {
+        const slot = this.slots.get(local);
+        if (slot)
+            this.store(this.mir.locals[local]!.type, value, slot);
+        else
+            this.values.set(local, value as LLVMIRValue[]);
+    }
+
+    private held(operand: Operand): Held
+    {
+        const type = this.typeOf(operand);
+        const { size, align, scalars } = layoutOf(type);
+        if (operand.kind === 'constant')
+            return !size ? [] : scalars ? leaves(type, operand.value).map(leaf => scalarConstant(leaf.type, leaf.value))
+                : { ptr: this.builder.constant(initialValue(type, operand.value), align), align };
+        const address = this.address(operand);
+        if (address)
+            return this.load(type, address);
+        const { local, field, path } = operand as Operand & { kind: 'local' };
+        let parts = this.values.get(local) ?? [];
+        if (field !== undefined)
+            return [parts[field]!];
+        let of = this.mir.locals[local]!.type;
+        for (const index of path ?? [])
+        {
+            const { size: whole, offsets } = layoutOf(of);
+            of = fieldTypes(of)[index]!;
+            if (!isZeroSized(of) && layoutOf(of).size !== whole)
+                parts = [parts[offsets[index] ? 1 : 0]!];
+        }
+        return size ? parts : [];
+    }
+
+    /** the value of an operand that is one scalar */
     private read(operand: Operand): LLVMIRValue
     {
-        if (operand.kind === 'constant')
-        {
-            const { type, value } = operand;
-            return typeof value === 'boolean' ? bool(value) : typeof value === 'number' ? { kind: 'const-float', value, type: valueType(type) } : literal(valueType(type), value);
-        }
-        const type = this.mir.locals[operand.local]!.type;
-        const slot = this.slots.get(operand.local);
-        if (!slot)
-            return this.values.get(operand.local)![operand.field ?? 0]!;
-        const value = this.result(memoryType(type), result => ({ kind: 'load', result, type: memoryType(type), ptr: slot, align: alignOf(type) }));
-        return type.kind === 'bool' ? this.result(i1, result => ({ kind: 'cast', op: 'trunc', nuw: true, result, value, toType: i1 })) : value;
+        return (this.held(operand) as LLVMIRValue[])[0]!;
     }
 
     private typeOf(operand: Operand): RustType
     {
-        return operand.kind === 'constant' ? operand.type : this.mir.locals[operand.local]!.type;
+        return typeOf(operand, this.mir.locals);
     }
 
     private cast(op: 'zext' | 'sext' | 'trunc' | 'fpext' | 'fptrunc' | 'sitofp' | 'uitofp', value: LLVMIRValue, toType: LLVMIRType): LLVMIRValue
@@ -357,19 +543,39 @@ class FunctionEmitter
         return this.result(i1, result => ({ kind: 'icmp', result, type: left.type, left, right, cond: `${sign}${name}` as LLVMIRICmp['cond'] }));
     }
 
-    private assign(target: Local, value: Rvalue): void
+    private assign({ target, value, static: item, path }: Assignment): void
     {
         if (value.kind === 'checked')
             return void this.values.set(target, this.checked(value.operation, this.typeOf(value.left), this.read(value.left), this.read(value.right)));
-        this.write(target, this.compute(value));
+        const type = placeType(item ? item.type : this.mir.locals[target]!.type, path);
+        const at = this.address({ ...(item ? { kind: 'static', item } : { kind: 'local', local: target }), ...(path ? { path } : {}) });
+        if (value.kind !== 'aggregate')
+        {
+            const result = value.kind === 'use' ? this.held(value.operand) : [this.compute(value)];
+            return at ? this.store(type, result, at) : void this.values.set(target, result as LLVMIRValue[]);
+        }
+        const { offsets } = layoutOf(type);
+        const types = fieldTypes(type);
+        if (at)
+            return value.operands.forEach((operand, index) =>
+            {
+                if (!isZeroSized(types[index]!))
+                    this.store(types[index]!, this.held(operand), this.at(at, offsets[index]!));
+            });
+        const parts = value.operands.map((operand, index) => ({ held: isZeroSized(types[index]!) ? [] : this.held(operand) as LLVMIRValue[], offset: offsets[index]! }));
+        this.values.set(target, parts.sort((a, b) => a.offset - b.offset).flatMap(part => part.held));
     }
 
-    private compute(value: Rvalue): LLVMIRValue
+    private compute(value: Exclude<Rvalue, { kind: 'use' | 'aggregate' }>): LLVMIRValue
     {
-        if (value.kind === 'use')
-            return this.read(value.operand);
         if ('left' in value)
             return this.operation(value.operation, this.typeOf(value.left), this.read(value.left), this.read(value.right));
+        if (value.kind === 'address')
+        {
+            const i64 = integer(64);
+            const address: LLVMIRValue = { kind: 'const-address', of: this.staticSlot((value.operand as { item: StaticItem }).item).ptr, type: i64 };
+            return this.result(i1, result => ({ kind: 'icmp', result, type: i64, cond: 'eq', left: address, right: literal(i64, 0n) }));
+        }
         const type = this.typeOf(value.operand);
         const operand = this.read(value.operand);
         if (value.kind === 'cast')
@@ -452,7 +658,19 @@ class FunctionEmitter
             case 'return':
             {
                 const { returnType } = this.mir.item;
-                this.push(returnType.kind === 'never' ? { kind: 'unreachable' } : isZeroSized(returnType) ? { kind: 'ret' } : { kind: 'ret', value: this.read({ kind: 'local', local: 0 }) });
+                const way = passing(returnType, true);
+                if (returnType.kind === 'never')
+                    this.push({ kind: 'unreachable' });
+                else if (way === 'ignored' || way === 'indirect')
+                    this.push({ kind: 'ret' });
+                else if (way === 'integer')
+                {
+                    const type = returnedType(returnType);
+                    const { ptr, align } = this.slots.get(0)!;
+                    this.push({ kind: 'ret', value: this.result(type, result => ({ kind: 'load', result, type, ptr, align })) });
+                }
+                else
+                    this.push({ kind: 'ret', value: this.together(returnType, this.held({ kind: 'local', local: 0 }) as LLVMIRValue[]) });
                 return undefined;
             }
             case 'switch':
@@ -479,9 +697,10 @@ class FunctionEmitter
                 this.block = panic;
                 const location = this.builder.location(end.at);
                 const parameter = ['align 8'];
-                const func = this.builder.declare(functionSymbol(this.builder.toolchain.core, 'panicking', 'panic_const', `panic_const_${end.panic}`), voidType,
-                    [{ type: pointer, attributes: parameter }], functionAttributes('cold', 'noinline', 'noreturn'));
-                this.push({ kind: 'call', type: voidType, func, args: [location], argAttributes: [parameter], attributes: ['noreturn'] });
+                const isNull = end.panic === 'null_pointer_dereference';
+                const func = this.builder.declare(functionSymbol(this.builder.toolchain.core, 'panicking', ...(isNull ? [`panic_${end.panic}`] : ['panic_const', `panic_const_${end.panic}`])), voidType,
+                    [{ type: pointer, attributes: parameter }], functionAttributes('cold', 'noinline', 'noreturn', ...(isNull ? ['minsize', 'nounwind', 'optsize'] : [])));
+                this.push({ kind: 'call', type: voidType, func, args: [location], argAttributes: [parameter], attributes: ['noreturn', ...(isNull ? ['nounwind'] : [])] });
                 this.push({ kind: 'unreachable' });
                 return undefined;
             }
@@ -494,26 +713,71 @@ class FunctionEmitter
         }
     }
 
+    /** a scalar, or two as one value */
+    private together(type: RustType, parts: LLVMIRValue[]): LLVMIRValue
+    {
+        if (parts.length === 1)
+            return parts[0]!;
+        const pair = pairType(layoutOf(type).scalars!);
+        return parts.reduce<LLVMIRValue>((aggregate, value, index) => this.result(pair, result => ({ kind: 'insertvalue', result, aggregate, value, index })),
+            { kind: 'const-poison', type: pair });
+    }
+
     private call(callee: Callee, operands: Operand[], target: Local, diverges: boolean): void
     {
         const foreign = callee.kind === 'function' && !callee.item.body;
         const returns = callee.kind === 'function' ? callee.item.returnType : callee.returnType;
-        const type = valueType(returns);
-        const passed = operands.filter(operand => !isZeroSized(this.typeOf(operand)));
-        const args = passed.map(operand => this.read(operand));
-        const attributesOf = (of: RustType): string[] | undefined => foreign ? extension(of) : of.kind === 'bool' ? ['zeroext'] : undefined;
-        const argAttributes = passed.map(operand => attributesOf(this.typeOf(operand)));
-        const returnAttributes = attributesOf(returns);
-        const name = callee.kind === 'library' ? functionSymbol(this.builder.toolchain.std, ...callee.path.slice(1)) : foreign ? callee.item.name : functionSymbol(this.builder.crate, callee.item.name);
+        const way = passing(returns, true);
+        const type = returnedType(returns);
+        const args: { value: LLVMIRValue; attributes?: string[] | undefined }[] = [];
+        let into = way === 'indirect' ? this.slots.get(target) : undefined;
+        const temporary = way === 'indirect' && !into;
+        if (temporary)
+            into = this.slotFor(returns);
+        if (into)
+            args.push({ value: into.ptr, attributes: resultAttributes(returns) });
+        for (const operand of operands)
+        {
+            const of = this.typeOf(operand);
+            const { scalars } = layoutOf(of);
+            const mode = passing(of);
+            if (mode === 'ignored')
+                continue;
+            const value = this.held(operand);
+            if (mode === 'direct' || mode === 'pair')
+            {
+                (value as LLVMIRValue[]).forEach((part, index) => args.push({ value: part, attributes: foreign ? extension(scalars![index]!) : flag(scalars![index]!) }));
+                continue;
+            }
+            let from = value as Address;
+            // (the function owns the memory it is given: only a value nothing else reads is not copied)
+            if (mode === 'indirect' && !(operand.kind !== 'constant' && operand.move))
+            {
+                from = this.slotFor(of);
+                this.store(of, value, from);
+            }
+            args.push(mode === 'integer' ? { value: this.asInteger(of, from) } : { value: from.ptr, attributes: parameterTypes(of)[0]!.attributes });
+        }
+        const argAttributes = args.map(arg => arg.attributes);
+        const returned = this.returnAttributes(returns, foreign);
+        const name = callee.kind === 'library' ? functionSymbol(this.builder.toolchain.std, ...callee.path.slice(1)) : callee.item.symbol!;
         // (a function of the crate is defined in this module: nothing to declare)
         const func: LLVMIRValue & { kind: 'var' } = callee.kind === 'function' && !foreign ? { kind: 'var', name, type: pointer }
-            : this.builder.declare(name, type, args.map((arg, index) => ({ type: arg.type, ...(argAttributes[index] ? { attributes: argAttributes[index] } : {}) })),
-                functionAttributes(foreign ? 'nounwind' : 'noreturn'), returnAttributes);
+            : this.builder.declare(name, type, args.map(({ value, attributes }) => ({ type: value.type, ...(attributes ? { attributes } : {}) })),
+                functionAttributes(foreign ? 'nounwind' : 'noreturn'), returned.returnAttributes);
         const attributes = [...(diverges ? ['noreturn'] : []), ...(foreign ? ['nounwind'] : [])];
         const result = `t${this.temporaries++}`;
-        this.push({ kind: 'call', type, func, args, argAttributes, attributes, ...(returnAttributes ? { returnAttributes } : {}), ...(isZeroSized(returns) ? {} : { result }) });
-        if (!isZeroSized(returns))
-            this.write(target, { kind: 'ssa', name: result, type });
+        this.push({ kind: 'call', type, func, args: args.map(arg => arg.value), argAttributes, attributes, ...returned, ...(type.kind === 'void' ? {} : { result }) });
+        const value: LLVMIRValue = { kind: 'ssa', name: result, type };
+        if (temporary)
+            this.write(target, this.load(returns, into!));
+        else if (way === 'integer')
+            this.storeInteger(returns, value, this.slots.get(target)!);
+        else if (way === 'direct')
+            this.write(target, [value]);
+        else if (way === 'pair')
+            this.write(target, layoutOf(returns).scalars!.map((scalar, index) =>
+                this.result(valueType(scalar), part => ({ kind: 'extractvalue', result: part, aggregate: value, index }))));
     }
 }
 
@@ -538,12 +802,51 @@ function fold(op: LLVMIRBinaryOp['op'], left: Folded, right: Folded, type: LLVMI
     return literal(type, BigInt.asIntN(bits, value));
 }
 
+const scalarConstant = (type: RustType, value: ConstantValue): LLVMIRValue =>
+    typeof value === 'boolean' ? bool(value) : typeof value === 'number' ? { kind: 'const-float', value, type: valueType(type) } : literal(valueType(type), value as bigint);
+
+/** the scalars of a constant, as they are in memory */
+function leaves(type: RustType, value: ConstantValue, offset = 0): { type: RustType; value: ConstantValue; offset: number }[]
+{
+    const { size, offsets } = layoutOf(type);
+    if (!size)
+        return [];
+    return !Array.isArray(value) ? [{ type, value, offset }]
+        : fieldTypes(type).flatMap((field, index) => leaves(field, value[index]!, offset + offsets[index]!)).sort((a, b) => a.offset - b.offset);
+}
+
+/** the bytes of a constant or static; those between its fields have no value */
+function initialValue(type: RustType, value: ConstantValue): LLVMIRConstant
+{
+    const buffer = Buffer.alloc(layoutOf(type).size);
+    const known = new Uint8Array(buffer.length);
+    for (const leaf of leaves(type, value))
+    {
+        const { size } = layoutOf(leaf.type);
+        if (typeof leaf.value === 'number')
+            size === 4 ? buffer.writeFloatLE(leaf.value, leaf.offset) : buffer.writeDoubleLE(leaf.value, leaf.offset);
+        else
+            for (let index = 0, bits = BigInt.asUintN(size * 8, BigInt(leaf.value as bigint)); index < size; index++, bits >>= 8n)
+                buffer[leaf.offset + index] = Number(bits & 255n);
+        known.fill(1, leaf.offset, leaf.offset + size);
+    }
+    const chunks: LLVMIRConstant[] = [];
+    for (let start = 0, end = 0; start < buffer.length; start = end)
+    {
+        while (end < buffer.length && known[end] === known[start])
+            end++;
+        chunks.push(known[start] ? bytes([...buffer.subarray(start, end)]) : { kind: 'const-undef', type: byteArray(end - start) });
+    }
+    // (with many holes, `rustc` writes them as zeros)
+    return chunks.length === 1 ? chunks[0]! : chunks.length > 16 ? bytes([...buffer]) : packed(...chunks);
+}
+
 /** the functions `main` reaches, each once */
-function usedFunctions(functions: MirFunction[]): MirFunction[]
+function usedFunctions(functions: MirFunction[], main: FunctionItem): MirFunction[]
 {
     const byItem = new Map<unknown, MirFunction>(functions.map(mir => [mir.item, mir]));
     const used = new Set<MirFunction>();
-    const waiting = functions.filter(mir => mir.item.name === 'main');
+    const waiting = functions.filter(mir => mir.item === main);
     while (waiting.length)
     {
         const mir = waiting.pop()!;
@@ -568,16 +871,29 @@ export interface RustOptions
     /** as given on the command line: panics show it */
     sourcePath: string;
     crateName: string;
+    crate: CrateOptions;
 }
 
 export const emitPlugins = (options: RustOptions): object[] => [
     new RustPhaseRoot('emit', () => new ModuleBuilder(options.toolchain, options.source, options.sourcePath, options.crateName)),
     {
         can_emit: (node: any): boolean => node.statementKind === 'rust-mir',
-        emit(node: { functions: MirFunction[] }, context: any)
+        emit(node: { functions: MirFunction[]; statics: Static[]; main?: FunctionItem }, context: any)
         {
             const builder = context.state as ModuleBuilder;
-            const items = new Map(usedFunctions(node.functions).map(mir => [functionSymbol(builder.crate, mir.item.name), () => new FunctionEmitter(builder, mir).emit()]));
+            const { main } = node;
+            // (a library: nothing is written for it yet)
+            if (!main)
+                return context.pass(builder.module);
+            const items = new Map(usedFunctions(node.functions, main).map(mir => [mir.item.symbol!, () => new FunctionEmitter(builder, mir, mir.item === main).emit()]));
+            for (const { item, value } of node.statics)
+                items.set(item.symbol!, () =>
+                {
+                    const initial = initialValue(item.type, value!);
+                    builder.module.globals.push({
+                        kind: 'global', name: item.symbol!, isConst: !item.mutable, linkage: 'internal', align: layoutOf(item.type).align, type: initial.type, value: initial,
+                    });
+                });
             addStart(builder, items);
             // the functions of a program are written in the order of their symbols
             for (const name of [...items.keys()].sort((a, b) => a < b ? -1 : 1))
