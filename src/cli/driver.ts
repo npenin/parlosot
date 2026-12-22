@@ -475,6 +475,17 @@ async function writeProgram(result: PipelineRunResult<CompiledModuleInfo<any>>, 
         console.warn(formatAnalysisError(warning, compilerOptions as never));
     }
 
+    // those of the modules it is made of (the errors of one that failed are reported below)
+    const warned = new Set(result.diagnostics);
+    for (const module of (compilerOptions.compiledModules ?? new Map()).values())
+        if (module.success)
+            for (const diagnostic of module.diagnostics)
+                if (diagnostic.level === 'warning' && !warned.has(diagnostic))
+                {
+                    warned.add(diagnostic);
+                    console.warn(formatAnalysisError(diagnostic, compilerOptions as never));
+                }
+
     // Check for errors
     // a module that failed is left out of the output: the entry module can succeed without it
     const failed = [...compilerOptions.compiledModules ?? []].filter(([, module]) => !module.success);

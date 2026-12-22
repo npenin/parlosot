@@ -71,7 +71,8 @@ used as a value before its declaration (`Owner.ask()`) makes inference type that
 as a type (`x as Cache`) does not: `getMember` looks it up in scope, then asks `declareFromAnyModule` for its declaration, then answers `any`,
 which is meant for type parameters. `declareFromAnyModule` skipped the runtime modules, so it also skipped the module being inferred when that
 was one. It now starts with that module (`moduleProgram`). That also stops a file from getting another module's declaration of a name
-both declare (`type Walker` in `_generic-calls.ts` was read as the one of `ast-walker-plugin.ts`). `getMember` still answers `any`, silently, for a name nothing declares.
+both declare (`type Walker` in `_generic-calls.ts` was read as the one of `ast-walker-plugin.ts`). `getMember` still answers `any` for a name nothing declares, now with a
+warning (`unknown-member-warning.test.ts`).
 
 ## 14. Glossary
 

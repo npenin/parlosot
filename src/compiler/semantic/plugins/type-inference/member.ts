@@ -12,7 +12,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { isClassValue, classValueOf, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
-import { bindAliasParam, isTypeParamName, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
+import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, isTypeParamName, OBJECT_SUFFIX, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
 import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
@@ -884,6 +884,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     if (classType?.kind !== 'class' && classType?.kind !== 'enum' && classType?.kind !== 'object')
                     {
                         // a type parameter (`T`) or an alias that was not resolved: its members are not known statically
+                        warnUnknownMembers(context, sourceType.name, member, loc);
                         return anyType;
                     }
                 }
@@ -933,6 +934,23 @@ export class TypeInferenceMemberExpressionWalkerPlugin
 
         return unknownType;
     }
+}
+
+/**
+ * says, once per place, that a member is `any` because the type it is read on is not known: the program may name a type that does not exist, or
+ * the inference may have missed one. A type parameter and plain JavaScript are `any` on purpose.
+ */
+function warnUnknownMembers(context: TypeInferenceContext<Type<any>>, name: string | undefined, member: string | number | Symbol, loc: SourceSpan): void
+{
+    if (!name || isTypeParamName(name) || isBoxedTypeParamName(name) || name.endsWith(OBJECT_SUFFIX) || isAliasParamName(name) || isJavaScriptModule(context))
+        return;
+    const message = `'${String(member)}' is read as any: the members of the type '${name}' are not known`;
+    const offset = loc?.start?.offset;
+    // (code is inferred more than once: a read asked for its type again, a function lowered and inferred again)
+    for (const reported of context.diagnostics)
+        if (reported.message === message && reported.span?.start.offset === offset)
+            return;
+    context.reportWarning(message, loc);
 }
 
 /** `ns.name` where `ns` is a namespace import: the name of the aliased import (`ns.name`), else undefined */

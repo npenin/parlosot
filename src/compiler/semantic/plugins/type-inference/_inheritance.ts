@@ -275,6 +275,15 @@ export function lookupTypeAliasParams(name: string): string[] | undefined
     return registeredAliasParams.get(name);
 }
 
+/** whether `name` is a type parameter of some generic alias or interface (`T` in `type Kept<T> = T | undefined`) */
+export function isAliasParamName(name: string): boolean
+{
+    for (const params of registeredAliasParams.values())
+        if (params.includes(name))
+            return true;
+    return false;
+}
+
 export function registerTypeAliasType(name: string, type: Type<any>): void
 {
     registeredAliases.set(name, type);
