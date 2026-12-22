@@ -14,7 +14,8 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { memberTypeOf } from './member.js';
 import { ArrayClassType, type ClassType, stringType, undefinedType, unknownType, type Type, type UnionType } from './_types.js';
 import { excludeFromUnion, isAssignableTo, isImplicitlyConvertible, typesEqual } from './_type-match.js';
-import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
+import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
+import type { PendingDeclarations } from './_pending.js';
 import { CallExpression, ConstantExpression, type ParameterExpression } from '../../../../parser/expressions/index.js';
 
 export class TypeInferenceForStatementWalkerPlugin
@@ -177,7 +178,8 @@ export class TypeInferenceForStatementWalkerPlugin
                         }
                     case 'traditional':
                     default:
-
+                    {
+                        const hidden = hiddenByLoop(statement.initializer, context.currentScope.variables, (context as PendingDeclarations).pendingTopLevel);
                         if (statement.initializer)
                         {
                             const declarations = declarationsOf(statement.initializer);
@@ -236,8 +238,10 @@ export class TypeInferenceForStatementWalkerPlugin
                             if (facts.length)
                                 context.exitScope(bodyNode);
                         }
+                        hidden.restore();
 
                         return context;
+                    }
                 }
             }
         )

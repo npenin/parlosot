@@ -45,13 +45,17 @@ export class VariableDeclarationEmitPlugin
         const ownVariable = context.currentScope.variables.get(decl.name) as { isParameter?: boolean } | undefined;
         if (ownVariable?.isParameter && !context.isModuleLevel)
             return context.reportRecoverableError(`Cannot redeclare block-scoped variable '${decl.name}': it is a parameter of the function`, decl.loc);
-        const type = variableLLVMType(decl, context, existingVariable?.type.kind === 'native' ? existingVariable.type.native : undefined);
+        // a variable of a script that functions use: its global is registered already, and is given its value here, in the order of the statements
+        const scriptGlobal = context.scriptGlobals.get(decl);
+        // (the type of a script's global says nothing about a variable that hides it)
+        const known = existingVariable?.type.kind === 'native' && !(existingVariable as { scriptGlobal?: boolean }).scriptGlobal ? existingVariable.type.native : undefined;
+        const type = scriptGlobal?.type ?? variableLLVMType(decl, context, known);
         const block = context.currentBlock!;
         const isGlobal = context.isModuleLevel;
 
         // already declared by its block, for a closure that captures it (block-emit.ts)
         const forward = existingVariable as { forward?: boolean; declared?: boolean } | undefined;
-        if (!forward?.forward || forward.declared)
+        if (!scriptGlobal && (!forward?.forward || forward.declared))
             context.registerVariable({
                 name: decl.name,
                 type: { kind: 'native', native: type } as NativeType<LLVMIRType>,
@@ -75,11 +79,13 @@ export class VariableDeclarationEmitPlugin
         // a module-level initializer is emitted into a scratch block: constants become the global's value,
         // anything else runs in the module's initialisation function (before `main`)
         const scratch: LLVMIRBasicBlock | undefined = isGlobal ? { kind: 'block', label: context.nextLabel('init'), instructions: [] } : undefined;
+        if (scriptGlobal)
+            context.module.globals.push({ kind: 'global', name: scriptGlobal.symbol, type, value: zeroOf(type), internal: !decl.exported, ...(decl.exported ? {} : { linkage: 'internal' as const }) } as never);
         // `const s: cstring = "text"`: a constant of the program, not a string object copied at run time
         const text = !isGlobal && type.kind === 'cstring' ? constantStringOf(decl.initializer, context) : undefined;
         if (text !== undefined)
         {
-            block.instructions.push({ kind: 'store', value: emitCStringLiteral(context, text), ptr: { kind: 'ssa', name: context.getVariableSSA(decl.name)!, type: { kind: 'ptr', to: type } } });
+            block.instructions.push({ kind: 'store', value: emitCStringLiteral(context, text), ptr: context.variablePointer(decl.name, type) });
             return context;
         }
         if (decl.initializer)
@@ -119,7 +125,7 @@ export class VariableDeclarationEmitPlugin
         if (isGlobal)
         {
             const isConstant = initial === undefined || initial.kind === 'const-int' || initial.kind === 'const-float' || initial.kind === 'const-bool' || initial.kind === 'const-null';
-            const zero: LLVMIRValue = isPointer(type) || type.kind === 'array' ? { kind: 'const-null', type } : type.kind === 'double' || type.kind === 'float' ? { kind: 'const-float', value: 0, type } : { kind: 'const-int', value: 0, type };
+            const zero = zeroOf(type);
             const needsInitialiser = !isConstant || (scratch?.instructions.length ?? 0) > 0;
             context.module.globals.push({
                 kind: 'global',
@@ -150,7 +156,7 @@ export class VariableDeclarationEmitPlugin
             block.instructions.push({
                 kind: 'store',
                 value: stored,
-                ptr: { kind: 'ssa', name: context.getVariableSSA(decl.name)!, type: { kind: 'ptr', to: type } }
+                ptr: context.variablePointer(decl.name, type),
             });
         return context;
     }
@@ -169,6 +175,14 @@ export function moduleInitBlock(context: LLVMCodeGenContext): LLVMIRBasicBlock
         (context.module.constructors ??= []).push({ priority: 1000 + nextInModule("constructor-priority"), name });
     }
     return context.moduleInitBlock;
+}
+
+/** what the storage of a global holds before the program runs */
+function zeroOf(type: LLVMIRType): LLVMIRValue
+{
+    if (isPointer(type) || type.kind === 'array')
+        return { kind: 'const-null', type };
+    return type.kind === 'double' || type.kind === 'float' ? { kind: 'const-float', value: 0, type } : { kind: 'const-int', value: 0, type };
 }
 
 /** The LLVM type a variable declaration gets: its annotation, else what its initializer has (after lowering). */

@@ -177,8 +177,7 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
     - A symbol in `sym + ""` or as a template part gives its text, not a `TypeError`.
   - [ ] Seen on the way, already on `main`:
     - An array literal of an `any` and a number is a `number[]`: `[o, 1].join('-')` gives `NaN-1`, `[1, undefined, o].join()` `1,undefined,NaN`.
-    - A `.js` closure inside a function that reads a top-level `var` does not compile (`llc`: "use of undefined value"):
-      `var outer = 'x'; function make(t) { return { f: function () { return t + outer; } }; }`.
+    - [x] A `.js` closure inside a function that reads a top-level `var` (2026-12-22, see "Script-mode top-level variables" in section 5).
     - `null` returned by a function called through an `any` arrives as `undefined`.
     - `.tsn`: `const s: any = Symbol('s'); String(s)` gives `[object Object]` (a BigInt too); the same in `.js` is right.
 - [ ] `join` on an `any[]` holding `undefined` prints `undefined` (JavaScript prints nothing); an array literal with a hole (`[3, , 1]`) does not compile.
@@ -440,9 +439,17 @@ drop it here if it already passes.
 - [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
 - [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.
 - [ ] Overloads: `u32` vs `number` is ambiguous (`i < arr.length`); add a tie-break in `findOverload`.
-- [ ] Script-mode top-level variables are not visible to functions: in a `.js` file with no `main`,
-  `const x = 'x'; function f() { console.log(x); } f();` compiles to invalid IR ("use of undefined value '%1'", 2026-12-22). They are locals
-  of the generated `main`; with a `main` function in the file they are globals and it works.
+- [x] Script-mode top-level variables are visible to functions, closures and class methods (2026-12-22, `compiler/llvm/script-globals.ts`): those
+  that a function uses are globals, given their value where they are declared; the others stay locals of the generated `main`. The variable of a
+  `for (let n = ..)` no longer replaces an outer `n` after the loop, in scripts and in functions. Tests: `src/test/selfhost/script-globals.test.ts`.
+  - [ ] No temporal dead zone: a `let` / `const` read by a function before its declaration ran gives `undefined` (0 for a number), not a `ReferenceError`.
+  - [ ] `globalThis` is not known, so a top-level `var` is no property of it.
+  - [ ] A top-level `var` with a value, in a `.js` module that is imported or has its own `main`, does not compile ("Cannot assign this value to the
+    assignment target"): `var w = 'w'; export function show() { console.log(w); }`. The module's global is an `i32`; a script takes the inferred type.
+  - [ ] A native `Map` given where a structural type is expected crashes when its method is called (2026-12-23, `.tsn` too, no compile error):
+    `function look(p?: { has(name: string): boolean }) { return !!p?.has('a'); } look(new Map<string, string>())`. It broke the self-compiled compiler once.
+  - [ ] Seen on the way, all older: a function named `set` cannot be called at the start of a statement (parse error); `fs[0]()` on an array of
+    functions and `[].join('-')` on an untyped empty array do not compile; `const fact = n => n <= 1 ? 1 : n * fact(n - 1)` is not inferred.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).
 - [ ] Wide natives (i128 / u128): box with a warning.
 - [ ] Core cleanup: `lowerSemanticType` special-cases `String`; `string-usage.ts` injects `#Map` / `#Set` / `#RegExp`; `MapClassType` / `SetClassType` / `ArrayClassType` in `_types.ts`.

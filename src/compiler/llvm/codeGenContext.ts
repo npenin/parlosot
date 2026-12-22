@@ -3,6 +3,7 @@
  * Manages state during LLVM IR code generation.
  */
 
+import type { ScriptGlobal } from './script-globals.js';
 import type { DropEntry } from './plugins/ownership/drops.js';
 import { type LLVMIRModule, type LLVMIRFunction, type LLVMIRBasicBlock, type LLVMIRInstruction, type LLVMIRType, type LLVMIRParameter, type LLVMIRStructType, type LLVMIRValue } from '../../llvm-adapter/llvm-ir-ast.js';
 import { CompilationTarget, type CompilationOptions } from '../types.js';
@@ -257,6 +258,8 @@ export class LLVMCodeGenContext extends CodeGenContextImpl<LLVMIRBasicBlock, LLV
     moduleMode = false;
     /** expression nodes whose value is already computed (optional chaining evaluates its source once) */
     precomputed = new Map<object, import('../../llvm-adapter/llvm-ir-ast.js').LLVMIRValue>();
+    /** the top-level variables of a script that functions use, by declaration: globals, where the others are locals of the generated `main` (script-globals.ts) */
+    readonly scriptGlobals = new Map<object, ScriptGlobal>();
     /** Scope of the program being emitted; variables declared directly in it are globals in module (non-script) mode. */
     programScope?: Scope<LLVMIRType>;
 

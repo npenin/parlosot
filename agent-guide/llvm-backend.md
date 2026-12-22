@@ -23,6 +23,7 @@ Converts each node's semantic `Type` (read from `executedPhases.inferType`) into
 ### 9.5 `emit` (`src/compiler/llvm/codeGenerator.ts`, `codeGenContext.ts`, `plugins/**`)
 - The output is **plain objects**, not text: `LLVMIRModule { functions, globals, … }` → `LLVMIRFunction { blocks }` → `LLVMIRBasicBlock { label, instructions }` → `LLVMIRInstruction` (`binop`, `icmp`, `fcmp`, `alloca`, `load`, `store`, `call`, `ret`, `br`, `condbr`, `phi`, `cast`, `gep`, `select`, `switch`, …). The types are in `src/llvm-adapter/llvm-ir-ast.ts`.
 - A value is `{kind:'ssa', name, type}`, `{kind:'var', name, type}` (a global, `@name`), or a constant `{kind:'const-int'|'const-float'|'const-bool'|'const-string'|'const-null', …}`.
+- Top-level variables: in a module they are globals (`isModuleLevel`), initialised before `main`. In a script (a `.js` entry file with no `main`) they are locals of the generated `main`, except those a function, closure or class uses: `script-globals.ts` registers these as globals (`@script.N.name`) before anything is emitted, and their declaration stores the value in the order of the statements.
 - An emit plugin extends `LLVMEmitPlugin`, implements `can_emit` (check `context.currentPhase === 'emit'` and the node shape), and implements `emit`. That method:
   - emits the children with `walker.emit(child, context, walker)`;
   - checks `isValue(result.output)`;

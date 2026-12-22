@@ -132,7 +132,9 @@ Done so far (branch `test262`, tests in `src/test/selfhost/javascript-syntax.tes
 - [x] Script mode for a `.js` entry file (its top-level statements are the program); the runner does not use it yet.
   - [x] 2026-12-22: statements after a function, class, block, `if`, loop or `try` were lost, and `main` had no `ret`. `exitScope`
     goes back to the block of the enclosing scope, and the program's was not the one in `main`; now it is (`codeGenerator.ts`).
-    Tests: `src/test/selfhost/js-entry-point.test.ts`. Left: functions do not see top-level variables of a script (`ROADMAP.md`).
+    Tests: `src/test/selfhost/js-entry-point.test.ts`. Functions see the
+    top-level variables of a script since 2026-12-22 (`script-globals.ts`, `script-globals.test.ts`). Left: the temporal dead zone, `globalThis`,
+    and a top-level `var` of an imported `.js` module (`ROADMAP.md`).
 - First smoke run after `var`, `+`, `function(`, number keys, class expressions: 125 / 4 073 pass (3.1 %, baseline
   share 1.2 %), 0 regressions, 72 newly passing.
 - [x] Class members: `static {}` blocks, `;` elements, bare fields, string / number / constant computed names;

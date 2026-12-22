@@ -4,7 +4,8 @@ import type { ForStatement, Statement } from '../../../../parser/statements/inde
 import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import type { LLVMTypeInferenceAnalyzer } from '../type-inference.js';
 import { i64Type, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
-import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
+import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
+import type { PendingDeclarations } from '../../../semantic/plugins/type-inference/_pending.js';
 import { extendWalker } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Located, LocatedASTNode } from '../../../../index.js';
@@ -87,6 +88,8 @@ export class LLVMTypeInferenceForStatementWalkerPlugin
                         }
                     case 'traditional':
                     default:
+                    {
+                        const hidden = hiddenByLoop(statement.initializer, context.currentScope.variables, (context as PendingDeclarations).pendingTopLevel);
                         for (const declaration of statement.initializer ? declarationsOf(statement.initializer) : [])
                             augmentResults(context, walker.llvmInferType(declaration, context, walker));
                         if (statement.condition)
@@ -94,7 +97,9 @@ export class LLVMTypeInferenceForStatementWalkerPlugin
                         if (statement.increment)
                             augmentResults(context, walker.llvmInferType(statement.increment, context, walker));
                         augmentResults(context, walker.llvmInferType(statement.body, context, walker));
+                        hidden.restore();
                         return context;
+                    }
                 }
             }
         )

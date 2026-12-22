@@ -1,5 +1,5 @@
 import { nextInModule } from '../../../../pipeline/module-counters.js';
-import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
+import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import { emitTruthiness } from '../../truthiness.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -55,6 +55,7 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         const incLabel = `for.inc.${labelId}`;
         const endLabel = `for.end.${labelId}`;
 
+        const hidden = hiddenByLoop(statement.initializer, context.currentScope.variables);
         for (const declaration of statement.initializer ? declarationsOf(statement.initializer) : [])
         {
             const result = walker.emit(declaration, context, walker);
@@ -106,6 +107,7 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         block.instructions.push({ kind: 'br', label: condLabel });
 
         block.instructions.push({ kind: 'label', text: endLabel });
+        hidden.restore();
 
         return context;
     }
