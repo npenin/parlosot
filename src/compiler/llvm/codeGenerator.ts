@@ -163,8 +163,10 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
         {
             // Create main function for executable mode
             const mainFn = context.createFunction(entryPoint, { kind: 'i32' });
-            // const mainFn = module.createFunction(entryPoint, 'i32');
-            context.currentBlock = mainFn.blocks[0]!;
+            // its body is the block of the program's scope: leaving a nested scope (a block, a function, a method) comes back to that one
+            const body = context.currentBlock!;
+            body.label = mainFn.blocks[0]!.label;
+            mainFn.blocks = [body];
         }
 
         else

@@ -243,10 +243,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] A program that reads `.constructor` of an `any` value links every constructor intrinsic: about +89 KB and +3 s of compile time.
   - [ ] Seen on the way, already on `main`: a `...rest` function held as a value and passed as a typed callback gets wrong arguments on a number
     array (`var f = (...a) => a[0]; [5].map(f)` gives `undefined`), so the variadic built-ins held in a variable and passed as a callback
-    (`Number`, `String`, `Math.max`, `Math.min`) give wrong results or crash; spread into a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; in a
-    standalone `.js` file a top-level call passing a function to a function emits invalid IR; `{ add: function add() {} }` does not compile.
-- [ ] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
-  2026-12-16, not fixed).
+    (`Number`, `String`, `Math.max`, `Math.min`) give wrong results or crash; spread into a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; `{ add: function add() {} }` does not compile.
+- [x] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
+  2026-12-16, fixed 2026-12-22: `main`'s body is the program scope's block; `src/test/selfhost/js-entry-point.test.ts`). Statements next to a `main`
+  function run before it, at module initialisation.
 - [ ] Smaller gaps seen 2026-12-16: a function value with native integer parameters does not work through an `any` call (`const g: any = (y: i32) => y;
   g(7)` gives 0); `x instanceof obj.C` reads `obj.C` as a type; methods named `ctor` or `prototype` may collide with the class's globals; nothing
   checks the type of an assigned value (`const c: string = 5` compiles), so `typeof A` against `A` is only checked where types are otherwise checked.
@@ -342,7 +342,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     - `fns[0]()` (a constant index) on an `any` array: "0 is not a function".
     - A `var` with a type annotation in `.tsn` is hoisted without it, so it is `any` (`var n: i32 = 1; n = 'x'` compiles).
     - In a runtime module, `x < a || y > (b)` is parsed as a generic call.
-  - [ ] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
+  - [x] A `.js` program with a function declaration and a top-level statement calling it emits `@main` without `ret` (`llc` refuses it).
+    Fixed 2026-12-22, same cause as the entry above; `src/test/selfhost/js-entry-point.test.ts`.
 - [ ] Phase B, object model: prototype chains, own-key order, functions as objects (`length`, `name`, `call` / `apply` / `bind`, `arguments`), symbol keys hidden from key listings and `getOwnPropertySymbols` (`Symbol` itself is done), the abstract operations, shortest round-trip number to string, intrinsics through a realm pointer.
   - [x] Descriptors and accessors (on `shapes`): property attributes in shapes, accessor slots, `Object.defineProperty` /
     `getOwnPropertyDescriptor` / `getOwnPropertyNames` / `freeze` / `seal` / `preventExtensions`, `TypeError` on refused writes.
@@ -421,7 +422,9 @@ drop it here if it already passes.
 - [ ] `toString()` is missing on `i64` / `u64`, and `toString(radix)` on every number (compile error).
 - [ ] `switch (true)` with non-constant `case` expressions (`case !s:`) emits invalid IR.
 - [ ] Overloads: `u32` vs `number` is ambiguous (`i < arr.length`); add a tie-break in `findOverload`.
-- [ ] Script-mode top-level variables are not visible to functions.
+- [ ] Script-mode top-level variables are not visible to functions: in a `.js` file with no `main`,
+  `const x = 'x'; function f() { console.log(x); } f();` compiles to invalid IR ("use of undefined value '%1'", 2026-12-22). They are locals
+  of the generated `main`; with a `main` function in the file they are globals and it works.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).
 - [ ] Wide natives (i128 / u128): box with a warning.
 - [ ] Core cleanup: `lowerSemanticType` special-cases `String`; `string-usage.ts` injects `#Map` / `#Set` / `#RegExp`; `MapClassType` / `SetClassType` / `ArrayClassType` in `_types.ts`.
