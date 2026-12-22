@@ -113,7 +113,7 @@ describe('Rust extension', () =>
         for (const file of readdirSync(programs))
             it(file, () =>
             {
-                const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-test-'));
+                const directory = mkdtempSync(path.join(tmpdir(), 'psot-rust-test-'));
                 const start = process.cwd();
                 try
                 {

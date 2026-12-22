@@ -59,7 +59,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void>
 
     const client = new LanguageClient(
         'compiler',
-        'TSN Language Server',
+        'Parlosot Language Server',
         serverOptions,
         clientOptions,
     );

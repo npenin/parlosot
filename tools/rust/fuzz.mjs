@@ -244,7 +244,7 @@ function generator(seed)
 const print = text => process.stdout.write(`${text}\n`);
 console.log = () => undefined;
 const toolchain = findToolchain();
-const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-fuzz-'));
+const directory = mkdtempSync(path.join(tmpdir(), 'psot-rust-fuzz-'));
 const totals = { identical: 0, different: 0, failed: 0, rejected: 0, accepted: 0 };
 for (let seed = first; seed < first + count; seed++)
 {

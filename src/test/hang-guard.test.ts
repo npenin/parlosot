@@ -10,7 +10,7 @@ const guard = new URL('./support/hang-guard.js', import.meta.url).href;
 /** Runs one test file the way `pnpm test` does, with limits short enough to reach */
 function run(body: string)
 {
-    const directory = mkdtempSync(join(tmpdir(), 'tsn-hang-'));
+    const directory = mkdtempSync(join(tmpdir(), 'psot-hang-'));
     const file = join(directory, 'hang.test.mjs');
     writeFileSync(file, `import { it } from 'node:test';\nimport { spawnSync, execFileSync } from 'node:child_process';\n${body}\n`);
     // inside a test file's process, a nested `node --test` would otherwise run nothing
@@ -19,7 +19,7 @@ function run(body: string)
     {
         return spawnSync(process.execPath, ['--import', guard, '--test-timeout=1000', '--test-force-exit', '--test', file], {
             encoding: 'utf8',
-            env: { ...env, TSN_TEST_CHILD_TIMEOUT: '500', TSN_TEST_FILE_TIMEOUT: '3000' },
+            env: { ...env, PSOT_TEST_CHILD_TIMEOUT: '500', PSOT_TEST_FILE_TIMEOUT: '3000' },
             timeout: 60_000,
         });
     }

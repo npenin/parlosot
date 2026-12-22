@@ -1,4 +1,4 @@
-# Project Guide for AI Agents — `compiler`
+# Project Guide for AI Agents — Parlosot
 
 This file holds the rules, a short project summary and the commands. The detail lives in `agent-guide/` (see the index at the end): read the file that matches your task. Read the rules before you edit anything.
 
@@ -32,7 +32,7 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 
 ## 1. What this project is
 
-It is a **plugin-based compiler written in TypeScript**. It compiles a **TypeScript-like language** (files usually end in `.tsn`) to **LLVM IR**. From there it can call the system LLVM toolchain to build a **native executable**.
+**Parlosot** ("parle aux autres"; command `psot`) is a **plugin-based compiler written in TypeScript**. TSN is the name of its main language, not of the project; the npm package is still called `compiler`. It compiles that **TypeScript-like language** (files usually end in `.tsn`) to **LLVM IR**. From there it can call the system LLVM toolchain to build a **native executable**.
 
 Almost every language feature comes from a plugin: tokens, operators, statements, type rules and code generation. If no plugins are loaded, the parser recognises nothing at all.
 
@@ -76,7 +76,7 @@ pnpm build                     # tsc -> dist/   (check for "error TS" lines!)
 pnpm test                      # every dist/**/*.test.js, one process per file
 pnpm test:watch
 pnpm selfhost:check            # build the compiler with itself and compare the IR with Node's (minutes; llc + clang)
-pnpm build:native              # native `build/tsn` from src/cli-native.ts, with the collector (-O: build/tsn-O; a few minutes; llc + clang)
+pnpm build:native              # native `build/psot` from src/cli-native.ts, with the collector (-O: build/psot-O; a few minutes; llc + clang)
 pnpm bench:native              # time the Node and native compilers on the same command lines, compare their IR
 pnpm test-specific dist/test/precedence.test.js   # one test file (or globs, and node options)
 
@@ -89,9 +89,9 @@ node dist/cli.js file.tsn --import-tree                     # print import graph
 node dist/cli.js --batch jobs.jsonl                        # many programs, runtime compiled once (5.4)
 ```
 
-`pnpm test`, `test-specific` and `conformance` use `src/test/support/run-tests.ts`, **not `node --test`**: its parent process loops forever at full CPU (`#drainRawBuffer`, node 24 and 25) when a test process ends with a report message half written, which `--test-force-exit`, a crash or a kill can do, and `SIGTERM` does not stop it. The runner runs each file in its own process, which writes to files, and prints the totals and the failing tests of all files. Node options go to the test processes (`--test-name-pattern=x`); `TSN_TEST_CONCURRENCY` sets the number of files at once.
+`pnpm test`, `test-specific` and `conformance` use `src/test/support/run-tests.ts`, **not `node --test`**: its parent process loops forever at full CPU (`#drainRawBuffer`, node 24 and 25) when a test process ends with a report message half written, which `--test-force-exit`, a crash or a kill can do, and `SIGTERM` does not stop it. The runner runs each file in its own process, which writes to files, and prints the totals and the failing tests of all files. Node options go to the test processes (`--test-name-pattern=x`); `PSOT_TEST_CONCURRENCY` sets the number of files at once.
 
-Hung tests are stopped: 5 min for a synchronous child process (`TSN_TEST_CHILD_TIMEOUT`, ms, `src/test/support/hang-guard.ts`), 10 min for a test or hook (`--test-timeout`), 15 min for a test file (`TSN_TEST_FILE_TIMEOUT`, ms; the runner kills the file and what it started). `test:watch` still uses `node --test --watch`, so it can hang that way; plain `node --test` also has none of the limits.
+Hung tests are stopped: 5 min for a synchronous child process (`PSOT_TEST_CHILD_TIMEOUT`, ms, `src/test/support/hang-guard.ts`), 10 min for a test or hook (`--test-timeout`), 15 min for a test file (`PSOT_TEST_FILE_TIMEOUT`, ms; the runner kills the file and what it started). `test:watch` still uses `node --test --watch`, so it can hang that way; plain `node --test` also has none of the limits.
 
 CLI flags (from `src/cli.ts`):
 - `-o, --output`

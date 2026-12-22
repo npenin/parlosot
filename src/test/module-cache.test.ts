@@ -85,7 +85,7 @@ export function main(): i32
             const output = path.join(dir, label);
             fs.mkdirSync(output);
             const run = spawnSync(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '-o', path.join(output, 'out.ll'), '-c', path.join(repoRoot, 'compiler.config.json')],
-                { cwd: dir, encoding: 'utf8', env: { ...process.env, TSN_MODULE_CACHE_DIR: cache }, maxBuffer: 64 * 1024 * 1024 });
+                { cwd: dir, encoding: 'utf8', env: { ...process.env, PSOT_MODULE_CACHE_DIR: cache }, maxBuffer: 64 * 1024 * 1024 });
             assert.equal(run.status, 0, `${label} failed\n${run.stdout}\n${run.stderr}`);
             return Object.fromEntries(fs.readdirSync(output).map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')]));
         };
@@ -123,7 +123,7 @@ export function main(): i32
             const output = path.join(dir, label);
             fs.mkdirSync(output);
             const run = spawnSync(process.execPath, [path.join(repoRoot, 'dist/cli.js'), source, '-o', path.join(output, 'out.ll'), '-c', path.join(repoRoot, 'compiler.config.json'), ...extra],
-                { cwd: dir, encoding: 'utf8', env: { ...process.env, TSN_MODULE_CACHE_DIR: path.join(dir, 'cache') }, maxBuffer: 64 * 1024 * 1024 });
+                { cwd: dir, encoding: 'utf8', env: { ...process.env, PSOT_MODULE_CACHE_DIR: path.join(dir, 'cache') }, maxBuffer: 64 * 1024 * 1024 });
             assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
             const files = Object.fromEntries(fs.readdirSync(output).map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')]));
             return { files, log: run.stdout };

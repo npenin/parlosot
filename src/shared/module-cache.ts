@@ -5,7 +5,7 @@
  * What a module's code depends on, besides its own source: the compiler, the extensions and how they are configured, and the
  * modules compiled before it (a module that names a class another module has not emitted yet declares it from registries
  * filled by name, so the order counts). The key holds all of it but the program's own modules: the runtime compiles the same
- * whatever the program, as long as the same runtime modules come before. `TSN_VERIFY_MODULE_CACHE=1` compiles every module
+ * whatever the program, as long as the same runtime modules come before. `PSOT_VERIFY_MODULE_CACHE=1` compiles every module
  * anyway and fails when the cache holds something else for it.
  *
  * An entry is never stale (its key names everything it depends on), so nothing is invalidated. A cache that cannot be read or

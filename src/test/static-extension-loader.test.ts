@@ -17,7 +17,7 @@ runCli(process.argv.slice(1), () => new StaticExtensionLoader()).catch(reportFat
     return spawnSync(process.execPath, ['--input-type=module', '-e', script, '--', ...args], { cwd: root, encoding: 'utf8' });
 }
 
-describe('built-in extensions linked in (native tsn)', () =>
+describe('built-in extensions linked in (native psot)', () =>
 {
     it('knows every extension of the default config', () =>
     {
@@ -56,7 +56,7 @@ describe('built-in extensions linked in (native tsn)', () =>
 
     it('writes the IR the Node CLI writes, and fails for -e and for a config naming another extension', () =>
     {
-        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-static-'));
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-static-'));
         try
         {
             const own = path.join(dir, 'static', 'out.ll');

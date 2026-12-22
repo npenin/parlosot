@@ -61,11 +61,11 @@ const config = ['-c', path.join(repoRoot, 'compiler.config.json')];
 
 /**
  * Builds every case before any runs. By default a few batches (`cli --batch`) build them: each compiles the runtime once.
- * `TSN_CONFORMANCE_BATCH=0` runs the CLI once per case instead, as a program is built on its own.
+ * `PSOT_CONFORMANCE_BATCH=0` runs the CLI once per case instead, as a program is built on its own.
  */
 async function buildAll(all: Build[]): Promise<void>
 {
-    if (process.env.TSN_CONFORMANCE_BATCH === '0')
+    if (process.env.PSOT_CONFORMANCE_BATCH === '0')
     {
         let next = 0;
         await Promise.all(Array.from({ length: 4 }, async () =>
@@ -92,9 +92,9 @@ async function buildAll(all: Build[]): Promise<void>
             const result = await execute(process.execPath, [path.join(repoRoot, 'dist/cli.js'), '--batch', list, ...config], repoRoot, 60_000 + 60_000 * mine.length);
             const outcomes = new Map<number, boolean>();
             for (const line of result.stdout.split('\n'))
-                if (line.startsWith('tsn-batch '))
+                if (line.startsWith('psot-batch '))
                 {
-                    const report = JSON.parse(line.substring('tsn-batch '.length)) as { job?: number; success?: boolean };
+                    const report = JSON.parse(line.substring('psot-batch '.length)) as { job?: number; success?: boolean };
                     if (report.job !== undefined)
                         outcomes.set(report.job, !!report.success);
                 }

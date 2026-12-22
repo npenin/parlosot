@@ -1,22 +1,23 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TSN: a compiler built from plugins</title>
-<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<title>Parlosot: a compiler built from plugins</title>
+<meta name="description" content="Parlosot: a universal compilation infrastructure built from plugins, targeting LLVM, WebAssembly and JavaScript.">
 <link rel="stylesheet" href="style.css"></head><body>
-<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
-<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">parlo<b>sot</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use Parlosot</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on Parlosot</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
 <main>
 <div class="wrap hero" style="padding-bottom:24px">
-<h1>Write TypeScript-like code. Ship <em>native</em>.</h1>
-<p class="lead">TSN compiles a TypeScript-like language to LLVM IR, then to a native executable, WebAssembly or JavaScript. The compiler is built from plugins, and it compiles itself.</p>
+<p class="cap">Parlosot &middot; <span lang="fr">parle aux autres</span></p>
+<h1>Many languages. One language of <em>execution</em>.</h1>
+<p class="lead">Parlosot is a universal compilation infrastructure. It compiles TSN, a TypeScript-like language, to LLVM IR, then to a native executable, WebAssembly or JavaScript. The compiler is built from plugins, and it compiles itself.</p>
 <div class="doors">
-<a class="door" href="user.html"><span class="who u">I want to use it</span><h2>Use TSN</h2><p>Install, compile and run programs.</p>
+<a class="door" href="user.html"><span class="who u">I want to use it</span><h2>Use Parlosot</h2><p>Install, compile and run programs.</p>
 <ul><li>Install and first program</li><li>CLI flags and targets</li><li>Language reference, with ownership</li><li>Call C libraries from their headers</li></ul></a>
-<a class="door b" href="builder.html"><span class="who b">I want to extend it</span><h2>Build on TSN</h2><p>Add syntax, operators, backends. Work on the compiler.</p>
+<a class="door b" href="builder.html"><span class="who b">I want to extend it</span><h2>Build on Parlosot</h2><p>Add syntax, operators, backends. Work on the compiler.</p>
 <ul><li>Repo map and the rules that matter</li><li>Recipes: operator, statement, phase</li><li>Writing and running tests</li><li>Internals: phases, values, caches</li></ul></a>
 </div></div>
 
@@ -56,6 +57,6 @@ node dist/cli.js hello-world.tsn -t compiler/javascript -o hello.js
 <div class="stat"><b data-t262="score">8.4%</b><span>of <a href="test262/index.html">test262</a>, the whole suite, skipped tests counted as failures</span></div></div>
 <p class="sub" style="margin-top:20px">This is an experimental compiler, not a Node replacement. <a href="status.html">What works, what doesn't</a>.</p></div></section>
 </main>
-<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
 <script src="site.js"></script>
 <script async defer src="https://buttons.github.io/buttons.js"></script></body></html>

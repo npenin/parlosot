@@ -38,7 +38,7 @@ function nodeImports(entry: string): Map<string, string[]>
     return found;
 }
 
-describe('the native tsn', () =>
+describe('the native psot', () =>
 {
     it('imports only node: modules the language implements itself (a missing one fails `pnpm build:native` with "No module found for import")', () =>
     {

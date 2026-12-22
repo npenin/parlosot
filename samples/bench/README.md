@@ -1,8 +1,8 @@
-# Benchmarks: native tsn against Node
+# Benchmarks: native psot against Node
 
-`pnpm bench` runs every `*.tsn` workload here as a native executable of this compiler (`tsn`, and `tsn-O` with `-O`) and on Node, checks that
+`pnpm bench` runs every `*.tsn` workload here as a native executable of this compiler (`psot`, and `psot-O` with `-O`) and on Node, checks that
 each prints the checksum in its `.expected` file, and prints the shortest time of `--runs` runs (default 5). Node runs the same text with the
-types stripped and `main();` added. `pnpm bench -- --engines node,tsn fib objects` restricts engines and workloads.
+types stripped and `main();` added. `pnpm bench -- --engines node,psot fib objects` restricts engines and workloads.
 Needs `pnpm build` first and `llc` + `clang` (see AGENTS.md).
 
 A workload is one file with `export function main(): i32` that prints its checksum with `console.log`. Integer arithmetic only, so every

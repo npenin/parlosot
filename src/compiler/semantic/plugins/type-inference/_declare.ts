@@ -573,23 +573,42 @@ export function exportOfModule(context: { modules: Map<string, { output?: { prog
     return declared;
 }
 
-/** the declaration of `name` in whichever parsed module declares it (imports of that module resolved), for a name the current module does not import */
-export function declareFromAnyModule(context: { modules: Map<string, { output?: { program?: Program; imports?: unknown; exports: Record<string, Type<any>> } }>; options?: unknown }, name: string): Type<any> | undefined
+type DeclaringModules = { modules: Map<string, { output?: { program?: Program; imports?: unknown; exports: Record<string, Type<any>> } }>; options?: unknown; moduleProgram?: unknown };
+
+function declareFromModule(context: DeclaringModules, modulePath: string, program: Program, name: string): Type<any> | undefined
 {
+    const declared = declareExport(program, name, 0, importedDeclarationResolver((context.options ?? { compiledModules: context.modules }) as never, modulePath, program.statements));
+    if (declared?.kind === 'class')
+        registerClassModule(declared.name, modulePath);
+    return declared;
+}
+
+/**
+ * The declaration of a name that is not in scope: first in the module being inferred (a class is inferred early when one above it mentions
+ * it, and its bodies then name classes the walk has not reached), else in whichever parsed module declares it, for a name the current
+ * module does not import. The imports of the declaring module are resolved.
+ */
+export function declareFromAnyModule(context: DeclaringModules, name: string): Type<any> | undefined
+{
+    const own = context.moduleProgram;
+    if (own)
+        for (const [modulePath, module] of context.modules)
+            if (module.output?.program === own)
+            {
+                const declared = declareFromModule(context, modulePath, own as Program, name);
+                if (declared)
+                    return declared;
+            }
     for (const [modulePath, module] of context.modules)
     {
         const program = module.output?.program;
         // the runtime modules (`Map`, `Set`, ...) are typed by the compiler itself, but the `node:` ones are ordinary classes,
         // which a function of theirs returns to a module that does not import them (`createHash(..).digest(..)`)
-        if (!program || isRuntimeSource(modulePath) && !path.basename(modulePath).startsWith('node-'))
+        if (!program || program === own || isRuntimeSource(modulePath) && !path.basename(modulePath).startsWith('node-'))
             continue;
-        const declared = declareExport(program, name, 0, importedDeclarationResolver((context.options ?? { compiledModules: context.modules }) as never, modulePath, program.statements));
+        const declared = declareFromModule(context, modulePath, program, name);
         if (declared)
-        {
-            if (declared.kind === 'class')
-                registerClassModule(declared.name, modulePath);
             return declared;
-        }
     }
     return undefined;
 }

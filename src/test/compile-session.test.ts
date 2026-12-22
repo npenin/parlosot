@@ -79,7 +79,7 @@ function batch(dir: string, label: string, programs: [string, string][], extra: 
     fs.writeFileSync(list, jobs.join('\n') + '\n');
     const run = spawnSync(process.execPath, [path.join(repoRoot, 'dist/cli.js'), '--batch', list, '-c', path.join(repoRoot, 'compiler.config.json')],
         { cwd: dir, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
-    const reports = run.stdout.split('\n').filter(line => line.startsWith('tsn-batch ')).map(line => JSON.parse(line.substring('tsn-batch '.length)));
+    const reports = run.stdout.split('\n').filter(line => line.startsWith('psot-batch ')).map(line => JSON.parse(line.substring('psot-batch '.length)));
     const files = outputs.map(output => Object.fromEntries(fs.readdirSync(output).filter(name => name.endsWith('.ll')).map(name => [name, fs.readFileSync(path.join(output, name), 'utf8')])));
     assert.equal(run.status, 0, `batch failed\n${run.stdout}\n${run.stderr}\n${outputs.map(output => fs.readFileSync(path.join(output, 'log.txt'), 'utf8')).join('\n')}`);
     return { files, reports };

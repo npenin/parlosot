@@ -28,7 +28,7 @@ const rules: [keyof Violations, string, string][] = [
 
 describe('architecture ratchet', () =>
 {
-    const mode = process.env['TSN_ARCH_BASELINE'];
+    const mode = process.env['PSOT_ARCH_BASELINE'];
     let found: Violations;
 
     before(() =>

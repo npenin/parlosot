@@ -1,10 +1,10 @@
 /**
  * The command line compiler, shared by its two entry points: `cli.ts` (Node, loads extensions at run time) and
- * `cli-native.ts` (the native `tsn`, its extensions linked in). The entry gives the loader (`CliExtensionLoader`).
+ * `cli-native.ts` (the native `psot`, its extensions linked in). The entry gives the loader (`CliExtensionLoader`).
  */
 
 // Extension system (each from its own module: `extensions/index.js` also links in the JavaScript backend, which the
-// native `tsn` does not have)
+// native `psot` does not have)
 import { BaseExtension } from '../extensions/base.js';
 import { MathExtension } from '../extensions/math.js';
 import { LogicExtension } from '../extensions/logic.js';
@@ -257,9 +257,9 @@ function unsupportedArch(options: CLIOptions): string | undefined
 function printHelp(): void
 {
     console.log(`
-Dynamic Compiler - Extensible Language Compiler
+Parlosot - Many languages. One language of execution.
 
-Usage: compiler [options] <input>
+Usage: psot [options] <input>
 
 Options:
   -o, --output <file>     Output file path
@@ -279,7 +279,7 @@ Options:
       --import-tree       Show the import dependency tree and detect cycles
       --batch <file>      Compile every program the file lists, one per line as a JSON array of
                           arguments (source, -o, --arch, --log <file>, ...). The runtime is compiled
-                          once for all of them. Prints one "tsn-batch {...}" line per program
+                          once for all of them. Prints one "psot-batch {...}" line per program
       --log <file>        In a batch: write this program's messages to <file>
   -h, --help              Show this help message
 
@@ -428,8 +428,8 @@ async function setupCompiler(options: CLIOptions, createLoader: () => CliExtensi
                 return serialized.success ? serialized.output : undefined;
             },
             configuration: JSON.stringify([compilerArguments(options), configuration, extensions]),
-            verify: process.env.TSN_VERIFY_MODULE_CACHE === '1',
-            ...(process.env.TSN_MODULE_CACHE_DIR ? { directory: process.env.TSN_MODULE_CACHE_DIR } : {}),
+            verify: process.env.PSOT_VERIFY_MODULE_CACHE === '1',
+            ...(process.env.PSOT_MODULE_CACHE_DIR ? { directory: process.env.PSOT_MODULE_CACHE_DIR } : {}),
         });
         ModuleScheduler.registerModuleCache(moduleCache);
     }
@@ -670,7 +670,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     const triple = targetTriple(targetArch, runtime, wasm);
 
     // Intermediates are private to this invocation: concurrent builds may share a working directory
-    const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tsn-build-'));
+    const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'psot-build-'));
     const llFile = path.join(buildDir, 'out.ll');
     const objFile = path.join(buildDir, 'out.o');
     // bdwgc is not built for musl yet
@@ -709,8 +709,8 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
 
     // `-O`: every module becomes bitcode and the link optimizes the whole program, so calls into the runtime (boxing, ...)
     // are inlined across modules. `musl-gcc` cannot link bitcode, so there each module is only optimized on its own.
-    // (whole-program LTO miscompiles the self-hosted compiler today, see SELF_HOST_DONE.md: it is opt-in with TSN_LTO=1)
-    const lto = !!options.optimize && runtime !== 'musl' && process.env.TSN_LTO === '1';
+    // (whole-program LTO miscompiles the self-hosted compiler today, see SELF_HOST_DONE.md: it is opt-in with PSOT_LTO=1)
+    const lto = !!options.optimize && runtime !== 'musl' && process.env.PSOT_LTO === '1';
     const clangApart = !!options.optimize && !lto && runtime !== 'musl';
     const compileTool = lto || clangApart ? 'clang' : 'llc';
     const compileOptions = lto || clangApart
@@ -788,7 +788,7 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
         await runCommand(`${linker} ${lto ? '-O2 -flto ' : ''}${allObjects}${collecting}${libraries} -o ${exeFile}`);
 
     // Reached only on success: a failed build leaves its intermediates for inspection
-    if (process.env.TSN_KEEP !== '1')
+    if (process.env.PSOT_KEEP !== '1')
         await fs.rm(buildDir, { recursive: true, force: true });
 
     console.log(`Generated ${wasm ? 'WebAssembly' : 'executable'}: ${exeFile}`);
@@ -819,7 +819,7 @@ async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules
         : options.arch === 'any' ? 'wasm64-unknown-unknown'
             : os.platform() === 'darwin' ? `${arch}-apple-macos` : `${arch}-unknown-linux-gnu`;
 
-    const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tsn-object-'));
+    const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'psot-object-'));
     const rootLl = path.join(buildDir, 'out.ll');
     await fs.writeFile(rootLl, serialized.output!);
     const modulePathOfFile = new Map<string, string>();
@@ -863,7 +863,7 @@ async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules
     const code = await runCommand(`${options.arch === 'wasm32' || options.arch === 'any' ? 'wasm-ld' : 'ld'} -r ${objects.map(object => `"${object}"`).join(' ')} -o "${objectFile}"`);
     if (code !== 0)
         throw new Error('ld -r failed');
-    if (process.env.TSN_KEEP !== '1')
+    if (process.env.PSOT_KEEP !== '1')
         await fs.rm(buildDir, { recursive: true, force: true });
     console.log(`Generated object: ${objectFile}`);
 }
@@ -1105,7 +1105,7 @@ function fileLineReader(lines: string[]): () => Promise<string | undefined>
 /**
  * Compiles every program `options.batch` lists, in this process: the extensions are loaded and the runtime is compiled once,
  * then each program compiles against it (`CompileSession`). A line of the file is a JSON array of the arguments of one
- * program, as on a command line; the batch's own arguments come first (`-c`, ...). One `tsn-batch {...}` line per program
+ * program, as on a command line; the batch's own arguments come first (`-c`, ...). One `psot-batch {...}` line per program
  * says how it went.
  */
 async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: () => CliExtensionLoader): Promise<number>
@@ -1171,7 +1171,7 @@ async function runBatch(batchArgs: string[], options: CLIOptions, createLoader: 
             }
         }
         allCompiled &&= success;
-        console.log(`tsn-batch ${JSON.stringify({ job: index, source: job.source, success, ms: Date.now() - jobStarted, ...(error ? { error: error.split('\n')[0] } : {}) })}`);
+        console.log(`psot-batch ${JSON.stringify({ job: index, source: job.source, success, ms: Date.now() - jobStarted, ...(error ? { error: error.split('\n')[0] } : {}) })}`);
     }
     return allCompiled ? 0 : 1;
 }
