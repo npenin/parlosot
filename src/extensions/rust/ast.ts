@@ -2,7 +2,7 @@ import type { BinaryExpression, ExpressionLite, UnaryExpression } from '../../pa
 import type { SourcePosition, SourceSpan } from '../../parser/types.js';
 import type { Module } from './modules.js';
 import type { RustOperator } from './operators.js';
-import type { RustType } from './types.js';
+import type { RustType, StructType } from './types.js';
 
 /** what a name stands for once the checker resolved it */
 export interface Local
@@ -36,7 +36,11 @@ export interface FunctionItem extends Item
     constant?: boolean;
     inline?: 'hint' | 'never';
     cold?: boolean;
-    parameters: { name: string; mutable: boolean; type: RustType; local?: Local }[];
+    parameters: { pattern: Pattern; type: RustType }[];
+    /** the first parameter is `self` */
+    method?: boolean;
+    /** what `Self` is, in an `impl` */
+    self?: StructType;
     returnType: RustType;
     /** none for a C function (`extern "C" { fn f(); }`) */
     body?: Block;
@@ -45,6 +49,7 @@ export interface FunctionItem extends Item
 export interface ConstantItem extends Item
 {
     statementKind: 'rust-const';
+    self?: StructType;
     type: RustType;
     value: Expression;
 }
@@ -55,6 +60,26 @@ export interface StaticItem extends Item
     mutable: boolean;
     type: RustType;
     value: Expression;
+}
+
+export interface StructItem extends Item
+{
+    statementKind: 'rust-struct';
+    /** `struct A;`, `struct A(i32);` or `struct A { b: i32 }` */
+    form: 'unit' | 'tuple' | 'named';
+    /** (those of a tuple are named `0`, `1`…) */
+    fields: { name: string; visibility?: Visibility; type: RustType; /** set when the items are collected */ visibleIn?: Module | undefined }[];
+    /** set when the items are collected */
+    visibleIn?: Module | undefined;
+    /** the traits `derive` implements */
+    derives: string[];
+}
+
+export interface ImplItem extends Item
+{
+    statementKind: 'rust-impl';
+    type: RustType;
+    items: (FunctionItem | ConstantItem)[];
 }
 
 export interface TypeAlias extends Item
@@ -83,16 +108,22 @@ export interface UseItem extends Item
     global?: boolean;
 }
 
-export type RustItem = FunctionItem | ConstantItem | StaticItem | TypeAlias | ModuleItem | UseItem;
+export type RustItem = StructItem | ImplItem | FunctionItem | ConstantItem | StaticItem | TypeAlias | ModuleItem | UseItem;
+
+/** what a `let` or a parameter gives names to (one that always matches) */
+export type Pattern = { loc: SourceSpan } & (
+    | { pattern: 'name'; name: string; mutable: boolean; local?: Local }
+    | { pattern: 'any' }
+    /** `rest`: where `..` is; `fields`: the index of each element in the tuple or struct, set by the checker */
+    | { pattern: 'tuple'; /** `A(b, c)` */ path?: string[]; elements: Pattern[]; rest?: number; fields?: number[] }
+    | { pattern: 'struct'; path: string[]; names: string[]; elements: Pattern[]; open: boolean; fields?: number[] });
 
 export interface LetStatement
 {
     statementKind: 'rust-let';
-    name: string;
-    mutable: boolean;
+    pattern: Pattern;
     type?: RustType;
     init?: Expression;
-    local?: Local;
     loc: SourceSpan;
 }
 
@@ -126,6 +157,11 @@ export type Expression =
     | { type: 'rust-path'; path: string[]; loc: SourceSpan }
     | { type: 'rust-unit'; loc: SourceSpan }
     | { type: 'rust-call'; callee: Expression; args: Expression[]; loc: SourceSpan }
+    | { type: 'rust-tuple'; elements: Expression[]; loc: SourceSpan }
+    /** `fields` has the index of each value, set by the checker */
+    | { type: 'rust-struct-value'; path: string[]; names: string[]; values: Expression[]; base?: Expression; fields?: number[]; loc: SourceSpan }
+    | { type: 'rust-field'; of: Expression; name: string; /** set by the checker */ index?: number; loc: SourceSpan }
+    | { type: 'rust-method'; receiver: Expression; name: string; args: Expression[]; loc: SourceSpan }
     | { type: 'rust-if'; condition: Expression; then: Block; else?: Expression; loc: SourceSpan }
     | { type: 'rust-while'; condition: Expression; body: Block; label?: string; loc: SourceSpan }
     | { type: 'rust-loop'; body: Block; label?: string; loc: SourceSpan }

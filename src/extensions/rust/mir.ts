@@ -3,27 +3,35 @@
  * change what is generated. The order of the operations and of a branch's targets is `rustc`'s: the bytes depend on it.
  */
 import type { SourcePosition } from '../../parser/types.js';
-import { type Binary, type Block, type Expression, type FunctionItem, type LetStatement, type Local as Variable, startOf, type StaticItem, type Unary } from './ast.js';
+import { type Binary, type Block, type Expression, type FunctionItem, type LetStatement, type Local as Variable, type Pattern, startOf, type StaticItem, type Unary } from './ast.js';
 import type { CheckState, ConstantValue } from './check.js';
 import type { LibraryFunction } from './known.js';
 import type { MirBinary } from './operators.js';
+import { fieldTypes, isZeroSized } from './layout.js';
+import { checkMoves } from './moves.js';
 import { on, RustPhaseRoot, type Visit } from './phase.js';
-import { boolType, finalType, isZeroSized, namedTypes, type RustType, unitType, wrap } from './types.js';
+import { boolType, finalType, isCopy, namedTypes, type RustType, unitType, wrap } from './types.js';
 
 export type Local = number;
+/** a local or a static, or a field of it (`path`: from the outside in) */
+export type Place = ({ kind: 'local'; local: Local } | { kind: 'static'; item: StaticItem }) & { path?: number[] };
 export type Operand =
     | { kind: 'constant'; type: RustType; value: ConstantValue }
-    /** `field`: of the (result, overflowed) pair of a checked operation */
-    | { kind: 'local'; local: Local; field?: 0 | 1 }
-    | { kind: 'static'; item: StaticItem };
+    /**
+     * `field`: of the (result, overflowed) pair of a checked operation; `move`: nothing reads the place after this (or it
+     * is a value that cannot be copied)
+     */
+    | Place & { field?: 0 | 1; move?: boolean };
 export type Rvalue =
     | { kind: 'use'; operand: Operand }
     | { kind: 'binary' | 'checked'; operation: MirBinary; left: Operand; right: Operand }
     /** `address`: is the address of the static null? */
     | { kind: 'not' | 'negate' | 'address'; operand: Operand }
-    | { kind: 'cast'; operand: Operand; to: RustType };
-/** (`static`: to a static, and `target` is no local) */
-export interface Assignment { target: Local; value: Rvalue; static?: StaticItem }
+    | { kind: 'cast'; operand: Operand; to: RustType }
+    /** the fields of a struct or tuple, in the order they are declared */
+    | { kind: 'aggregate'; type: RustType; operands: Operand[] };
+/** (`static`: to a static, and `target` is no local; `path`: to a field; `declares`: `let` starts the life of `target`, there is no value) */
+export interface Assignment { target: Local; value: Rvalue; static?: StaticItem; path?: number[]; declares?: boolean }
 export type Callee = { kind: 'function'; item: FunctionItem } | LibraryFunction;
 export type Terminator =
     | { kind: 'goto'; target: number }
@@ -38,11 +46,16 @@ export interface MirFunction
 {
     item: FunctionItem;
     /** the result, the parameters, then variables and temporaries */
-    locals: { type: RustType; pair?: boolean; variable?: boolean }[];
+    locals: { type: RustType; pair?: boolean; variable?: boolean; /** a variable that is not `mut` */ once?: boolean }[];
     blocks: BasicBlock[];
-    /** where a variable is declared without a value: it must get one before it is read */
-    declarations: { local: Local; block: number; statement: number }[];
 }
+
+/** the operands of an operation, in order */
+export const operandsOf = (value: Rvalue): Operand[] => 'left' in value ? [value.left, value.right] : value.kind === 'aggregate' ? value.operands : [value.operand];
+
+export const placeType = (type: RustType, path: number[] = []): RustType => path.reduce((of, field) => fieldTypes(of)[field]!, type);
+export const typeOf = (operand: Operand, locals: MirFunction['locals']): RustType =>
+    operand.kind === 'constant' ? operand.type : placeType(operand.kind === 'static' ? operand.item.type : locals[operand.local]!.type, operand.path);
 
 interface LoopTarget { label?: string; continues: number; breaks: number; result: Local }
 
@@ -53,12 +66,13 @@ interface Lowering
     into(target: Local): void;
     /** the operation whose result is the value */
     rvalue?(): Rvalue;
+    /** where the value already is */
+    place?(): Place;
     /** a constant, or nothing to compute */
     constant?: Operand;
     /** goes to `otherwise` when the value is false, and on when it is true */
     branch?(otherwise: number): void;
 }
-
 
 export class MirState
 {
@@ -70,7 +84,7 @@ export class MirState
 
     constructor(readonly check: CheckState) { }
 
-    local(type: RustType, options: { pair?: boolean; variable?: boolean } = {}): Local
+    local(type: RustType, options: Omit<MirFunction['locals'][number], 'type'> = {}): Local
     {
         return this.current.locals.push({ type, ...options }) - 1;
     }
@@ -80,15 +94,14 @@ export class MirState
         return this.current.blocks.push({ statements: [] }) - 1;
     }
 
-    assign(target: Local | StaticItem, value: Rvalue): void
+    assign(to: Local | Place, value: Rvalue): void
     {
-        for (const part of [target, ...('left' in value ? [value.left, value.right] : [value.operand])])
-        {
-            const item = typeof part === 'number' ? undefined : 'statementKind' in part ? part : part.kind === 'static' && value.kind !== 'address' ? part.item : undefined;
-            if (item?.mutable)
-                this.checkAddress(item);
-        }
-        this.current.blocks[this.block]!.statements.push(typeof target === 'number' ? { target, value } : { target: -1, value, static: target });
+        const target: Place = typeof to === 'number' ? { kind: 'local', local: to } : to;
+        for (const part of [target, ...operandsOf(value)])
+            if (part.kind === 'static' && part.item.mutable && value.kind !== 'address')
+                this.checkAddress(part.item);
+        const path = target.path ? { path: target.path } : {};
+        this.current.blocks[this.block]!.statements.push(target.kind === 'local' ? { target: target.local, value, ...path } : { target: -1, value, static: target.item, ...path });
     }
 
     /** where the statement being written is in the source, for the checks it needs */
@@ -97,8 +110,9 @@ export class MirState
     /** a mutable static is used through a pointer: a debug build checks that it is not null (`CheckNull`) */
     private checkAddress(item: StaticItem): void
     {
+        // (nothing is read from a static without a size: the check is there, but cannot fail)
         const isNull = this.temporary(boolType, { kind: 'address', operand: { kind: 'static', item } });
-        const fails = this.temporary(boolType, { kind: 'binary', operation: 'BitAnd', left: isNull, right: { kind: 'constant', type: boolType, value: true } });
+        const fails = this.temporary(boolType, { kind: 'binary', operation: 'BitAnd', left: isNull, right: { kind: 'constant', type: boolType, value: !isZeroSized(item.type) } });
         this.assert(this.temporary(boolType, { kind: 'not', operand: fails }), true, 'null_pointer_dereference', this.position);
     }
 
@@ -137,10 +151,68 @@ function operand(state: MirState, node: unknown, visit: (node: unknown) => Lower
     const lowering = visit(node);
     if (lowering.constant)
         return lowering.constant;
+    return temporary(state, node, lowering);
+}
+
+/** a new temporary with the value of an expression */
+function temporary(state: MirState, node: unknown, lowering: Lowering): Operand & { kind: 'local' }
+{
     const local = state.local(state.check.typeOf(node));
     lowering.into(local);
+    return { kind: 'local', local, move: true };
+}
+
+/** where the value of an expression is: a new temporary when it is no place */
+function placeOf(state: MirState, node: unknown, visit: (node: unknown) => Lowering): Place
+{
+    const lowering = visit(node);
+    if (lowering.place)
+        return lowering.place();
+    const { local } = temporary(state, node, lowering);
     return { kind: 'local', local };
 }
+
+const consume = (place: Place, type: RustType): Rvalue => use({ ...place, ...(isCopy(type) ? {} : { move: true }) });
+
+/** gives the variables of a pattern their local, in the order they are written */
+function declarePattern(pattern: Pattern, state: MirState): void
+{
+    if (pattern.pattern === 'name')
+    {
+        const { local: variable } = pattern;
+        const type = finalType(variable!.type);
+        const local = state.local(type, { variable: true, ...(pattern.mutable ? {} : { once: true }) });
+        state.variables.set(variable!, local);
+        state.current.blocks[state.block]!.statements.push({ target: local, value: use({ kind: 'constant', type, value: 0n }), declares: true });
+    }
+    else if (pattern.pattern !== 'any')
+        for (const element of pattern.elements)
+            declarePattern(element, state);
+}
+
+/** gives the variables of a pattern the parts of the value at `place` */
+function bindPattern(pattern: Pattern, place: Place, type: RustType, state: MirState): void
+{
+    if (pattern.pattern === 'name')
+        state.assign(state.variables.get(pattern.local!)!, consume(place, type));
+    else if (pattern.pattern !== 'any')
+        pattern.elements.forEach((element, index) =>
+        {
+            const field = pattern.fields![index]!;
+            bindPattern(element, { ...place, path: [...place.path ?? [], field] }, fieldTypes(type)[field]!, state);
+        });
+}
+
+/** a place as an expression: its value is copied or moved out of it */
+const placed = (state: MirState, node: unknown, place: () => Place): Lowering => ({
+    place,
+    into(target)
+    {
+        const from = place();
+        state.position = startOf(node);
+        state.assign(target, consume(from, state.check.typeOf(node)));
+    },
+});
 
 function rvalue(state: MirState, node: unknown, visit: (node: unknown) => Lowering): Rvalue
 {
@@ -214,6 +286,16 @@ const leaves = (leave: () => void): Lowering => ({ into: leave });
 
 const computed = (state: MirState, compute: () => Rvalue): Lowering => ({ rvalue: compute, into: target => state.assign(target, compute()) });
 
+function call(state: MirState, callee: Callee, values: Expression[], visit: (node: unknown) => Lowering, result: Local): void
+{
+    const args = values.map(value => operand(state, value, visit));
+    const returnType = callee.kind === 'function' ? callee.item.returnType : callee.returnType;
+    if (returnType.kind === 'never')
+        return state.end({ kind: 'call', callee, args, result });
+    const target = state.newBlock();
+    state.end({ kind: 'call', callee, args, result, target }, target);
+}
+
 function lowerBlock(block: Block, state: MirState, visit: (node: unknown) => Lowering, target: Local): void
 {
     for (const statement of block.statements)
@@ -237,13 +319,24 @@ export const mirPlugins = [
 
     lower('rust-fn', (node: FunctionItem, state, visit, context) => leaves(() =>
     {
-        state.current = { item: node, locals: [], blocks: [], declarations: [] };
+        state.current = { item: node, locals: [], blocks: [] };
         state.variables = new Map();
         state.loops = [];
         state.local(node.returnType);
-        for (const parameter of node.parameters)
-            state.variables.set(parameter.local!, state.local(parameter.type, { variable: true }));
+        for (const { pattern, type } of node.parameters)
+        {
+            const local = state.local(type, { variable: true, ...(pattern.pattern === 'name' && !pattern.mutable ? { once: true } : {}) });
+            if (pattern.pattern === 'name')
+                state.variables.set(pattern.local!, local);
+        }
         state.block = state.newBlock();
+        node.parameters.forEach(({ pattern, type }, index) =>
+        {
+            if (pattern.pattern === 'name')
+                return;
+            declarePattern(pattern, state);
+            bindPattern(pattern, { kind: 'local', local: index + 1 }, type, state);
+        });
         const exit = state.newBlock();
         state.loops.push({ label: 'return', continues: exit, breaks: exit, result: 0 });
         lowerBlock(node.body!, state, visit, 0);
@@ -251,29 +344,33 @@ export const mirPlugins = [
         state.end({ kind: 'return' });
         for (const block of state.current.blocks)
             block.end ??= { kind: 'unreachable' };
-        if (readsBeforeSet(state.current))
-            context.reportRecoverableError(`a variable of '${node.name}' is used before it has a value`, node.loc);
+        const problem = checkMoves(state.current);
+        if (problem)
+            context.reportRecoverableError(`${problem} (in '${node.name}')`, node.loc);
         else
             state.functions.push(simplify(state.current));
     })),
 
     lower('rust-let', (node: LetStatement, state, visit) => leaves(() =>
     {
-        if (node.name === '_')
+        const { pattern } = node;
+        if (pattern.pattern === 'name')
         {
-            // nothing keeps the value, and a variable or static is not even read
-            const init = node.init as Expression;
-            if (init.type !== 'rust-path' || !['local', 'static'].includes(state.check.bindings.get(init)!.kind))
-                visit(init).into(state.local(state.check.typeOf(init)));
+            declarePattern(pattern, state);
+            if (!node.init)
+                return;
+            const local = state.variables.get(pattern.local!)!;
+            visit(node.init).into(local);
+            // (what has no value to compute writes nothing)
+            const type = finalType(pattern.local!.type);
+            if (type.kind === 'unit')
+                state.assign(local, use({ kind: 'constant', type, value: [] }));
             return;
         }
-        const type = state.check.typeOf(node.init ?? node);
-        const local = state.local(type.kind === 'never' ? unitType : declaredType(node, type), { variable: true });
-        if (node.init)
-            visit(node.init).into(local);
-        else
-            state.current.declarations.push({ local, block: state.block, statement: state.current.blocks[state.block]!.statements.length });
-        state.variables.set(node.local!, local);
+        const init = node.init as Expression;
+        declarePattern(pattern, state);
+        // (`let _ = a`: a variable or static is not even read)
+        bindPattern(pattern, placeOf(state, init, visit), state.check.typeOf(init), state);
     })),
 
     lower('rust-expression', (node, state, visit) => leaves(() =>
@@ -303,27 +400,49 @@ export const mirPlugins = [
             return { constant, into: target => state.assign(target, use(constant)) };
         }
         if (binding.kind === 'static')
-            return {
-                into(target)
-                {
-                    state.position = startOf(node);
-                    state.assign(target, use({ kind: 'static', item: binding.item }));
-                },
-            };
-        const local = state.variables.get(binding as Variable)!;
-        return { into: target => state.assign(target, use({ kind: 'local', local })) };
+            return placed(state, node, () => ({ kind: 'static', item: binding.item }));
+        if (binding.kind === 'constructor')
+            return { into: target => state.assign(target, { kind: 'aggregate', type: binding.type, operands: [] }) };
+        return placed(state, node, () => ({ kind: 'local', local: state.variables.get(binding as Variable)! }));
     }),
+
+    lower('rust-tuple', (node, state, visit) => computed(state, () =>
+        ({ kind: 'aggregate', type: state.check.typeOf(node), operands: node.elements.map((element: Expression) => operand(state, element, visit)) }))),
+
+    lower('rust-struct-value', (node, state, visit) => ({
+        into(target)
+        {
+            const type = state.check.typeOf(node);
+            const values: Operand[] = node.values.map((value: Expression) => operand(state, value, visit));
+            const base = node.base && placeOf(state, node.base, visit);
+            state.position = startOf(node);
+            state.assign(target, {
+                kind: 'aggregate', type, operands: fieldTypes(type).map((field, index) =>
+                {
+                    const given = node.fields.indexOf(index);
+                    return given >= 0 ? values[given]! : (consume({ ...base, path: [...base.path ?? [], index] }, field) as { operand: Operand }).operand;
+                }),
+            });
+        },
+    })),
+
+    lower('rust-field', (node, state, visit) => placed(state, node, () =>
+    {
+        const of = placeOf(state, node.of, visit);
+        return { ...of, path: [...of.path ?? [], node.index] };
+    })),
+
+    lower('rust-method', (node, state, visit) => ({
+        into: result => call(state, state.check.bindings.get(node) as Callee, [node.receiver, ...node.args], visit, result),
+    })),
 
     lower('rust-call', (node, state, visit) => ({
         into(result)
         {
-            const args = (node.args as Expression[]).map(arg => operand(state, arg, visit));
-            const callee = state.check.bindings.get(node.callee) as Callee;
-            const returnType = callee.kind === 'function' ? callee.item.returnType : callee.returnType;
-            if (returnType.kind === 'never')
-                return state.end({ kind: 'call', callee, args, result });
-            const target = state.newBlock();
-            state.end({ kind: 'call', callee, args, result, target }, target);
+            const callee = state.check.bindings.get(node.callee)!;
+            if (callee.kind === 'constructor')
+                return state.assign(result, { kind: 'aggregate', type: callee.type, operands: node.args.map((arg: Expression) => operand(state, arg, visit)) });
+            call(state, callee as Callee, node.args, visit, result);
         },
     })),
 
@@ -423,18 +542,17 @@ export const mirPlugins = [
         if (rule === 'assignment' || assigns)
             return leaves(() =>
             {
-                const binding = state.check.bindings.get(node.left)!;
-                const target = binding.kind === 'static' ? binding.item : state.variables.get(binding as Variable)!;
                 if (rule === 'assignment')
                 {
                     const value = rvalue(state, node.right, visit);
+                    const target = placeOf(state, node.left, visit);
                     state.position = startOf(node);
                     return state.assign(target, value);
                 }
                 const right = operand(state, node.right, visit);
+                const target = placeOf(state, node.left, visit);
                 state.position = startOf(node);
-                state.assign(target, operation(state, mir as MirBinary, state.check.typeOf(node.left), typeof target === 'number' ? { kind: 'local', local: target } : { kind: 'static', item: target }, right,
-                    state.check.typeOf(node.right), startOf(node)));
+                state.assign(target, operation(state, mir as MirBinary, state.check.typeOf(node.left), target, right, state.check.typeOf(node.right), startOf(node)));
             });
         if (rule === 'cast')
             return computed(state, () =>
@@ -487,12 +605,6 @@ export const mirPlugins = [
     }),
 ];
 
-function declaredType(node: LetStatement, initial: RustType): RustType
-{
-    const type = node.local!.type;
-    return type.kind === 'variable' && !type.bound ? initial : finalType(type);
-}
-
 function findLoop(node: { label?: string }, state: MirState): LoopTarget
 {
     return (node.label ? state.loops.findLast(loop => loop.label === node.label) : state.loops.at(-1))!;
@@ -536,46 +648,6 @@ export function reachable(blocks: BasicBlock[], successorsOf = successors): numb
     return order.reverse();
 }
 
-/** is a variable read on a way that gave it no value? */
-function readsBeforeSet({ blocks, declarations }: MirFunction): boolean
-{
-    return declarations.some(({ local, block: first, statement: start }) =>
-    {
-        const seen = new Set<number>();
-        const waiting = [{ index: first, from: start }];
-        while (waiting.length)
-        {
-            const { index, from } = waiting.pop()!;
-            const { statements, end } = blocks[index]!;
-            let set = false;
-            let read = false;
-            const look = (operand: Operand): void => void (read ||= operand.kind === 'local' && operand.local === local);
-            for (const statement of statements.slice(from))
-            {
-                eachOperand({ statements: [statement], end: { kind: 'unreachable' } }, look);
-                if (read)
-                    return true;
-                if (set = statement.target === local)
-                    break;
-            }
-            if (set)
-                continue;
-            eachOperand({ statements: [], end: end! }, look);
-            if (read)
-                return true;
-            if (end!.kind === 'call' && end!.result === local)
-                continue;
-            for (const next of successors(blocks[index]!))
-                if (!seen.has(next))
-                {
-                    seen.add(next);
-                    waiting.push({ index: next, from: 0 });
-                }
-        }
-        return false;
-    });
-}
-
 /** `InstSimplify`: a comparison with `true` or `false` is the other value, or its opposite */
 function simplifyComparison(value: Rvalue): Rvalue
 {
@@ -597,7 +669,18 @@ function simplify(mir: MirFunction): MirFunction
     simplifyGraph(blocks);
     // `RemoveZsts`
     for (const block of blocks)
-        block.statements = block.statements.filter(statement => statement.static || !isZeroSized(locals[statement.target]!.type));
+    {
+        block.statements = block.statements.filter(({ target, static: item, path, declares }) =>
+            !declares && !isZeroSized(placeType(item ? item.type : locals[target]!.type, path)));
+        // (a static without a size still has an address)
+        const addresses = new Set(block.statements.flatMap(({ value }) => value.kind === 'address' ? [value.operand] : []));
+        eachOperand(block, (operand, replace) =>
+        {
+            const type = typeOf(operand, locals);
+            if (operand.kind !== 'constant' && isZeroSized(type) && !addresses.has(operand))
+                replace({ kind: 'constant', type, value: [] });
+        });
+    }
     // (blocks no branch leads to any more stay until the graph is simplified again, and what they read counts as read)
     const present = simplifyGraph(blocks);
     for (const block of present)
@@ -622,7 +705,7 @@ function knownCondition({ statements, end }: BasicBlock): ConstantValue | undefi
     if (condition.kind === 'constant')
         return condition.value;
     const last = statements.at(-1);
-    return end!.kind === 'switch' && condition.kind === 'local' && last?.target === condition.local && last.value.kind === 'use' && last.value.operand.kind === 'constant' ? last.value.operand.value : undefined;
+    return end!.kind === 'switch' && condition.kind === 'local' && !condition.path && !last?.path && last?.target === condition.local && last.value.kind === 'use' && last.value.operand.kind === 'constant' ? last.value.operand.value : undefined;
 }
 
 /** `SimplifyConstCondition` */
@@ -695,7 +778,9 @@ function simplifyGraph(blocks: BasicBlock[]): BasicBlock[]
 function eachOperand(block: BasicBlock, visit: (operand: Operand, replace: (by: Operand) => void) => void): void
 {
     for (const { value } of block.statements)
-        if ('left' in value)
+        if (value.kind === 'aggregate')
+            value.operands.forEach((operand, index) => visit(operand, by => value.operands[index] = by));
+        else if ('left' in value)
         {
             visit(value.left, by => value.left = by);
             visit(value.right, by => value.right = by);
@@ -755,7 +840,7 @@ function singleAssignment({ blocks, item }: MirFunction, order: number[]): Set<L
     for (const index of order)
     {
         const { statements, end } = blocks[index]!;
-        statements.forEach((statement, position) => statement.static || define(statement.target, index, position));
+        statements.forEach(({ target, static: item, path }, position) => item || (path ? others.add(target) : define(target, index, position)));
         if (end!.kind === 'call')
             define(end!.result, setByCall(end!, index, dominatorsOf), -1);
     }
@@ -768,7 +853,7 @@ function singleAssignment({ blocks, item }: MirFunction, order: number[]): Set<L
                 others.add(operand.local);
         };
         const { statements, end } = blocks[index]!;
-        statements.forEach(({ value }, position) => ('left' in value ? [value.left, value.right] : [value.operand]).forEach(operand => read(operand, position)));
+        statements.forEach(({ value }, position) => operandsOf(value).forEach(operand => read(operand, position)));
         eachOperand({ statements: [], end: end! }, operand => read(operand, statements.length));
         if (end!.kind === 'return')
             read({ kind: 'local', local: 0 }, statements.length);
@@ -784,9 +869,9 @@ function propagateCopies(mir: MirFunction): void
     const single = singleAssignment(mir, order);
     const heads = new Map<Local, Local>([...single].map(local => [local, local]));
     for (const index of order)
-        for (const { target, value } of blocks[index]!.statements)
+        for (const { target, value, path } of blocks[index]!.statements)
         {
-            if (value.kind !== 'use' || value.operand.kind !== 'local' || value.operand.field !== undefined || !single.has(target) || !single.has(value.operand.local))
+            if (path || value.kind !== 'use' || value.operand.kind !== 'local' || value.operand.path || value.operand.field !== undefined || !single.has(target) || !single.has(value.operand.local))
                 continue;
             const head = heads.get(value.operand.local)!;
             if (target !== 0)
@@ -797,11 +882,15 @@ function propagateCopies(mir: MirFunction): void
                     if (current === head)
                         heads.set(local, 0);
         }
+    const joined = new Set([...heads].filter(([local, head]) => local !== head).flat());
     for (const index of order)
     {
         const block = blocks[index]!;
         eachOperand(block, (operand, replace) =>
         {
+            // (what has another name now is still read by it)
+            if (operand.kind === 'local' && operand.move && joined.has(operand.local))
+                replace(operand = { ...operand, move: false });
             const head = operand.kind === 'local' ? heads.get(operand.local) : undefined;
             if (operand.kind === 'local' && head !== undefined && head !== operand.local)
                 replace({ ...operand, local: head });
@@ -810,7 +899,7 @@ function propagateCopies(mir: MirFunction): void
             statement.target = heads.get(statement.target) ?? statement.target;
         if (block.end!.kind === 'call')
             block.end!.result = heads.get(block.end!.result) ?? block.end!.result;
-        block.statements = block.statements.filter(({ target, value }) => !(value.kind === 'use' && value.operand.kind === 'local' && value.operand.field === undefined && value.operand.local === target));
+        block.statements = block.statements.filter(({ target, value, path }) => !(!path && value.kind === 'use' && value.operand.kind === 'local' && !value.operand.path && value.operand.field === undefined && value.operand.local === target));
     }
 }
 
@@ -842,16 +931,23 @@ function inlineSingleUseConstants({ item }: MirFunction, blocks: BasicBlock[]): 
 {
     const assignments = new Map<Local, Assignment[]>();
     const uses = new Map<Local, ((by: Operand) => void)[]>();
+    /** those with a field that is used on its own */
+    const parts = new Set<Local>();
     for (const block of blocks)
     {
         for (const statement of block.statements.filter(statement => !statement.static))
+            {
             assignments.set(statement.target, [...assignments.get(statement.target) ?? [], statement]);
+            if (statement.path)
+                parts.add(statement.target);
+        }
         if (block.end!.kind === 'call')
             assignments.set(block.end!.result, [...assignments.get(block.end!.result) ?? [], { target: block.end!.result, value: use({ kind: 'local', local: 0 }) }]);
+        eachOperand(block, operand => void (operand.kind === 'local' && operand.path && parts.add(operand.local)));
         eachOperand(block, (operand, replace) => void (operand.kind === 'local' && uses.set(operand.local, [...uses.get(operand.local) ?? [], replace])));
     }
     // (all chosen before anything changes: what becomes a constant here is not one for this pass)
-    const chosen = [...assignments].filter(([local, [assignment, another]]) => local > item.parameters.length && !another
+    const chosen = [...assignments].filter(([local, [assignment, another]]) => local > item.parameters.length && !another && !parts.has(local)
         && assignment!.value.kind === 'use' && assignment!.value.operand.kind === 'constant' && (uses.get(local)?.length ?? 0) <= 1);
     const removed = new Set<Assignment>();
     for (const [local, [assignment]] of chosen)

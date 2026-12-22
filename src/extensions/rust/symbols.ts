@@ -1,4 +1,5 @@
 /** Symbol names: Rust's `v0` mangling, with the crate hash `rustc` gives a crate. */
+import type { StructType } from './types.js';
 
 const mask = (1n << 64n) - 1n;
 const rotate = (value: bigint, by: bigint): bigint => ((value << by) | (value >> (64n - by))) & mask;
@@ -75,14 +76,48 @@ export function functionSymbol(crate: string, ...path: string[]): string
     return `_RNv${'Nt'.repeat(modules.length)}${crate}${path.map(mangledIdentifier).join('')}`;
 }
 
-/** one step of the path of an item: a module (`t`) or a value (`v`), and how many of the same name come before it */
-export interface PathElement { namespace: 't' | 'v'; name: string; index: number }
+/**
+ * One step of the path of an item: a module or type (`t`), a value (`v`) or an `impl` block, and how many of the same name
+ * come before it.
+ */
+export interface PathElement { namespace: 't' | 'v' | 'impl'; name: string; index: number; /** what an `impl` is for */ type?: StructType }
 
 /** the symbol of an item; `shared` for one each crate that uses it has a copy of (`#[inline]`): it names that crate too */
 export function mangledPath(crate: string, path: PathElement[], shared = false): string
 {
-    const kinds = path.toReversed().map(element => `N${element.namespace}`).join('');
-    const names = path.map(({ name, index }) => (index ? `s${base62(BigInt(index - 1))}` : '') + mangledIdentifier(name)).join('');
-    // (the crate again: `B` and where it is written)
-    return `_R${kinds}${crate}${names}${shared ? `B${base62(BigInt(kinds.length))}` : ''}`;
+    let text = '';
+    // (a path that was written before is `B` and where that was)
+    const written = new Map<string, number>();
+    const write = (part: PathElement[]): void =>
+    {
+        const key = part.map(({ namespace, name, index }) => `${namespace} ${name} ${index}`).join('/');
+        const before = written.get(key);
+        if (before !== undefined)
+        {
+            text += `B${base62(BigInt(before))}`;
+            return;
+        }
+        const start = text.length;
+        const element = part.at(-1);
+        const number = element?.index ? `s${base62(BigInt(element.index - 1))}` : '';
+        if (!element)
+            text += crate;
+        else if (element.namespace === 'impl')
+        {
+            text += `M${number}`;
+            write(part.slice(0, -1));
+            write(element.type!.path);
+        }
+        else
+        {
+            text += `N${element.namespace}`;
+            write(part.slice(0, -1));
+            text += number + mangledIdentifier(element.name);
+        }
+        written.set(key, start);
+    };
+    write(path);
+    if (shared)
+        write([]);
+    return `_R${text}`;
 }

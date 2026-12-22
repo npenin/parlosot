@@ -131,20 +131,25 @@ most of Rust is refused: the measure that counts is the first line.
 |---|---|---|---|
 | 2026-12-21 | baseline | 32 of 5,052 (0.63 %), 10 built and identical | 0 |
 | 2026-12-21 | P1a: modules, `use`, visibility, statics, type aliases, `const fn`, `unsafe fn`, items in functions, `cfg`, `inline` / `cold` / `must_use`, editions, the flags `--edition` `--cfg` `--check-cfg` `--crate-type` `-A` `-W` | 160 (3.17 %), 64 built and identical | 0 |
+| 2026-12-22 | P1b: `struct` (named, tuple, unit), tuples, inherent `impl` (functions, constants, methods by value), patterns that always match in `let` and parameters, `..base`, field privacy, private types, moves; layouts, `memcpy` and how aggregates are passed | 215 (4.26 %), 81 built and identical | 0 |
 
-Next, P1b: `struct`, tuples and inherent `impl` (77 more tests, and aggregates in the generated code: layouts, `memcpy`, how
-they are passed), then P1c: `enum` and `match`, then references. Features are ranked by the tests they unlock; there is no
+How P1b is built: `layout.ts` is `rustc_abi`'s layout algorithm (field order, niches, scalar pairs, how a value is passed),
+`moves.ts` finds uses of values that are not there and second assignments (on the MIR, before the passes), a MIR place is a
+local or static and a path of fields, and an operand says whether it is a move: the caller copies what is not.
+
+Next, P1c: `enum` and `match`, then references (`&self` methods, and what `derive` generates). Features are ranked by the tests they unlock; there is no
 single one that unlocks many.
 
 Refused on purpose for now, where `rustc` accepts (never the other way round): importing a name that `*` gives too, doc
-comments in functions, `deny` and `forbid` (they can refuse a program), `inline(always)`.
+comments in functions, `deny` and `forbid` (they can refuse a program), `inline(always)`; from P1b: a struct used as a function
+value, `==` and `.clone()` on a type that derives them, destructuring assignment, `repr`, structs in `extern "C"`, generic structs.
 
 For scale: `rustc` itself is about 600,000 lines of Rust in `compiler/`. This is a long project; the test runner says how
 far along it is at any time.
 
 ## Next slices (of the first subset)
 
-1. Tuples, structs, arrays and references: aggregates in memory, `memcpy`, index checks, and the borrow rules.
+1. Arrays and references: index checks, and the borrow rules (tuples and structs: done, P1b).
 2. `enum` and `match` (niche layouts, `switch`).
 3. Generics, traits and methods: monomorphization, and reading the metadata of the standard library, which `println!`, `String` and `Vec` need. This is the big step: their code is generic and must be compiled here.
 4. Optimized builds.
