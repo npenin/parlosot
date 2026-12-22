@@ -11,7 +11,7 @@ const runner = fileURLToPath(new URL('./support/run-tests.js', import.meta.url))
 /** Runs `run-tests.js` on test files with these bodies */
 function run(bodies: string[], options: string[] = [])
 {
-    const directory = mkdtempSync(join(tmpdir(), 'tsn-run-'));
+    const directory = mkdtempSync(join(tmpdir(), 'psot-run-'));
     const files = bodies.map((body, index) =>
     {
         const file = join(directory, `${index}.test.mjs`);
@@ -22,7 +22,7 @@ function run(bodies: string[], options: string[] = [])
     {
         return spawnSync(process.execPath, [runner, ...options, ...files], {
             encoding: 'utf8',
-            env: { ...process.env, TSN_TEST_FILE_TIMEOUT: '5000' },
+            env: { ...process.env, PSOT_TEST_FILE_TIMEOUT: '5000' },
             timeout: 60_000,
         });
     }

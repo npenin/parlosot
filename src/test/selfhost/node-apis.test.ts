@@ -12,7 +12,7 @@ import path from 'node:path';
 import os from 'node:os';
 export function main(): i32
 {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-fs-'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-fs-'));
     fs.mkdirSync(path.join(root, 'a/b'), { recursive: true });
     fs.writeFileSync(path.join(root, 'a/b/one'), 'hello');
     fs.copyFileSync(path.join(root, 'a/b/one'), path.join(root, 'two'));
@@ -39,8 +39,8 @@ export function main(): i32
 import process from 'node:process';
 export function main(): i32
 {
-    process.env['TSN_NEW'] = 'set';
-    console.log((process.env.HOME ?? '').length > 0, process.env['TSN_NEW'], process.env['TSN_MISSING'] ?? 'unset', process.pid > 0);
+    process.env['PSOT_NEW'] = 'set';
+    console.log((process.env.HOME ?? '').length > 0, process.env['PSOT_NEW'], process.env['PSOT_MISSING'] ?? 'unset', process.pid > 0);
     console.log(createHash('sha256').digest('hex'));
     const hash = createHash('sha256');
     hash.update('abc');

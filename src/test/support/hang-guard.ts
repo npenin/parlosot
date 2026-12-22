@@ -11,8 +11,8 @@ import childProcess from 'node:child_process';
 import { syncBuiltinESMExports } from 'node:module';
 import { isMainThread, Worker } from 'node:worker_threads';
 
-const childLimit = Number(process.env.TSN_TEST_CHILD_TIMEOUT ?? 300_000);
-const fileLimit = Number(process.env.TSN_TEST_FILE_TIMEOUT ?? 900_000);
+const childLimit = Number(process.env.PSOT_TEST_CHILD_TIMEOUT ?? 300_000);
+const fileLimit = Number(process.env.PSOT_TEST_FILE_TIMEOUT ?? 900_000);
 
 function timedOut(command: string, args: unknown): Error
 {

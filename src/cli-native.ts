@@ -1,6 +1,6 @@
 ///<reference path="./llvm.d.ts" />
 /**
- * The entry point of the native `tsn` (`pnpm build:native`): the command line compiler with the built-in extensions
+ * The entry point of the native `psot` (`pnpm build:native`): the command line compiler with the built-in extensions
  * linked in (`StaticExtensionLoader`).
  */
 import { reportFatal, runCli } from './cli/driver.js';

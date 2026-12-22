@@ -12,7 +12,7 @@ import fs from 'node:fs';
 import { existsSync } from 'node:fs';
 export function main(): i32
 {
-    const made: string = fs.mkdtempSync('/tmp/tsn-mkdtemp-test-');
+    const made: string = fs.mkdtempSync('/tmp/psot-mkdtemp-test-');
     puts(made);
     if (existsSync(made))
         puts("exists");
@@ -20,7 +20,7 @@ export function main(): i32
 }
 `).trim().split('\n');
         fs.rmSync(made[0]!, { recursive: true, force: true });
-        assert.match(made[0]!, /^\/tmp\/tsn-mkdtemp-test-.{6}$/);
+        assert.match(made[0]!, /^\/tmp\/psot-mkdtemp-test-.{6}$/);
         assert.equal(made[1], 'exists');
     });
 });

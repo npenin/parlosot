@@ -1,6 +1,8 @@
-# TSN
+# Parlosot
 
-A plugin-based compiler for a TypeScript-like language (`.tsn`). It compiles to LLVM IR, then to a native executable (x64, arm64), WebAssembly, or to JavaScript. Every language feature (tokens, operators, statements, type rules, code generation) is a plugin, and the compiler compiles itself.
+*Parle aux autres.* Many languages. One language of execution.
+
+A universal compilation infrastructure, built from plugins. Its main language is TSN, which is TypeScript-like (`.tsn` files). It compiles to LLVM IR, then to a native executable (x64, arm64), WebAssembly, or to JavaScript. Every language feature (tokens, operators, statements, type rules, code generation) is a plugin, and the compiler compiles itself.
 
 The site in [`docs/`](docs/index.html) has the full documentation. This file is its summary.
 
@@ -25,7 +27,7 @@ node dist/cli.js app.tsn --arch any -o out.wasm          # WebAssembly
 node dist/cli.js app.tsn -t compiler/javascript --arch any
 ```
 
-Language notes (details: [language](docs/language.html), [use TSN](docs/user.html)):
+Language notes (details: [language](docs/language.html), [use Parlosot](docs/user.html)):
 
 - Native integers are `i32`, `u32`, `u8` and `ptr`; literals often need a cast (`0 as i32`). C functions come from `std:libc`.
 - Memory is collected by default (Boehm GC). Mark code `owned` for Rust-style moves, borrows and deterministic drops, checked by the compiler. This is opt-in and LLVM-only.
@@ -36,14 +38,14 @@ The compiler also builds as a native program:
 
 ```bash
 pnpm build:native
-./build/tsn examples/hello-world.tsn -r
+./build/psot examples/hello-world.tsn -r
 ```
 
-The native `tsn` has the built-in extensions linked in: it refuses `-e`, a config naming another extension, and the JavaScript target (use the Node CLI for those). It reads the runtime sources (`src/`) where they were when it was built, so it works only next to that checkout.
+The native `psot` has the built-in extensions linked in: it refuses `-e`, a config naming another extension, and the JavaScript target (use the Node CLI for those). It reads the runtime sources (`src/`) where they were when it was built, so it works only next to that checkout.
 
 ## Build on it
 
-Change the language by adding a plugin or an operator declaration to an extension, not by editing the core. See [build on TSN](docs/builder.html) and [internals](docs/design.html).
+Change the language by adding a plugin or an operator declaration to an extension, not by editing the core. See [build on Parlosot](docs/builder.html) and [internals](docs/design.html).
 
 ```bash
 pnpm build

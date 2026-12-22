@@ -2,7 +2,7 @@
 // everywhere, and prints the shortest of `--runs` times (`pnpm bench`). Programs are `.tsn` files with `export function main(): i32`; Node
 // runs the same text with the types stripped and `main();` added, so the two sources are one file.
 //   --runs <n>            timed runs per workload and engine (default 5; the shortest is kept)
-//   --engines a,b         node, tsn (native), tsn-O (native, `-O`); default all three
+//   --engines a,b         node, psot (native), psot-O (native, `-O`); default all three
 //   --dir <folder>        the workloads (default: this folder)
 // Names of workloads (`fib objects`) restrict the run. `<name>.expected` next to a workload holds its checksum; without it Node's output
 // is the reference. The time is the whole process (start up included); `start` is the time of an empty program, shown apart.
@@ -21,12 +21,12 @@ const option = (name, fallback) =>
     return at >= 0 ? args.splice(at, 2)[1] : fallback;
 };
 const runs = Number(option('--runs', '5'));
-const engines = option('--engines', 'node,tsn,tsn-O').split(',');
+const engines = option('--engines', 'node,psot,psot-O').split(',');
 const directory = path.resolve(option('--dir', here));
 const wanted = args;
 
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64';
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'tsn-bench-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-bench-'));
 
 const empty = 'export function main(): i32\n{\n    return 0 as i32;\n}\n';
 
@@ -40,7 +40,7 @@ function prepare(engine, name, text)
         return { command: process.execPath, args: ['--no-warnings', `${base}.mts`] };
     }
     fs.writeFileSync(`${base}.tsn`, text);
-    const build = spawnSync(process.execPath, [path.join(root, 'dist/cli.js'), `${base}.tsn`, '-c', path.join(root, 'compiler.config.json'), '--arch', arch, ...(engine === 'tsn-O' ? ['-O'] : []), '-o', `${base}.exe`], { cwd: work, encoding: 'utf8', maxBuffer: 1 << 28 });
+    const build = spawnSync(process.execPath, [path.join(root, 'dist/cli.js'), `${base}.tsn`, '-c', path.join(root, 'compiler.config.json'), '--arch', arch, ...(engine === 'psot-O' ? ['-O'] : []), '-o', `${base}.exe`], { cwd: work, encoding: 'utf8', maxBuffer: 1 << 28 });
     if (build.status !== 0)
         return { failure: `compile failed (${build.signal ?? build.status})` };
     return { command: `${base}.exe`, args: [] };
@@ -118,11 +118,11 @@ function main()
     const cell = (value, size) => String(value).padStart(size);
     const time = value => value === undefined ? '-' : value.toFixed(1);
     console.log(`shortest of ${runs} runs, ms (whole process); start-up: ${engines.map(engine => `${engine} ${time(start[engine])}`).join(', ')}`);
-    console.log(`${'workload'.padEnd(width)} ${engines.map(engine => cell(engine, 9)).join(' ')}${engines.includes('node') ? '   tsn / node' + (engines.includes('tsn-O') ? '   tsn-O / node' : '') : ''}`);
+    console.log(`${'workload'.padEnd(width)} ${engines.map(engine => cell(engine, 9)).join(' ')}${engines.includes('node') ? '   psot / node' + (engines.includes('psot-O') ? '   psot-O / node' : '') : ''}`);
     for (const row of rows)
     {
         const ratio = engine => row.ms[engine] !== undefined && row.ms.node !== undefined ? `${((row.ms[engine] - start[engine]) / Math.max(row.ms.node - start.node, 0.1)).toFixed(2)}x` : '-';
-        const ratios = engines.includes('node') ? `   ${cell(engines.includes('tsn') ? ratio('tsn') : '-', 10)}${engines.includes('tsn-O') ? `   ${cell(ratio('tsn-O'), 14)}` : ''}` : '';
+        const ratios = engines.includes('node') ? `   ${cell(engines.includes('psot') ? ratio('psot') : '-', 10)}${engines.includes('psot-O') ? `   ${cell(ratio('psot-O'), 14)}` : ''}` : '';
         console.log(`${row.name.padEnd(width)} ${engines.map(engine => cell(time(row.ms[engine]), 9)).join(' ')}${ratios}`);
         for (const note of row.notes)
             console.log(`  ! ${note}`);

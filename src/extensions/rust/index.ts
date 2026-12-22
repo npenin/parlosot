@@ -76,7 +76,7 @@ export function buildRust(sourcePath: string, output: string, toolchain: Toolcha
     const ir = compileRust(readFileSync(sourcePath, 'utf8'), sourcePath, toolchain, flags);
     if (ir.library)
         throw new Error('building a library is not supported');
-    const directory = mkdtempSync(path.join(tmpdir(), 'tsn-rust-'));
+    const directory = mkdtempSync(path.join(tmpdir(), 'psot-rust-'));
     try
     {
         const objects = (['program', 'allocator'] as const).map(name =>

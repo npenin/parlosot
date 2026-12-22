@@ -1,7 +1,7 @@
 {
   "name": "compiler-vscode",
-  "displayName": "TSN",
-  "description": "Language support for TSN, a plugin-based compiler for a TypeScript-like language (.tsn) targeting LLVM, WebAssembly and JavaScript: live diagnostics and semantic highlighting.",
+  "displayName": "Parlosot",
+  "description": "Language support for TSN (.tsn), the TypeScript-like language of the Parlosot compiler, targeting LLVM, WebAssembly and JavaScript: live diagnostics and semantic highlighting.",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -35,7 +35,7 @@
       }
     },
     "configuration": {
-      "title": "TSN",
+      "title": "Parlosot",
       "properties": {
         "compiler.debounceMilliseconds": {
           "type": "number",

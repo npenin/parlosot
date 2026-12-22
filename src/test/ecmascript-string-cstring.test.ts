@@ -11,7 +11,7 @@ describe('ECMAScriptString cstring conversion', () =>
     it('emits a NUL-terminated cstring for libc calls', () =>
     {
         const repositoryRoot = fileURLToPath(new URL('../..', import.meta.url));
-        const temporaryDirectory = mkdtempSync(join(tmpdir(), 'tsn-ecmascript-cstring-'));
+        const temporaryDirectory = mkdtempSync(join(tmpdir(), 'psot-ecmascript-cstring-'));
         const sourceDirectory = mkdtempSync(join(repositoryRoot, '.ecmascript-cstring-test-'));
         const sourcePath = join(sourceDirectory, 'main.tsn');
         const outputPath = join(temporaryDirectory, 'output.ll');

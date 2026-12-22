@@ -1,17 +1,17 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TSN: build on it</title>
-<meta name="description" content="TSN: a plugin-based compiler for a TypeScript-like language, targeting LLVM, WebAssembly and JavaScript.">
+<title>Parlosot: build on it</title>
+<meta name="description" content="Parlosot: a universal compilation infrastructure built from plugins, targeting LLVM, WebAssembly and JavaScript.">
 <link rel="stylesheet" href="style.css"></head><body>
-<header class="site"><div class="wrap"><a class="logo" href="index.html">ts<b>n</b></a>
-<nav><a href="index.html">Home</a><a href="user.html" class="u">Use TSN</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on TSN</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
+<header class="site"><div class="wrap"><a class="logo" href="index.html">parlo<b>sot</b></a>
+<nav><a href="index.html">Home</a><a href="user.html" class="u">Use Parlosot</a><a href="language.html" class="u">Language</a><a href="builder.html" class="b">Build on Parlosot</a><a href="design.html" class="b">Internals</a><a href="status.html">Status</a><a href="test262/index.html">test262</a>
 <a href="https://github.com/npenin/tsn">GitHub</a>
 <span class="ghbtn"><a class="github-button" href="https://github.com/npenin/tsn" data-color-scheme="no-preference: light; light: light; dark: dark;" data-show-count="true" aria-label="Star npenin/tsn on GitHub">Star</a></span></nav></div></header>
 
 
 <div class="wrap doc"><div class="toc"><a href="#setup">Setup</a><a href="#map">Repo map</a><a href="#rules">Rules</a><a href="#op">Recipe: operator</a><a href="#stmt">Recipe: statement</a><a href="#phase">Recipe: phase</a><a href="#ext">Extensions</a><a href="#test">Testing</a><a href="design.html">Internals &rarr;</a></div>
-<article><span class="who b">For builders</span><h1>Build on TSN</h1>
+<article><span class="who b">For builders</span><h1>Build on Parlosot</h1>
 <p class="lead">The language is configuration. To change it, add a plugin or an operator declaration and register it in an extension. You should almost never edit the core.</p>
 
 <h2 id="setup">Setup</h2>
@@ -137,6 +137,6 @@ node dist/cli.js app.tsn -e ./int-divide.js -r      # console.log(17 ~/ 5) print
 <tr><td><code>pnpm bench</code></td><td>11 workloads, native against Node</td></tr></table>
 <p class="note">Do not trust older top-level markdown (<code>PROJECT_SUMMARY.md</code>, <code>CHEAT_SHEET.md</code>, most of <code>docs/</code>). Trust the code, then <code>AGENTS.md</code> and <code>agent-guide/</code>.</p>
 </article></div>
-<footer><div class="wrap">TSN compiler &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
+<footer><div class="wrap">Parlosot &middot; written in TypeScript, self-hosting &middot; <a href="https://github.com/npenin/tsn">source</a></div></footer>
 <script src="site.js"></script>
 <script async defer src="https://buttons.github.io/buttons.js"></script></body></html>
