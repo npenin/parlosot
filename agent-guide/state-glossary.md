@@ -66,6 +66,13 @@ Fixed on 2026-12-09, each with a test in `src/test/selfhost/`: `x?.replace(/re/,
 array literal (`boolean-in-tuple-literal`); two modules exporting a function of the same name (`same-name-functions`; an exported function
 has the symbol `<module file name>_<name>` for every top-level function in the LLVM target (not `main`, `native` functions or the runtime's); the JavaScript output keeps the source names).
 
+Fixed on 2026-12-22 (`class-order-inference.test.ts`): members read as `any` because of the order of the classes in a runtime module. A name
+used as a value before its declaration (`Owner.ask()`) makes inference type that class at once, bodies included (`_pending.ts`). A name used
+as a type (`x as Cache`) does not: `getMember` looks it up in scope, then asks `declareFromAnyModule` for its declaration, then answers `any`,
+which is meant for type parameters. `declareFromAnyModule` skipped the runtime modules, so it also skipped the module being inferred when that
+was one. It now starts with that module (`moduleProgram`). That also stops a file from getting another module's declaration of a name
+both declare (`type Walker` in `_generic-calls.ts` was read as the one of `ast-walker-plugin.ts`). `getMember` still answers `any`, silently, for a name nothing declares.
+
 ## 14. Glossary
 
 - **Phase**: one pass of the pipeline, identified by a `PhaseName`.
