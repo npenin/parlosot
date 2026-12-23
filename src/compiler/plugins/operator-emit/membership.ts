@@ -1,6 +1,7 @@
 import { ParameterExpression } from '../../../parser/expressions/parameter-expression.js';
 import { declareRuntimeFunction } from '../../llvm/plugins/runtime-declare.js';
 import { boxValue, callValueFunction, isValuePointer } from '../../llvm/plugins/value-emit.js';
+import { isObjectPointer } from '../../llvm/plugins/structural-emit.js';
 import { emitBuiltinValue } from '../../llvm/plugins/builtin-values.js';
 import { isGlobalName, isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import type { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
@@ -53,8 +54,11 @@ export function emitInstanceofOperator(context: LLVMCodeGenContext, operands: Bi
             const value = operands.left();
             if (!value.success || !isValue((value.output as LLVMIRValue)))
                 return value.success ? context.reportRecoverableError("Left operand of 'instanceof' did not produce a value", expression.loc) : value;
-            if (isValuePointer((value.output as LLVMIRValue).type))
-                return context.pass(callValueFunction(context, `is${className}`, [(value.output as LLVMIRValue)], i1Type));
+            // (what an object type holds is a value too: structural.tsn)
+            const type = (value.output as LLVMIRValue).type;
+            const held = isValuePointer(type) || isObjectPointer(type) ? boxValue(context, value.output as LLVMIRValue) : undefined;
+            if (held)
+                return context.pass(callValueFunction(context, `is${className}`, [held], i1Type));
         }
         if (cls?.native !== false)
             return context.reportRecoverableError(`'instanceof' is only supported for plain classes (not '${String(className)}')`, expression.loc);

@@ -6,7 +6,8 @@ import { ParameterExpression } from '../../../../parser/expressions/parameter-ex
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { Statement } from '../../../../parser/statements/index.js';
 import { type LLVMVariable } from '../../codeGenerator.js';
-import { boxingEnabled, isValuePointer, unboxValue, unwrapCollection } from '../value-emit.js';
+import { boxingEnabled, isValuePointer, unboxValue } from '../value-emit.js';
+import { releaseHeld } from '../structural-emit.js';
 import { isValue, i1Type, i32Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineContext } from '../../../../index.js';
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
@@ -107,7 +108,7 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         if (!isValuePointer(value.type))
         {
             // a plain object that narrowing showed to be a collection (`isMap(x)`)
-            const collection = narrowed?.kind === 'native' ? unwrapCollection(context, value, narrowed.native) : undefined;
+            const collection = narrowed?.kind === 'native' ? releaseHeld(context, value, narrowed.native) : undefined;
             return collection ? context.pass(collection) : result;
         }
         // a variable declared `any` / `unknown` that narrowing gave a concrete type (`typeof x === 'string'`) is read unboxed

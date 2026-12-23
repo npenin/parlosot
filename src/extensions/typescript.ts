@@ -92,9 +92,7 @@ import { ImportDeclarationWalkerPlugin } from '../compiler/semantic/plugins/stat
 // import { ArrayTypeExpressionWalkerPlugin, TypeExpressionWalkerPlugin, UnionTypeExpressionWalkerPlugin } from '../compiler/semantic/plugins/index.js';
 import { NewExpressionWalkerPlugin } from '../compiler/semantic/plugins/expressions/NewExpressionWalkerPlugin.js';
 import { CommentWalkerPlugin } from '../compiler/semantic/plugins/expressions/comment-walker-plugin.js';
-// import { CoalescingEmitPlugin } from '../compiler/llvm/plugins/operators/coalescing-emit.js';
 import { ImportResolverAnalyzer, TypeInferenceAnalyzer } from '../compiler/index.js';
-// import { SatisfiesOperatorPlugin } from '../parser/plugins/satisfies-operator-plugin.js';
 import { TypeGenericPlugin } from '../parser/plugins/type/generic-plugin.js';
 // import { TypeIntersectionPlugin } from '../parser/plugins/type/intersection-plugin.js';
 import { TypeNewObjectPlugin } from '../parser/plugins/type/json-plugin.js';
@@ -104,6 +102,7 @@ import { ExpressionType, MemberExpression, TernaryExpression, UnaryExpression, t
 import type { Located, MaybeLocated } from '../shared/extensions.js';
 import { anyType, booleanType, BuiltInTypes, MandatoryType, neverType, nullType, numberType, stringType, undefinedType, unknownType, voidType, type DelimitedOperator, type Operator, type Type, type UnionType } from '../compiler/semantic/plugins/type-inference/_types.js';
 import { isAssignableTo, typesEqual, unionOf } from '../compiler/semantic/plugins/type-inference/_type-match.js';
+import { markHeldStructurally } from '../compiler/semantic/plugins/type-inference/_structural.js';
 import { LambdaPlugin } from '../compiler/plugins/ecmascript/lambda.js';
 import { TypeDefinitionGenericPlugin } from '../parser/plugins/type-definition/generic-plugin.js';
 import { TypeDefinitionNamePlugin } from '../parser/plugins/type-definition/named-type-plugin.js';
@@ -300,6 +299,7 @@ export const TypeScriptExtension: Extension<any> = {
                     // the cast leaves the tree: a tree walked again (a clone of a template) reads its type from here
                     (left as { castType?: unknown }).castType = right;
                     context.setType(left, right as unknown as Type<any>);
+                    markHeldStructurally(left as ExpressionLite, right as unknown as Type<any>, context as never);
                     return left;
                 }
                 const cast = Object.assign(new AsExpression(left as ExpressionLite, right), { loc: (left as any).loc });

@@ -56,17 +56,17 @@ function boxArray(items: any[]): Value
 }
 
 // the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
-function isMethodOf(name: string, methods: string): boolean
+export function isMethodOf(name: string, methods: string): boolean
 {
     return (" " + methods + " ").includes(" " + name + " ");
 }
 
-const objectMethods = "hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf";
-const functionMethods = "apply bind call constructor toString";
-const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
-const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
+export const objectMethods = "hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf";
+export const functionMethods = "apply bind call constructor toString";
+export const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
+export const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
 const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
-const regExpMethods = "constructor exec test toString";
+export const regExpMethods = "constructor exec test toString";
 
 /** a built-in method read as a value: said, where `undefined` would be read without a word */
 function noValueYet(name: string, kind: string): Error

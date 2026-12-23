@@ -52,6 +52,11 @@ Narrowing information **travels inside the type**, as `{ kind:'narrow', of: <rea
 
 ---
 
+### 8.5 Native values held as an object type (`_structural.ts`)
+- An object type is a `JSObject` pointer to the backend. A `Map`, an array or a string is not one, so **every place that stores a value into a declared type must call `markHeldStructurally(expression, target, context)`** (`insertImplicitCast` and `contextualizeObjectLiteral` do). It only notes the target on the node (`heldAs`).
+- The LLVM emitter looks at the note once the node is emitted (`heldStructurally`, `structural-emit.ts`): it converts the value (`Structural.hold`) or refuses it. Which native classes are accepted is registered by the extension (`registerStructuralClass`). The JavaScript backend ignores the note.
+- At run time a member an object does not have is asked of `ForeignMembers` (`foreign-members.tsn`), whose answers `structural.tsn` installs with the first value it holds: a program that never does this links none of it.
+
 ## 13b. Two kinds of class (decided 2026-11-13)
 
 - **`native class Foo`** (or any class in a file starting with the directive `'use native';`): fixed LLVM struct,

@@ -5,7 +5,7 @@ import { llvmTypesEqual } from '../type-inference/_type-match.js';
 import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, declareValueTypeIfUsed, dynamicMembersEnabled, ensureValueType, isValuePointer, valuePointer } from '../value-emit.js';
 import { slotType, cast } from '../slots.js';
 import { f64Type, i32Type, i64Type, i8Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRFunction, type LLVMIRModule, type LLVMIRStructType, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
-import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
+import type { ClassType, Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { concreteForSlot, convertArgument, convertResult, isSlotType } from '../erasure.js';
@@ -15,7 +15,7 @@ import { emitECMAScriptStringLiteral } from '../parser/string-emit.js';
 import { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { callClosure, closurePointer, emitClosure, emitFunctionValue, emitMethodClosure, slotName } from './closure.js';
 import { emitECMAScriptStringToCString } from '../operators/ecmascript-string-cstring.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { readCallee } from './callee-emit.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { aliasNamed, getActiveSemanticVariableType, getSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { isBytePointer, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -490,7 +490,7 @@ export function writeProperty(context: LLVMCodeGenContext, object: LLVMIRValue, 
  */
 export function callMethod(context: LLVMCodeGenContext, receiver: LLVMIRValue, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], args: LLVMIRValue[]): LLVMIRValue | undefined
 {
-    const closure = readProperty(context, receiver, name, closurePointer);
+    const closure = readCallee(context, receiver, name);
     return callClosure(context, closure, returnType, parameters, args, asPointer(context, receiver, jsObjectPointer));
 }
 

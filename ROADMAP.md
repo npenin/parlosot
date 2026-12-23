@@ -446,8 +446,21 @@ drop it here if it already passes.
   - [ ] `globalThis` is not known, so a top-level `var` is no property of it.
   - [ ] A top-level `var` with a value, in a `.js` module that is imported or has its own `main`, does not compile ("Cannot assign this value to the
     assignment target"): `var w = 'w'; export function show() { console.log(w); }`. The module's global is an `i32`; a script takes the inferred type.
-  - [ ] A native `Map` given where a structural type is expected crashes when its method is called (2026-12-23, `.tsn` too, no compile error):
-    `function look(p?: { has(name: string): boolean }) { return !!p?.has('a'); } look(new Map<string, string>())`. It broke the self-compiled compiler once.
+  - [x] A native `Map` given where a structural type is expected (`{ has(name: string): boolean }`) works (2026-12-23): a `Map`, a `Set`, an
+    array or a string is held as a value that says what it is, and its members are found as those of an `any` are. A regular expression, a typed
+    array, an instance of a `native class` and a number are refused, with their place; through `any` they are a `TypeError`. A method an object does
+    not have is a `TypeError` too, not a crash. `structural.tsn`, `_structural.ts`, `structural-emit.ts`; tests: `src/test/selfhost/structural-*.test.ts`.
+    - [ ] What holds or gives such values is not converted, so reading them is wrong (seen as "has is not a function", a crash before), with
+      `type Has = { has(n: string): boolean }` and `s` a `Set<string>`: an array (`const sets: Set<string>[] = [s]; const l: Has[] = sets`), a function
+      (`const f: () => Has = g`, where `g` gives a `Set<string>`), a method (`const c: { get(): Has } = new C()`, where `C.get` gives one), a callback
+      (`[s].map((x: Has) => x.has('z'))`), a constrained parameter (`function id<T extends Has>(x: T) { return x.has('z'); } id(s)`).
+    - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
+      So do `0` and `false`, held as absent. Node throws a `TypeError`.
+    - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.
+    - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.
+    - [ ] `forEach` of a `Map` held as `any` or as an object type is not found (older for `any`): `const m: any = new Map([['z', 1]]); m.forEach(..)`.
+    - [ ] The absent result of an optional call in an array literal is not `undefined` (older): `const r = [p.a?.(), p.b?.()]; r[1] === undefined` is
+      false when `p` has no `b`.
   - [ ] Seen on the way, all older: a function named `set` cannot be called at the start of a statement (parse error); `fs[0]()` on an array of
     functions and `[].join('-')` on an untyped empty array do not compile; `const fact = n => n <= 1 ? 1 : n * fact(n - 1)` is not inferred.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).

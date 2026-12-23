@@ -1,0 +1,67 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ECMAScriptString } from './string.js';
+import { strlen } from 'std:libc';
+import { RuntimeFailure } from './failure.js';
+import { Value } from './value.js';
+
+// What an object type (`{ has(name: string): boolean }`, an interface) reads on a value that is no plain object: an array, a string, a
+// wrapped `Map`. js-object.tsn asks here once it knows the value has no property table. The answers come from the members `any` has
+// (structural.tsn installs them with the first such value it hands over), so a program that never does this links none of them.
+
+/** what every object starts with: its kind */
+class SlotHeader
+{
+    header: u32;
+}
+
+let readHook: ((self: JSValue, key: number) => JSValue) | undefined;
+let hasHook: ((self: JSValue, key: number) => boolean) | undefined;
+
+export class ForeignMembers
+{
+    static install(read: (self: JSValue, key: number) => JSValue, has: (self: JSValue, key: number) => boolean): void
+    {
+        readHook = read;
+        hasHook = has;
+    }
+
+    /** a function value takes values, and a bare pointer is none: the address of a key goes as a number (its bits, never computed with) */
+    private static addressOf(key: ptr): number
+    {
+        return bitcast<number>(bitcast<u64>(key));
+    }
+
+    static installed(): boolean
+    {
+        return readHook !== undefined;
+    }
+
+    /** the member `key` of `self`: a method comes back as a function bound to it */
+    static read(self: JSValue, key: ptr): JSValue
+    {
+        const hook = readHook;
+        return hook ? hook(self, ForeignMembers.addressOf(key)) : undefined as JSValue;
+    }
+
+    static has(self: JSValue, key: ptr): boolean
+    {
+        const hook = hasHook;
+        return hook ? hook(self, ForeignMembers.addressOf(key)) : false;
+    }
+
+    /** the function in `slot`, what the property `key` of an object holds, to call it: anything else is a `TypeError`, as in JavaScript */
+    static callee(slot: JSValue, key: ptr): ptr
+    {
+        // (a function, the usual case, is told from the word and its header alone: the word of a pointer is even, from 16 to 2^49)
+        const bits = bitcast<u64>(slot);
+        if (bits >= (16 as u64) && bits < (562949953421312 as u64) && bits % (2 as u64) === (0 as u64) && (slot as unknown as ptr as SlotHeader).header === (5 as u32))
+            return slot as unknown as ptr;
+        const value = Value.fromBits(slot);
+        if (Value.tagOf(value) !== 5)
+            RuntimeFailure.typeError((ECMAScriptString.fromBytes(key, strlen(key) as u32) as unknown as string) + " is not a function");
+        return Value.toPointer(value);
+    }
+}

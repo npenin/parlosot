@@ -336,7 +336,7 @@ export native class CollectionIterator<T>
 export native class Map<K, V>
 {
     /** own properties (`m.x = 1`), made by the first one: the first field, where code that only has the value finds it (object-runtime.tsn) */
-    props: ptr;
+    props: ptr; wrapper: ptr; // (`wrapper`: the collection as a value, kept so that it always equals itself, see `Value.fromPointer`)
     keySlots: JSValue[];
     valueSlots: JSValue[];
     kind: number;
@@ -513,8 +513,8 @@ export native class Map<K, V>
 
 export native class Set<T>
 {
-    /** as in `Map`: the first field */
-    props: ptr;
+    /** as in `Map`: the first fields */
+    props: ptr; wrapper: ptr;
     valueSlots: JSValue[];
     kind: number;
     size: number;

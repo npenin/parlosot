@@ -1,8 +1,8 @@
 import { NewExpression } from '../../../../parser/expressions/new-expression.js';
 import { copyPatternSource } from './instantiate.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
-import type { ParamDescriptor } from './_types.js';
-import { builtInType } from './_types.js';
+import { builtInType, type ParamDescriptor } from './_types.js';
+import { markElementArgument } from './_structural.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -996,7 +996,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     expression.arguments[i] = insertImplicitCast(
                         argument,
                         context.getType(argument),
-                        expectedType,
+                        markElementArgument(argument, expectedType, restType, expression.source, context),
                         context,
                     ) as never;
                 }

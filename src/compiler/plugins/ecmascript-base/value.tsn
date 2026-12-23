@@ -138,6 +138,9 @@ function membersFor(tag: number): NativeMembers
     return memberTables[tag]!;
 }
 
+/** the start of a `Map` or a `Set` (collections.tsn): it keeps its wrapper, as two would not be equal where an object type holds them */
+class WrappedCollection { methods: ptr; props: ptr; wrapper: ptr; }
+
 /** a native object as an ECMAScript value */
 class JSNative
 {
@@ -380,11 +383,16 @@ export class Value
             words.low = words.low + (1 as u32);
             return bitsOf(words) as Value;
         }
+        const collection = value as WrappedCollection, keeps = tag === 10 || tag === 11;
+        if (keeps && collection.wrapper)
+            return collection.wrapper as Value;
         const wrapper = new JSNative();
         wrapper.header = 6 as u32;
         wrapper.kind = tag as u32;
         wrapper.target = value;
         wrapper.members = membersFor(tag);
+        if (keeps)
+            collection.wrapper = wrapper as ptr;
         return wrapper as ptr as Value;
     }
 
@@ -639,20 +647,11 @@ export class Value
         return value as ptr;
     }
 
-    /** like `toObject`, for a value read as a plain object (`Record`, an interface): a `Map` or a `Set` found there keeps its wrapper, as
-     * nothing could give it back once it is a value again (`node[key] = visit(node[key])`); `collectionOf` takes it off */
+    /** like `toObject`, for a value read as a plain object by the runtime: a `Map` or a `Set` keeps its wrapper (programs: structural.tsn) */
     static toPlainObject(value: Value): ptr
     {
         const tag = Value.tagOf(value);
         return tag === 10 || tag === 11 ? value as ptr : Value.toObject(value);
-    }
-
-    /** what a plain object type holds, cast to `Map` or `Set`: the collection itself, out of its wrapper if it has one */
-    static collectionOf(held: ptr): ptr
-    {
-        if (held && (held as ptr as ValueHeaderView).header === (6 as u32))
-            return (held as ptr as JSNative).target;
-        return held;
     }
 
     /** like `toPointer`, for a value read as an object: a string keeps its tag, as nothing could give it back */

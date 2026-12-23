@@ -3,6 +3,7 @@ import { f64Type, i1Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../.
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { coercePlain } from '../numeric-convert.js';
 import { cast, isStringPointer, slotType } from './slots.js';
+import { holdValue } from './structural-emit.js';
 import { declareRuntimeFunction } from './runtime-declare.js';
 import { boxTagOfStruct } from '../../runtime-classes.js';
 import { isBytePointer, isPointer } from '../../../llvm-adapter/llvm-ir-ast.js';
@@ -150,18 +151,6 @@ export function textArgument(context: LLVMCodeGenContext, value: LLVMIRValue, pa
     return boxed ? callValue(context, 'toArgumentText', [boxed], parameter) : undefined;
 }
 
-const isStructNamed = (type: LLVMIRType, name: RegExp): boolean => type.kind === 'ptr' && type.to.kind === 'struct' && name.test(type.to.name);
-
-/** a value of a plain object type read as the `Map` or `Set` it was cast or narrowed to: what holds it may be its wrapper
- * (`Value.toPlainObject`), taken off here (`Value.collectionOf`); undefined for any other pair of types */
-export function unwrapCollection(context: LLVMCodeGenContext, held: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
-{
-    if (!boxingEnabled(context) || !isStructNamed(held.type, /^class\.JSObject$/) || !isStructNamed(target, /^class\.(Map|Set)(\$|$)/))
-        return undefined;
-    const bare: LLVMIRType = { kind: 'ptr', to: { kind: 'i8' } };
-    return cast(context, 'bitcast', callBoxRuntime(context, 'Value.collectionOf', [cast(context, 'bitcast', held, bare)], bare), target);
-}
-
 /** a `Value*` as the typed LLVM value `target` (the static type was narrowed or cast; the tag is trusted) */
 export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
 {
@@ -178,6 +167,8 @@ export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, targ
         const asObject = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name !== 'class.ECMAScriptString';
         const asText = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.ECMAScriptString';
         const plain = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.JSObject';
+        if (plain && dynamicMembersEnabled(context))
+            return holdValue(context, value, target);
         const raw = callValue(context, plain ? 'toPlainObject' : asObject ? 'toObject' : asText ? 'toText' : target.kind === 'cstring' || isBytePointer(target) ? 'toCString' : 'toPointer', [value], slotType);
         return isBytePointer(target) ? raw : cast(context, 'bitcast', raw, target);
     }

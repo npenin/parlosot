@@ -1,9 +1,8 @@
-import { arrayStructName } from '../../../runtime-classes.js';
-import { templateOf } from '../../../runtime-classes.js';
+import { arrayClassName, arrayStructName, templateOf } from '../../../runtime-classes.js';
+import { markHeldStructurally } from './_structural.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { anyType, ArrayClassType, isNativeElementType, unknownType } from './_types.js';
-import { arrayClassName } from '../../../runtime-classes.js';
-import { lookupRegisteredClass } from './_inheritance.js';
+import { bindAliasParam, lookupRegisteredClass, lookupTypeAliasParams } from './_inheritance.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { formatType } from './_type-match.js';
 import { expandFunctionAlias } from './call.js';
@@ -15,7 +14,6 @@ import { ConstantExpression } from '../../../../parser/expressions/constant-expr
 import type { Located } from '../../../../shared/extensions.js';
 import type { TypeInferenceContext } from '../type-inference.js';
 import { findCastOperator, isAssignableTo, substituteTypeParams } from './_type-match.js';
-import { bindAliasParam, lookupTypeAliasParams } from './_inheritance.js';
 import type { Operator, Type, TypeReference } from './_types.js';
 
 export function resolveTypeReference<Kind>(
@@ -390,6 +388,7 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
     if (!expression || !targetType || depth > 4)
         return;
     expectBuiltinValue(expression, targetType, context);
+    markHeldStructurally(expression, targetType, context);
     // `{ .. } as unknown as T`: the outermost cast names what the literal is stored as
     const cast = expression as { type?: string; operator?: string; left?: ExpressionLite };
     if (cast.type === 'binary' && (cast.operator === 'as' || cast.operator === 'satisfies') && cast.left)
@@ -590,6 +589,7 @@ export function insertImplicitCast<Kind>(
     if ((expression as { type?: string }).type === 'spread')
         return expression;
     expectBuiltinValue(expression, targetType, context);
+    markHeldStructurally(expression, targetType, context);
     const iterable = convertToIterable(expression, sourceType, targetType, context);
     if (iterable)
         return iterable;

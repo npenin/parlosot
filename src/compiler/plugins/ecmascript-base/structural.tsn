@@ -1,0 +1,88 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { AnyMembers, arrayMethods, isMethodOf, objectMethods, regExpMethods, stringMethods } from './any-members.js';
+import { TypeError } from './error.js';
+import { ForeignMembers } from './foreign-members.js';
+import { JSObject } from './js-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+/** whether `value`, no plain object, has a method `name` */
+function hasMethod(value: Value, name: string): boolean
+{
+    const tag = Value.tagOf(value);
+    if (tag === 8 && isMethodOf(name, arrayMethods) || tag === 3 && isMethodOf(name, stringMethods) || tag === 13 && isMethodOf(name, regExpMethods))
+        return true;
+    const members = Value.membersOf(value);
+    return members && members.hasMethod(name) || isMethodOf(name, objectMethods);
+}
+
+/** a method of `self` as a function, called through the signature the object type declares or as `any` */
+function boundMethod(self: any, key: ptr): any
+{
+    // (a call hands over the arguments it has, and `undefined` for the others)
+    return (a: any, b: any, c: any, d: any, e: any, f: any): any =>
+    {
+        const args: any[] = [a, b, c, d, e, f];
+        while (args.length > 0 && Value.tagOf(args[args.length - 1] as Value) === 0)
+            args.pop();
+        return AnyMembers.call(self, key, args);
+    };
+}
+
+/** a class nothing says the members of: whether it has this one is not known, and `undefined` would be a guess */
+function refuseUnknown(value: Value, name: string): void
+{
+    const tag = Value.tagOf(value);
+    if (tag === 6 || tag === 15 || tag === 13 && ObjectRuntime.builtinProperty(value, name) === 1)
+        throw new TypeError("Cannot read '" + name + "' of a native object held as 'any' where an object type is declared");
+}
+
+function readMember(self: JSValue, address: number): JSValue
+{
+    const key = bitcast<ptr>(bitcast<u64>(address));
+    const value = Value.fromBits(self);
+    const name = ObjectRuntime.fromKey(key) as unknown as string;
+    if (hasMethod(value, name))
+        return Value.bitsAsSlot(boundMethod(value as any, key) as Value);
+    const found = AnyMembers.read(value as any, key) as Value;
+    if (Value.tagOf(found) === 0)
+        refuseUnknown(value, name);
+    return Value.bitsAsSlot(found);
+}
+
+function hasMember(self: JSValue, address: number): boolean
+{
+    const key = bitcast<ptr>(bitcast<u64>(address));
+    const value = Value.fromBits(self);
+    return hasMethod(value, ObjectRuntime.fromKey(key) as unknown as string) || Value.tagOf(AnyMembers.read(value as any, key) as Value) !== 0;
+}
+
+/** Values that are no plain object, held where an object type is declared (DYNAMIC_CALL_PLAN.md: `JSNative` is the glue) */
+export class Structural
+{
+    /**
+     * `value` as an object type holds it: a plain object or an array as itself, a string tagged, a native object in its wrapper, so that
+     * what is held always says what it is
+     */
+    static hold(value: any): ptr
+    {
+        if (!ForeignMembers.installed())
+            ForeignMembers.install(readMember, hasMember);
+        const tag = Value.tagOf(value as Value);
+        // (a number or `true` has no members of its own: read as an object, it has none at all. `0` and `false` are absent, as `undefined` is)
+        if ((tag === 1 || tag === 2) && Value.truthy(value as Value))
+            return JSObject.create(undefined as JSObject) as ptr;
+        return tag === 6 || tag >= 10 ? Value.bitsAsSlot(value as Value) as ptr : Value.toObject(value as Value);
+    }
+
+    /** the native object of class tag `tag` behind what an object type holds: out of its wrapper, if it is in one */
+    static release(held: ptr, tag: number): ptr
+    {
+        if (held && (held as JSObject).header === (6 as u32) && Value.tagOf(Value.fromBits(held as JSValue)) === tag)
+            return Value.nativeTarget(Value.fromBits(held as JSValue));
+        return held;
+    }
+}

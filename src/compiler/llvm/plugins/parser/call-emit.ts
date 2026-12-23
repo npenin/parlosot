@@ -11,12 +11,12 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
-import { ensureFunctionDeclared } from '../statements/vtable.js';
+import { emitVirtualCall, ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
 import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps, isFunctionValue } from '../statements/plain-class.js';
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
-import { emitVirtualCall, semanticClass } from '../statements/vtable.js';
+import { mentionsUndescribed, readCallee } from '../statements/callee-emit.js';
 import { definingRegisteredClass, definingStaticClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { CallExpression } from '../../../../parser/expressions/call-expression.js';
@@ -1327,11 +1327,11 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         const parameters = callee.parameters.map(parameter => { const lowered = lowerPart(parameter.type); return { name: String(parameter.name), type: lowered?.kind === 'void' ? bytePointer : lowered }; });
         if (!returnType || parameters.some(parameter => !parameter.type))
             return context.reportRecoverableError(`Unable to lower the signature of '${name}'`, expression.loc);
-        let closure = box ? undefined : readProperty(context, object, name, closurePointer);
-        const args: LLVMIRValue[] = [];
-        const boxes: LLVMIRValue[] = [];
+        let closure = box ? undefined : readCallee(context, object, name);
+        const args: LLVMIRValue[] = [], boxes: LLVMIRValue[] = [];
         // `m(...rest: T[])`: the trailing arguments are collected into one array
         const restIndex = callee.parameters.findIndex(parameter => parameter.rest);
+        const foreign = !box && restIndex < 0 && mentionsUndescribed(context, returnType, parameters);
         const restValues: LLVMIRValue[] = [];
         const spreadValues = new Set<LLVMIRValue>();
         for (let i = 0; i < expression.arguments.length; i++)
@@ -1341,7 +1341,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             if (!emitted?.success || !emitted.output || !isValue(emitted.output))
                 return emitted ?? context.reportRecoverableError(`Failed to emit argument ${i}`, expression.loc);
             let value = emitted.output;
-            if (box)
+            if (box || foreign)
                 boxes.push(isValuePointer(value.type) ? value : convertArgument(context, concreteForSlot(context, value, getSemanticType(typeContext, argument)), valuePointer));
             if (restIndex >= 0 && i >= restIndex)
             {
@@ -1373,7 +1373,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         {
             closure = readProperty(context, object, name, closurePointer);
             return emitAnyFunctionCall(context, closure, valuePointer, boxes, asPointer(context, object, jsObjectPointer));
-        }) : callHeld();
+        }) : foreign ? this.emitBoxedCall(context, boxValue(context, object)!, name, boxes, returnType, callHeld) : callHeld();
         if (!result)
             return context.pass({ kind: 'const-int', value: 0, type: i32Type });
         return context.pass(convertResult(context, result, (context.getType(expression) ?? returnType) as LLVMIRType));
