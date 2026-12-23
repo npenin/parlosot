@@ -42,7 +42,45 @@ export function union(values: (Set<string> | undefined)[]): Set<string>
     return all;
 }
 
-export function sortedNames(names: Set<string> | undefined): string[]
+export function fork(state: State | undefined): State | undefined
+{
+    return state && { moved: new Map(state.moved), loans: new Map(state.loans) };
+}
+
+/** what is known where two paths meet */
+export function join(left: State | undefined, right: State | undefined): State | undefined
+{
+    if (!left || !right)
+        return left ?? right;
+    const result = fork(left)!;
+    for (const [name, moved] of right.moved)
+        result.moved.set(name, result.moved.get(name) ?? moved);
+    for (const [name, loan] of right.loans)
+    {
+        const other = result.loans.get(name);
+        if (!other)
+        {
+            result.loans.set(name, loan);
+            continue;
+        }
+        const conflicting = other.dead || !loan.dead ? other : loan;
+        result.loans.set(name, { ...conflicting, owners: union([other.owners, loan.owners]), parents: union([other.parents, loan.parents]), exclusive: other.exclusive });
+    }
+    return result;
+}
+
+/** whether two turns of a loop know the same */
+export function sameState(left: State | undefined, right: State | undefined): boolean
+{
+    // joins only add moves, owners and invalidations
+    const summary = (state: State | undefined) => state && [
+        ...[...state.moved].filter(([, moved]) => moved).map(([name]) => name).sort(),
+        ...[...state.loans].map(([name, loan]) => `${name}:${[...loan.owners].sort()}:${sortedNames(loan.parents)}:${!!loan.dead}`).sort(),
+    ].join();
+    return summary(left) === summary(right);
+}
+
+function sortedNames(names: Set<string> | undefined): string[]
 {
     const sorted: string[] = [];
     if (names)

@@ -8,7 +8,7 @@ import type { ClassInfo, Method } from '../class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { countDeclarations } from './declared-names.js';
-import { sortedNames, union, type Access, type Loan, type Move, type State } from './state.js';
+import { fork, join, sameState, union, type Access, type Loan, type Move, type State } from './state.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -1430,50 +1430,14 @@ class FunctionAnalysis
 
     // --- control flow ---
 
-    private fork(state: State | undefined): State | undefined
-    {
-        return state && { moved: new Map(state.moved), loans: new Map(state.loans) };
-    }
-
-    private join(left: State | undefined, right: State | undefined): State | undefined
-    {
-        if (!left || !right)
-            return left ?? right;
-        const result = this.fork(left)!;
-        for (const [name, moved] of right.moved)
-            result.moved.set(name, result.moved.get(name) ?? moved);
-        for (const [name, loan] of right.loans)
-        {
-            const other = result.loans.get(name);
-            if (!other)
-            {
-                result.loans.set(name, loan);
-                continue;
-            }
-            const conflicting = other.dead || !loan.dead ? other : loan;
-            result.loans.set(name, { ...conflicting, owners: union([other.owners, loan.owners]), parents: union([other.parents, loan.parents]), exclusive: other.exclusive });
-        }
-        return result;
-    }
-
     private either(first: () => unknown, second: () => unknown): void
     {
-        const before = this.fork(this.state);
+        const before = fork(this.state);
         first();
         const afterFirst = this.state;
         this.state = before;
         second();
-        this.state = this.join(afterFirst, this.state);
-    }
-
-    private same(left: State | undefined, right: State | undefined): boolean
-    {
-        // joins only add moves, owners and invalidations
-        const summary = (state: State | undefined) => state && [
-            ...[...state.moved].filter(([, moved]) => moved).map(([name]) => name).sort(),
-            ...[...state.loans].map(([name, loan]) => `${name}:${[...loan.owners].sort()}:${sortedNames(loan.parents)}:${!!loan.dead}`).sort(),
-        ].join();
-        return summary(left) === summary(right);
+        this.state = join(afterFirst, this.state);
     }
 
     /** runs `iteration` until the state at the head of the loop is stable; it returns the state when the loop exits */
@@ -1483,15 +1447,15 @@ class FunctionAnalysis
         while (true)
         {
             const jumps: Jumps = { breaks: [], continues: [], depth: this.scopes.length };
-            this.state = this.fork(head);
+            this.state = fork(head);
             this.jumps.push(jumps);
             let exit = iteration(jumps);
             this.jumps.pop();
-            const next = this.join(head, this.state);
-            if (this.same(head, next))
+            const next = join(head, this.state);
+            if (sameState(head, next))
             {
                 for (const state of jumps.breaks)
-                    exit = this.join(exit, state);
+                    exit = join(exit, state);
                 this.state = exit;
                 return;
             }
@@ -1535,12 +1499,12 @@ class FunctionAnalysis
         };
         this.loop(jumps =>
         {
-            const exit = this.fork(this.state);
+            const exit = fork(this.state);
             this.state?.moved.set(name, undefined);
             this.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
             this.statement(statement['body']);
             for (const state of jumps.continues)
-                this.state = this.join(this.state, state);
+                this.state = join(this.state, state);
             stillThere(this.state);
             for (const state of jumps.breaks)
                 stillThere(state);
@@ -1600,10 +1564,10 @@ class FunctionAnalysis
                 return this.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = this.fork(this.state);
+                    const exit = fork(this.state);
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = this.join(this.state, state);
+                        this.state = join(this.state, state);
                     return exit;
                 });
             case 'do-while':
@@ -1611,9 +1575,9 @@ class FunctionAnalysis
                 {
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = this.join(this.state, state);
+                        this.state = join(this.state, state);
                     this.read(statement['condition']);
-                    return this.fork(this.state);
+                    return fork(this.state);
                 });
             case 'for': {
                 const initializer = statement['initializer'];
@@ -1628,10 +1592,10 @@ class FunctionAnalysis
                 return this.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = this.fork(this.state);
+                    const exit = fork(this.state);
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = this.join(this.state, state);
+                        this.state = join(this.state, state);
                     if (this.state)
                         this.read(statement['increment']);
                     return exit;
@@ -1649,14 +1613,14 @@ class FunctionAnalysis
                     clauses.push(statement['defaultCase']);
                 for (const body of clauses)
                 {
-                    this.state = this.join(this.fork(entry), fallThrough);
+                    this.state = join(fork(entry), fallThrough);
                     this.statements(body);
                     fallThrough = this.state;
                 }
                 this.jumps.pop();
-                let exit = this.join(fallThrough, statement['defaultCase'] ? undefined : entry);
+                let exit = join(fallThrough, statement['defaultCase'] ? undefined : entry);
                 for (const state of jumps.breaks)
-                    exit = this.join(exit, state);
+                    exit = join(exit, state);
                 this.state = exit;
                 return;
             }
@@ -1689,13 +1653,13 @@ class FunctionAnalysis
                 return;
             }
             case 'try': {
-                const before = this.fork(this.state);
+                const before = fork(this.state);
                 this.statement(statement['body']);
                 const afterBody = this.state;
                 // the exception may come before or after any move of the body
-                this.state = this.join(before, this.fork(afterBody));
+                this.state = join(before, fork(afterBody));
                 this.statement(statement['catchBody']);
-                this.state = this.join(afterBody, this.state);
+                this.state = join(afterBody, this.state);
                 return this.statement(statement['finallyBody']);
             }
             default:
