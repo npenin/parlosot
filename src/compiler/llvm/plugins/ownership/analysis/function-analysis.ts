@@ -7,9 +7,10 @@ import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
+import { CurrentState } from './current-state.js';
 import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
-import { fork, join, sameState, union, type Access, type Loan, type Move, type State } from './state.js';
+import { fork, join, sameState, union, type Access, type Loan, type State } from './state.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -47,18 +48,16 @@ type Jumps = { breaks: State[], continues: State[], depth: number };
 class FunctionAnalysis
 {
     private readonly diagnostics: Diagnostics;
+    private readonly current = new CurrentState();
     private readonly locals = new Map<string, Local>();
     private declarations = new Map<string, number>();
     private readonly uses: { node: Node, name: string, use: 'move' | 'copy' | 'drop' }[] = [];
     private readonly assignments: { node: Node, name: string }[] = [];
     private readonly fieldAssignments: { node: Node, className: string }[] = [];
     private readonly clones: { node: Node, className: string, how: 'glue' | 'method' | 'shallow' }[] = [];
-    /** `undefined`: the current point is unreachable */
-    private state: State | undefined = { moved: new Map(), loans: new Map() };
     private jumps: Jumps[] = [];
     /** the locals of each enclosing block, innermost last */
     private scopes: string[][] = [];
-    private temporaries = 0;
     /** the names declared by a loop over an owning array */
     private readonly loopNames = new Set<string>();
     private readonly callbackMethods = new WeakMap<Node, Method>();
@@ -120,7 +119,7 @@ class FunctionAnalysis
             if (parameter['borrow'])
             {
                 local.ref = true;
-                this.state!.loans.set(parameter['name'], { owners: new Set([`@${parameter['name']}`]), exclusive: parameter['borrow'] === 'exclusive' });
+                this.current.setLoan(parameter['name'], { owners: new Set([`@${parameter['name']}`]), exclusive: parameter['borrow'] === 'exclusive' });
             }
         }
         // the constructor of a destructible class must not hand `this` out either
@@ -132,7 +131,7 @@ class FunctionAnalysis
             const local = this.declare('this', self)!;
             local.unknownOrigin = true;
             local.ref = true;
-            this.state!.loans.set('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
+            this.current.setLoan('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
         }
         this.statement(this.fn['body']);
     }
@@ -145,7 +144,7 @@ class FunctionAnalysis
         let local = this.locals.get(name);
         if (!local)
             this.locals.set(name, local = { className, info: this.classes.get(className)!, origins: new Set(), unknownOrigin: false, escapes: false, ref: false });
-        this.state?.moved.set(name, undefined);
+        this.current.markPresent(name);
         return local;
     }
 
@@ -214,12 +213,12 @@ class FunctionAnalysis
     {
         const name = node['name'];
         const use = positionOf(node);
-        const moved = this.state?.moved.get(name);
+        const moved = this.current.moved(name);
         if (moved)
             this.diagnostics.error(node, `Use of moved value '${name}'${moved.at ? ` (moved${onLine(moved.at)})` : ''}`
                 + note(moved.at, `'${name}' is ${moved.how} here`, use)
                 + (use ? `\n  '${name}' is used here:` : ''));
-        const loan = this.state?.loans.get(name);
+        const loan = this.current.loan(name);
         const dead = loan?.dead;
         if (dead)
         {
@@ -239,27 +238,13 @@ class FunctionAnalysis
     /** what the reference `name` points into, to end a message about it */
     private describe(name: string): string
     {
-        const loan = this.state?.loans.get(name);
+        const loan = this.current.loan(name);
         if (!loan)
             return '';
         if (loan.owners.size === 1 && loan.owners.has(`@${name}`))
             return ` ('${name}' is a ${loan.exclusive ? 'exclusive' : 'readonly'} borrow parameter)`;
         const owners = [...loan.owners].map(owner => `'${unmarked(owner)}'`).join(' or ');
         return owners && ` ('${name}' borrows ${owners}${loan.at ? `, since line ${loan.at.line}` : ''})`;
-    }
-
-    /** a reference and those it was borrowed through */
-    private lineage(name: string): Set<string>
-    {
-        const names = new Set<string>([name]);
-        const loan = this.state?.loans.get(name);
-        if (loan && loan.parents)
-        {
-            const parents: Set<string> = loan.parents;
-            for (const parent of parents)
-                names.add(parent);
-        }
-        return names;
     }
 
     /** something wants to change what `owners` point to, and only has a readonly borrow of it */
@@ -269,38 +254,16 @@ class FunctionAnalysis
             this.needsThis = true;
     }
 
-    /** `name` now holds `loan`: what was borrowed through its previous reference is no longer related to it */
-    private setLoan(name: string, loan: Loan): void
-    {
-        const without = (parents: Set<string>) => new Set([...parents].filter(parent => parent !== name));
-        for (const [other, current] of this.state?.loans ?? [])
-            if (current.parents?.has(name))
-                this.state!.loans.set(other, { ...current, parents: without(current.parents) });
-        this.state?.loans.set(name, loan.parents ? { ...loan, parents: without(loan.parents) } : loan);
-    }
-
-    /** invalidates the references that cannot live through this use of `owner` */
-    private access(owner: string, what: Access, node: Node | undefined, except?: Set<string>): void
-    {
-        for (const [name, loan] of this.state?.loans ?? [])
-            if (!except?.has(name) && !loan.dead && loan.owners.has(owner) && (what !== 'read' || loan.exclusive))
-            {
-                const root = node && rootOf(node);
-                const through = isIdentifier(root) && root!['name'] !== unmarked(owner) ? root!['name'] as string : undefined;
-                this.state!.loans.set(name, { ...loan, dead: { owner, what, at: positionOf(node), through } });
-            }
-    }
-
     /** a use of a local, owner or reference */
     private touch(node: Node, what: Access): void
     {
         const name = node['name'];
         this.check(node);
         if (!this.locals.get(name)!.ref)
-            return this.access(name, what, node);
-        const loan = this.state?.loans.get(name);
+            return this.current.access(name, what, node);
+        const loan = this.current.loan(name);
         for (const owner of loan?.owners ?? [])
-            this.access(owner, what, node, this.lineage(name));
+            this.current.access(owner, what, node, this.current.lineage(name));
     }
 
     /** the value behind these owners may now be kept by someone: it can no longer be released */
@@ -326,13 +289,13 @@ class FunctionAnalysis
             this.diagnostics.shared(node, local.className, `'${node['name']}' cannot be shared here (stored, captured, cast, or given to code that may keep it)`);
         this.touch(node, 'changed');
         if (local.ref)
-            this.keep(node, this.state?.loans.get(node['name'])?.owners ?? []);
+            this.keep(node, this.current.loan(node['name'])?.owners ?? []);
         else
         {
             local.escapes = true;
             // whoever gets the value can read its borrow fields
             if (this.holdsBorrows(local))
-                this.keep(node, this.closure(this.state?.loans.get(node['name'])?.owners ?? []));
+                this.keep(node, this.closure(this.current.loan(node['name'])?.owners ?? []));
         }
     }
 
@@ -350,7 +313,7 @@ class FunctionAnalysis
         this.touch(node, copied ? 'read' : how);
         this.uses.push({ node, name: node['name'], use: copied ? 'copy' : use });
         if (!copied)
-            this.state?.moved.set(node['name'], { how, at: positionOf(node) });
+            this.current.markMoved(node['name'], { how, at: positionOf(node) });
         return { from: 'local', name: node['name'] };
     }
 
@@ -369,7 +332,7 @@ class FunctionAnalysis
         // a `Set` also visits what is added while it is iterated
         for (const owner of result)
             if (this.holdsBorrows(this.locals.get(owner)))
-                for (const dependency of this.state?.loans.get(owner)?.owners ?? [])
+                for (const dependency of this.current.loan(owner)?.owners ?? [])
                     result.add(dependency);
         return result;
     }
@@ -568,17 +531,17 @@ class FunctionAnalysis
         const root = rootOf(node);
         this.touch(root, 'read');
         const holder = root['name'];
-        const own = this.state?.loans.get(holder)?.owners ?? [];
+        const own = this.current.loan(holder)?.owners ?? [];
         // through a reference, the value referred to; through the value itself, what it borrows
         const owners = this.closure(field.local.ref ? own : [holder, ...own]);
         if (!field.local.ref)
             owners.delete(holder);
-        const exclusive = field.exclusive && (!field.local.ref || !!this.state?.loans.get(holder)?.exclusive);
+        const exclusive = field.exclusive && (!field.local.ref || !!this.current.loan(holder)?.exclusive);
         // only one exclusive reference taken from the field at a time
         if (exclusive)
             for (const owner of owners)
-                this.access(owner, 'borrowed again', node, this.lineage(holder));
-        return { owners, exclusive, className: field.className, parents: this.lineage(holder) };
+                this.current.access(owner, 'borrowed again', node, this.current.lineage(holder));
+        return { owners, exclusive, className: field.className, parents: this.current.lineage(holder) };
     }
 
     /**
@@ -605,7 +568,7 @@ class FunctionAnalysis
         }
         const local = this.localOf(node)!;
         const name = node['name'];
-        const current = this.state?.loans.get(name);
+        const current = this.current.loan(name);
         this.check(node);
         if (local.ref && exclusive && !current?.exclusive)
         {
@@ -613,9 +576,9 @@ class FunctionAnalysis
             this.diagnostics.error(node, (refusal ?? `Cannot borrow '${name}' exclusively: it is a readonly borrow`) + this.describe(name));
         }
         const owners = new Set(local.ref ? current?.owners : [name]);
-        const parents = this.lineage(name);
+        const parents = this.current.lineage(name);
         for (const owner of owners)
-            this.access(owner, exclusive && !reserve ? 'borrowed again' : 'read', node, parents);
+            this.current.access(owner, exclusive && !reserve ? 'borrowed again' : 'read', node, parents);
         // a reference to a value holding borrows needs what it borrows too
         return { owners: this.closure(owners), exclusive, className: local.className, parents, ...(local.ref ? { from: name, via: name } : {}) };
     }
@@ -656,7 +619,7 @@ class FunctionAnalysis
         if (isBorrow(node))
             return this.lend(node['operand'], node['operator'] === 'borrow');
         // handed on by name: it stands for the same borrow, not for one taken through it
-        const current = this.state?.loans.get(node['name']);
+        const current = this.current.loan(node['name']);
         const reference = this.lend(node, !!current?.exclusive);
         return reference && { ...reference, parents: current?.parents, via: current?.via };
     }
@@ -671,7 +634,7 @@ class FunctionAnalysis
             return true;
         // an exclusive reference is not duplicated: handing it on by name empties the one it came from
         if (isIdentifier(value) && loan.exclusive)
-            this.state?.moved.set(loan.from!, { how: `handed on to '${name}' (an exclusive borrow is not duplicated)`, at: positionOf(value) });
+            this.current.markMoved(loan.from!, { how: `handed on to '${name}' (an exclusive borrow is not duplicated)`, at: positionOf(value) });
 
         const existing = this.locals.get(name);
         if (existing && !existing.ref)
@@ -687,8 +650,8 @@ class FunctionAnalysis
             return true;
         }
         local.ref = true;
-        this.state?.moved.set(name, undefined);
-        this.setLoan(name, { owners: loan.owners, exclusive: loan.exclusive, parents: loan.parents, via: loan.via, at: positionOf(value) });
+        this.current.markPresent(name);
+        this.current.setLoan(name, { owners: loan.owners, exclusive: loan.exclusive, parents: loan.parents, via: loan.via, at: positionOf(value) });
         return true;
     }
 
@@ -793,7 +756,7 @@ class FunctionAnalysis
             {
                 if (first === root || target.info.scalarFields.has(field))
                     return this.touch(root!, 'read');
-                const loan = this.state?.loans.get(root!['name']);
+                const loan = this.current.loan(root!['name']);
                 if (!loan?.exclusive)
                 {
                     this.needsExclusive(loan?.owners);
@@ -818,8 +781,7 @@ class FunctionAnalysis
         const borrowed = new Map<string, Borrowed>();
         const hold = (node: Node, loan: Loan, self: boolean) =>
         {
-            const temporary = `#${this.temporaries++}`;
-            this.state?.loans.set(temporary, loan);
+            const temporary = this.current.hold(loan);
             temporaries.push([temporary, node, self]);
             return temporary;
         };
@@ -847,7 +809,7 @@ class FunctionAnalysis
                     activate = () =>
                     {
                         for (const owner of direct)
-                            this.access(owner, 'changed', node, new Set([temporary, ...parents]));
+                            this.current.access(owner, 'changed', node, new Set([temporary, ...parents]));
                     };
             }
         }
@@ -892,7 +854,7 @@ class FunctionAnalysis
         // every borrowed argument must have survived the evaluation of the others
         for (const [temporary, node, self] of temporaries)
         {
-            const loan = this.state?.loans.get(temporary);
+            const loan = this.current.loan(temporary);
             const dead = loan?.dead;
             if (dead)
             {
@@ -904,7 +866,7 @@ class FunctionAnalysis
                     + note(dead.at, `'${owner}' is ${dead.what} here`)
                     + `\n  in this call:`);
             }
-            this.state?.loans.delete(temporary);
+            this.current.forget(temporary);
         }
         return borrowed;
     }
@@ -1185,7 +1147,7 @@ class FunctionAnalysis
                         target.escapes = true;
                     }
                     if (target.ref && !target.info.fields.has(field))
-                        this.keep(node['source'], this.state?.loans.get(node['source']['name'])?.owners ?? []);
+                        this.keep(node['source'], this.current.loan(node['source']['name'])?.owners ?? []);
                 }
                 else if (this.borrowField(node['source']))
                     // reading through a borrow field: only a method could hand the object on
@@ -1296,11 +1258,11 @@ class FunctionAnalysis
             const origin = this.value(node['right'], !local.ref, local.ref ? undefined : local.info.sole ? { expected: local.className } : {});
             const dependencies = this.dependenciesOf(origin);
             this.addOrigin(local, origin);
-            this.access(target['name'], 'changed', target);
+            this.current.access(target['name'], 'changed', target);
             this.assignments.push({ node, name: target['name'] });
-            this.state?.moved.set(target['name'], undefined);
+            this.current.markPresent(target['name']);
             if (dependencies)
-                this.setLoan(target['name'], { ...dependencies, at: positionOf(node) });
+                this.current.setLoan(target['name'], { ...dependencies, at: positionOf(node) });
             return;
         }
         const field = thisField(target);
@@ -1356,7 +1318,7 @@ class FunctionAnalysis
             }
         if (!written)
             return this.evaluate(target);
-        const loan = this.state?.loans.get(root!['name']);
+        const loan = this.current.loan(root!['name']);
         if (written.ref && loan?.exclusive === false)
         {
             this.needsExclusive(loan.owners);
@@ -1394,31 +1356,31 @@ class FunctionAnalysis
 
     private either(first: () => unknown, second: () => unknown): void
     {
-        const before = fork(this.state);
+        const before = fork(this.current.save());
         first();
-        const afterFirst = this.state;
-        this.state = before;
+        const afterFirst = this.current.save();
+        this.current.restore(before);
         second();
-        this.state = join(afterFirst, this.state);
+        this.current.restore(join(afterFirst, this.current.save()));
     }
 
     /** runs `iteration` until the state at the head of the loop is stable; it returns the state when the loop exits */
     private loop(iteration: (jumps: Jumps) => State | undefined): void
     {
-        let head = this.state;
+        let head = this.current.save();
         while (true)
         {
             const jumps: Jumps = { breaks: [], continues: [], depth: this.scopes.length };
-            this.state = fork(head);
+            this.current.restore(fork(head));
             this.jumps.push(jumps);
             let exit = iteration(jumps);
             this.jumps.pop();
-            const next = join(head, this.state);
+            const next = join(head, this.current.save());
             if (sameState(head, next))
             {
                 for (const state of jumps.breaks)
                     exit = join(exit, state);
-                this.state = exit;
+                this.current.restore(exit);
                 return;
             }
             head = next;
@@ -1451,8 +1413,7 @@ class FunctionAnalysis
         const local = this.declare(name, element)!;
         local.ref = true;
 
-        const held = `#${this.temporaries++}`;
-        this.state?.loans.set(held, { owners: reference.owners, exclusive: false, parents: reference.parents, at: positionOf(iterable) });
+        const held = this.current.hold({ owners: reference.owners, exclusive: false, parents: reference.parents, at: positionOf(iterable) });
         const stillThere = (state: State | undefined) =>
         {
             const dead = state?.loans.get(held)?.dead;
@@ -1461,19 +1422,19 @@ class FunctionAnalysis
         };
         this.loop(jumps =>
         {
-            const exit = fork(this.state);
-            this.state?.moved.set(name, undefined);
-            this.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
+            const exit = fork(this.current.save());
+            this.current.markPresent(name);
+            this.current.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
             this.statement(statement['body']);
             for (const state of jumps.continues)
-                this.state = join(this.state, state);
-            stillThere(this.state);
+                this.current.restore(join(this.current.save(), state));
+            stillThere(this.current.save());
             for (const state of jumps.breaks)
                 stillThere(state);
             return exit;
         });
-        this.state?.loans.delete(held);
-        this.state?.loans.delete(name);
+        this.current.forget(held);
+        this.current.forget(name);
         return true;
     }
 
@@ -1485,7 +1446,7 @@ class FunctionAnalysis
 
     private statement(statement: Node | undefined): void
     {
-        if (!statement || !this.state)
+        if (!statement || !this.current.save())
             return;
         switch (statement['statementKind'])
         {
@@ -1501,7 +1462,7 @@ class FunctionAnalysis
                 this.leave(this.scopes.length - 1, statement);
                 this.scopes.pop();
                 for (const name of declared)
-                    this.state?.loans.delete(name);
+                    this.current.forget(name);
                 return;
             }
             case 'variable-declaration':
@@ -1526,10 +1487,10 @@ class FunctionAnalysis
                 return this.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = fork(this.state);
+                    const exit = fork(this.current.save());
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = join(this.state, state);
+                        this.current.restore(join(this.current.save(), state));
                     return exit;
                 });
             case 'do-while':
@@ -1537,9 +1498,9 @@ class FunctionAnalysis
                 {
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = join(this.state, state);
+                        this.current.restore(join(this.current.save(), state));
                     this.read(statement['condition']);
-                    return fork(this.state);
+                    return fork(this.current.save());
                 });
             case 'for': {
                 const initializer = statement['initializer'];
@@ -1554,18 +1515,18 @@ class FunctionAnalysis
                 return this.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = fork(this.state);
+                    const exit = fork(this.current.save());
                     this.statement(statement['body']);
                     for (const state of jumps.continues)
-                        this.state = join(this.state, state);
-                    if (this.state)
+                        this.current.restore(join(this.current.save(), state));
+                    if (this.current.save())
                         this.read(statement['increment']);
                     return exit;
                 });
             }
             case 'switch': {
                 this.read(statement['expression']);
-                const entry = this.state;
+                const entry = this.current.save();
                 // `continue` belongs to the enclosing loop
                 const jumps: Jumps = { breaks: [], continues: this.jumps.at(-1)?.continues ?? [], depth: this.scopes.length };
                 this.jumps.push(jumps);
@@ -1575,15 +1536,15 @@ class FunctionAnalysis
                     clauses.push(statement['defaultCase']);
                 for (const body of clauses)
                 {
-                    this.state = join(fork(entry), fallThrough);
+                    this.current.restore(join(fork(entry), fallThrough));
                     this.statements(body);
-                    fallThrough = this.state;
+                    fallThrough = this.current.save();
                 }
                 this.jumps.pop();
                 let exit = join(fallThrough, statement['defaultCase'] ? undefined : entry);
                 for (const state of jumps.breaks)
                     exit = join(exit, state);
-                this.state = exit;
+                this.current.restore(exit);
                 return;
             }
             case 'break':
@@ -1594,9 +1555,9 @@ class FunctionAnalysis
                 if (jumps)
                 {
                     this.leave(jumps.depth, statement);
-                    jumps[statement['statementKind'] === 'break' ? 'breaks' : 'continues'].push(this.state);
+                    jumps[statement['statementKind'] === 'break' ? 'breaks' : 'continues'].push(this.current.save()!);
                 }
-                this.state = undefined;
+                this.current.restore(undefined);
                 return;
             }
             case 'return':
@@ -1611,17 +1572,17 @@ class FunctionAnalysis
                     const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? this.sinkFor(this.fn['returnType']) : undefined;
                     this.value(returned ?? statement['expression'], false, sink?.expected ? sink : undefined);
                 }
-                this.state = undefined;
+                this.current.restore(undefined);
                 return;
             }
             case 'try': {
-                const before = fork(this.state);
+                const before = fork(this.current.save());
                 this.statement(statement['body']);
-                const afterBody = this.state;
+                const afterBody = this.current.save();
                 // the exception may come before or after any move of the body
-                this.state = join(before, fork(afterBody));
+                this.current.restore(join(before, fork(afterBody)));
                 this.statement(statement['catchBody']);
-                this.state = join(afterBody, this.state);
+                this.current.restore(join(afterBody, this.current.save()));
                 return this.statement(statement['finallyBody']);
             }
             default:
@@ -1635,7 +1596,7 @@ class FunctionAnalysis
         for (const scope of this.scopes.slice(depth))
             for (const name of scope)
                 if (!this.locals.get(name)!.ref)
-                    this.access(name, 'released at the end of its scope', statement);
+                    this.current.access(name, 'released at the end of its scope', statement);
     }
 
     /** what a value taken into a local borrows: from `new`, or moved along with another local */
@@ -1643,7 +1604,7 @@ class FunctionAnalysis
     {
         if (origin?.from === 'new')
             return origin.dependencies;
-        const loan = origin?.from === 'local' && this.holdsBorrows(this.locals.get(origin.name)) ? this.state?.loans.get(origin.name) : undefined;
+        const loan = origin?.from === 'local' && this.holdsBorrows(this.locals.get(origin.name)) ? this.current.loan(origin.name) : undefined;
         return loan && { owners: loan.owners, parents: loan.parents, exclusive: loan.exclusive };
     }
 
@@ -1673,7 +1634,7 @@ class FunctionAnalysis
             return;
         }
         if (dependencies)
-            this.setLoan(name, { ...dependencies, at: positionOf(statement) });
+            this.current.setLoan(name, { ...dependencies, at: positionOf(statement) });
         local.declaration = statement;
         this.addOrigin(local, origin);
     }
