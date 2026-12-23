@@ -15,9 +15,10 @@ import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
 import { union, type Loan, type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
-import { Places, type BorrowField } from './places.js';
+import { Places } from './places.js';
 import { Uses } from './uses.js';
 import { sinkFor, type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
+import { Lending } from './lending.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -42,6 +43,7 @@ class FunctionAnalysis implements Evaluation
     private readonly callbacks: CallbackSignatures;
     private readonly places: Places;
     private readonly uses: Uses;
+    private readonly lending: Lending;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly classes: Map<string, ClassInfo>, private readonly functions: Map<string, Node | null>,
@@ -53,6 +55,7 @@ class FunctionAnalysis implements Evaluation
         this.callbacks = new CallbackSignatures(classes, functions);
         this.places = new Places(classes, functions, this.locals, this.callbacks);
         this.uses = new Uses(this.locals, this.current, this.diagnostics, this.marks);
+        this.lending = new Lending(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -125,7 +128,7 @@ class FunctionAnalysis implements Evaluation
             this.diagnostics.error(node, `Cannot clone a '${className}': it has drop() (or a field that does), so give it a 'clone()' saying how to copy it`);
         const method = info.copy ? undefined : info.cloneMethod;
         // reading the original, unless its clone() changes it
-        this.lend(node['operand'], !!method && !!info.methods.get('clone')?.exclusive);
+        this.lending.lend(node['operand'], !!method && !!info.methods.get('clone')?.exclusive);
         this.marks.cloned(node, className, info.sole ? 'glue' : method ? 'method' : 'shallow');
         return { from: 'new', className };
     }
@@ -198,64 +201,6 @@ class FunctionAnalysis implements Evaluation
         }
     }
 
-    /** the reference held by a borrow field, as read through its holder */
-    private readField(node: Node, field: BorrowField): Reference
-    {
-        const root = rootOf(node);
-        this.uses.touch(root, 'read');
-        const holder = root['name'];
-        const own = this.current.loan(holder)?.owners ?? [];
-        // through a reference, the value referred to; through the value itself, what it borrows
-        const owners = this.uses.closure(field.local.ref ? own : [holder, ...own]);
-        if (!field.local.ref)
-            owners.delete(holder);
-        const exclusive = field.exclusive && (!field.local.ref || !!this.current.loan(holder)?.exclusive);
-        // only one exclusive reference taken from the field at a time
-        if (exclusive)
-            for (const owner of owners)
-                this.current.access(owner, 'borrowed again', node, this.current.lineage(holder));
-        return { owners, exclusive, className: field.className, parents: this.current.lineage(holder) };
-    }
-
-    /**
-     * Borrows what a place names. `reserve`: other readers are not ended yet, as for a receiver while the arguments are
-     * evaluated. `refusal` replaces the message when only a readonly borrow of the place is at hand.
-     */
-    private lend(node: Node, exclusive: boolean, reserve: boolean = false, refusal?: string): Reference | undefined
-    {
-        const field = this.places.borrowField(node);
-        if (field || node['type'] === 'call')
-        {
-            const reference = field ? this.readField(node, field) : this.call(node);
-            if (reference && exclusive && !reference.exclusive)
-            {
-                this.uses.needsExclusive(reference.owners);
-                this.diagnostics.error(node, refusal ?? 'Cannot borrow exclusively through a readonly borrow');
-            }
-            return reference && { ...reference, exclusive };
-        }
-        if (node['type'] === 'member')
-        {
-            const base = this.lend(node['source'], exclusive, reserve, refusal);
-            return base && { ...base, className: this.places.placeClass(node)! };
-        }
-        const local = this.locals.of(node)!;
-        const name = node['name'];
-        const current = this.current.loan(name);
-        this.uses.check(node);
-        if (local.ref && exclusive && !current?.exclusive)
-        {
-            this.uses.needsExclusive(current?.owners);
-            this.diagnostics.error(node, (refusal ?? `Cannot borrow '${name}' exclusively: it is a readonly borrow`) + this.uses.describe(name));
-        }
-        const owners = new Set(local.ref ? current?.owners : [name]);
-        const parents = this.current.lineage(name);
-        for (const owner of owners)
-            this.current.access(owner, exclusive && !reserve ? 'borrowed again' : 'read', node, parents);
-        // a reference to a value holding borrows needs what it borrows too
-        return { owners: this.uses.closure(owners), exclusive, className: local.className, parents, ...(local.ref ? { from: name, via: name } : {}) };
-    }
-
     /**
      * The reference an expression makes: `borrow x`, a reference handed on by name, the result of a function returning
      * a borrow, or a choice between those. `undefined`, with nothing evaluated, when it is none of them.
@@ -268,7 +213,7 @@ class FunctionAnalysis implements Evaluation
             return this.call(node);
         const field = this.places.borrowField(node);
         if (field)
-            return this.readField(node, field);
+            return this.lending.readField(node, field);
         if (node['type'] === 'ternary')
         {
             this.read(node['first']);
@@ -290,10 +235,10 @@ class FunctionAnalysis implements Evaluation
             };
         }
         if (isBorrow(node))
-            return this.lend(node['operand'], node['operator'] === 'borrow');
+            return this.lending.lend(node['operand'], node['operator'] === 'borrow');
         // handed on by name: it stands for the same borrow, not for one taken through it
         const current = this.current.loan(node['name']);
-        const reference = this.lend(node, !!current?.exclusive);
+        const reference = this.lending.lend(node, !!current?.exclusive);
         return reference && { ...reference, parents: current?.parents, via: current?.via };
     }
 
@@ -458,7 +403,7 @@ class FunctionAnalysis implements Evaluation
         if (receiver)
         {
             const { node, method } = receiver;
-            const reference = this.lend(node, method.exclusive, true, `Cannot call '${method.node['name']}' on a readonly borrow: it changes 'this'`);
+            const reference = this.lending.lend(node, method.exclusive, true, `Cannot call '${method.node['name']}' on a readonly borrow: it changes 'this'`);
             if (reference)
             {
                 const parents = reference.parents ?? new Set<string>();
@@ -1012,7 +957,7 @@ class FunctionAnalysis implements Evaluation
         const name = statement['variable'] as string;
         if (element === undefined)
             return false;
-        const reference = this.lend(array, isBorrow(iterable) && iterable['operator'] === 'borrow');
+        const reference = this.lending.lend(array, isBorrow(iterable) && iterable['operator'] === 'borrow');
         if (!reference)
             return true;
         const local = this.locals.declareElement(name, element);
