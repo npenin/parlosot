@@ -1,9 +1,8 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, type Node, type Report } from '../ast.js';
-import { elementClass, isArrayLiteral } from '../owned-array.js';
-import { lendCall } from '../lend.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, type Node, type Report } from '../ast.js';
+import { elementClass } from '../owned-array.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
@@ -12,7 +11,7 @@ import { note, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
 import { Diagnostics } from './diagnostics.js';
-import { union, type Loan, type State } from './state.js';
+import { type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
 import { Places } from './places.js';
 import { Uses } from './uses.js';
@@ -21,7 +20,6 @@ import { Lending } from './lending.js';
 import { References } from './references.js';
 import { ArgumentPassing } from './argument-passing.js';
 import { Arguments } from './arguments.js';
-import { isFollowed } from '../followed-methods.js';
 import { CallbackCheck } from './callback-check.js';
 import { KeptOutside } from './kept-outside.js';
 import { UnknownReceiver } from './unknown-receiver.js';
@@ -29,6 +27,7 @@ import { CallEvaluation } from './call-evaluation.js';
 import { Calls } from './calls.js';
 import { Clones } from './clones.js';
 import { Choices, isChoice } from './choices.js';
+import { NewValues } from './new-values.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -59,6 +58,7 @@ class FunctionAnalysis implements Evaluation
     private readonly calls: Calls;
     private readonly clones: Clones;
     private readonly choices: Choices;
+    private readonly newValues: NewValues;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -83,6 +83,7 @@ class FunctionAnalysis implements Evaluation
         this.calls = new Calls(classes, this.places, this.unknownReceiver, this.keptOutside, this.callEvaluation, this);
         this.clones = new Clones(classes, this.lending, this.marks, this.diagnostics);
         this.choices = new Choices(classes, this.locals, this.flow, this);
+        this.newValues = new NewValues(declarations, this.places, this.uses, this.diagnostics, this.clones, this.args, this);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -164,22 +165,6 @@ class FunctionAnalysis implements Evaluation
             this.call(root);
         else
             this.evaluate(root);
-    }
-
-    /**
-     * Evaluates `new C(...)`. For a class with borrow fields, the result is what the new value depends on: what was
-     * borrowed for the constructor parameters that end up in those fields.
-     */
-    private construct(node: Node): { className: string | undefined, dependencies: Loan | undefined }
-    {
-        const className = createdClass(node)!;
-        const info = this.declarations.classes.get(className);
-        const borrowed = this.args.evaluate(node['callExpression'].arguments, info?.constructorNode);
-        if (!info?.borrowFields.size)
-            return { className: info && className, dependencies: undefined };
-        const stored = [...info.storedParameters].map(parameter => borrowed.get(parameter));
-        const exclusive = [...info.borrowFields.values()].some(field => field.exclusive);
-        return { className, dependencies: { owners: union(stored.map(value => value?.owners)), parents: union(stored.map(value => value?.parents)), exclusive } };
     }
 
     /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
@@ -266,13 +251,6 @@ class FunctionAnalysis implements Evaluation
             this.diagnostics.error(node, 'Cannot move out of a borrow field');
             return undefined;
         }
-        const cloned = this.places.clonedClass(node);
-        if (cloned)
-        {
-            if (isSole(this.declarations.classes, cloned) && !sink)
-                this.diagnostics.shared(node, cloned, 'this clone would have no owner here: bind it to a local first');
-            return this.clones.clone(node, cloned);
-        }
         const owning = this.places.owningField(node);
         if (owning)
         {
@@ -300,77 +278,15 @@ class FunctionAnalysis implements Evaluation
             this.diagnostics.error(node, 'A borrow cannot be stored or returned yet');
             return undefined;
         }
-        if (isArrayLiteral(node))
-        {
-            const array = this.literal(node, sink);
-            if (array)
-                return { from: 'new', className: array };
-        }
-        if (node['type'] === 'instantiate')
-        {
-            const { className, dependencies } = this.construct(node);
-            if (dependencies && !intoLocal)
-            {
-                this.diagnostics.error(node, `A '${className}' holds borrows: it can only be kept in a local, not passed, returned or stored yet`);
-                this.uses.keep(node, dependencies.owners);
-            }
-            if (isSole(this.declarations.classes, className) && !sink)
-                this.diagnostics.shared(node, className!, 'this new one would have no owner here: bind it to a local first');
-            return className ? { from: 'new', className, dependencies } : undefined;
-        }
         if (isChoice(node))
             return this.choices.value(node, sink);
-        const lend = this.places.lendCall(node);
-        if (lend)
-        {
-            this.call(node);
-            if (isSole(this.declarations.classes, lend.result) && !sink)
-                this.diagnostics.shared(node, lend.result, 'this result would have no owner here: bind it to a local first');
-            return this.declarations.classes.has(lend.result) ? { from: 'new', className: lend.result } : undefined;
-        }
-        // the result of an owned function of this module that returns a destructible value: a new owner
-        if (node['type'] === 'call')
-        {
-            const callee = this.places.calleeOf(node)?.fn;
-            const className = callee && isFollowed(this.declarations.checked, callee) && !callee['isAsync'] ? classNameOf(this.declarations.classes, callee['returnType']) : undefined;
-            if (isSole(this.declarations.classes, className))
-            {
-                this.call(node);
-                if (!sink)
-                    this.diagnostics.shared(node, className!, 'this result would have no owner here: bind it to a local first');
-                return { from: 'new', className: className! };
-            }
-        }
+        const made = this.newValues.value(node, intoLocal, sink);
+        if (made)
+            return made.origin;
         this.evaluate(node);
         if (sink?.expected && node['value'] !== null && !(isIdentifier(node) && (node['name'] === 'null' || node['name'] === 'undefined')))
             this.diagnostics.shared(node, sink.expected, 'this value may be shared (it does not come from `new`, a local or an owned function of this module)');
         return undefined;
-    }
-
-    /**
-     * `[a, new C()]` that is an owning array: its entries are moved in. It is one when it goes where one is declared, or
-     * when what it is given is destructible
-     */
-    private literal(node: Node, sink: Sink | undefined): string | undefined
-    {
-        const expected = sink?.expected === undefined ? undefined : this.declarations.classes.get(sink.expected)?.element;
-        const entries = node['init'] as Node[];
-        let element = expected;
-        for (const entry of entries)
-        {
-            const value = entry['source'] as Node;
-            const source = value['type'] === 'unary' && value['operator'] === 'move' ? value['operand'] : value;
-            const className = this.locals.of(source)?.className ?? createdClass(source);
-            if (element === undefined && isSole(this.declarations.classes, className) && this.declarations.classes.has(`${className}[]`))
-                element = className;
-        }
-        if (element === undefined)
-            return undefined;
-        for (const entry of entries)
-            this.value(entry['source'], false, { expected: element });
-        if (!sink)
-            this.diagnostics.shared(node, element, 'this array would have no owner here: bind it to a local first');
-        return `${element}[]`;
     }
 
     /** an expression that only looks at the object: a condition, a comparison */
@@ -466,21 +382,9 @@ class FunctionAnalysis implements Evaluation
                     this.evaluate(member);
                 return;
             }
-            case 'call': {
-                const result = this.call(node);
-                if (result)
-                    this.uses.keep(node, result.owners);
-                else
-                    this.diagnostics.discarded(node, this.places.resultClass(node));
-                return;
-            }
-            case 'instantiate': {
-                const { className, dependencies } = this.construct(node);
-                this.diagnostics.discarded(node, className);
-                if (dependencies)
-                    this.uses.keep(node, dependencies.owners);
-                return;
-            }
+            case 'call':
+            case 'instantiate':
+                return this.newValues.discard(node);
             case 'new':
                 // an array or object literal: each entry is `{ source: value, member: index or key }`
                 for (const entry of node['init'] as Node[])
@@ -510,13 +414,8 @@ class FunctionAnalysis implements Evaluation
                     this.value(node['operand']);
                     return;
                 }
-                const cloned = this.places.clonedClass(node);
-                if (cloned)
-                {
-                    this.clones.clone(node, cloned);
-                    this.diagnostics.discarded(node, cloned);
+                if (this.newValues.discardClone(node))
                     return;
-                }
                 if (operator === '!' || operator === 'typeof')
                     return this.read(node['operand']);
                 if (operator === 'drop' && this.locals.of(node['operand']))
