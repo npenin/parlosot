@@ -125,7 +125,7 @@ export class OwnedOperatorPlugin extends PrefixPlugin<any, any>
 type OwnershipContext = PipelineContext<'ownership'> & { options: CompilationOptions<any> };
 
 /**
- * Root of the `ownership` phase (rule 7: one root per phase): moves, copies and drops (`ownership-analysis.ts`).
+ * Root of the `ownership` phase (rule 7: one root per phase): moves, copies and drops (`analysis.ts`).
  */
 export class OwnershipPhaseRoot
 {

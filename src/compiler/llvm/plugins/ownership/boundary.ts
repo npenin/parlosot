@@ -4,7 +4,7 @@
  * Only `owned` code may use `owned` code: other code can neither name an owned function, create an instance of an owned
  * class, nor call an owned method. `owned function main` is the way in, as the runtime calls it.
  *
- * The other direction (what owned code may hand to other code) is checked with the moves, in `analysis.ts`.
+ * The other direction (what owned code may hand to other code) is checked with the moves, in `analysis/kept-outside.ts`.
  *
  * Without types to go by here, the class of a receiver is taken from its declared type or from `new`.
  */

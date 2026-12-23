@@ -35,6 +35,9 @@
  *  - `ownershipDestroy` on a class: generate its destructor; `ownershipGlue` / `ownershipReleaseField` name one to call;
  *  - `ownershipUse` on an identifier: `move` (null the slot, so the release is a no-op: the drop flag), `copy` or `drop`;
  *  - `ownershipRelease` on an assignment: release the previous value of that local.
+ *
+ * This file is the entry point. Declarations are read by the files next to it, and the body of each function is followed
+ * by those of `analysis/`: `agent-guide/llvm-backend.md` 9.8 has a map of them.
  */
 import type { Node, Report } from './ast.js';
 import { checkBorrowFields } from './borrow-fields.js';
