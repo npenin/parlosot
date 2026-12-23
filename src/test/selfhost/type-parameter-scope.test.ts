@@ -1,0 +1,45 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { runProgram } from './run-program.js';
+
+const holder = "class Holder<Item> { value: Item; constructor(value: Item) { this.value = value; } }";
+const item = "class Item { size: number; constructor(size: number) { this.size = size; } twice(): number { return this.size * 2; } }";
+const main = `
+export function main(): i32
+{
+    const h = new Holder<string>('x');
+    const i: Item = new Item(4);
+    console.log(h.value, i.size + 1, i.twice());
+    return 0 as i32;
+}`;
+
+describe('a type parameter named like something declared elsewhere', () =>
+{
+    it('leaves a class of that name declared after it alone', () =>
+    {
+        assert.equal(runProgram([holder, item, main].join('\n')), 'x 5 8\n');
+    });
+
+    it('leaves a class of that name declared before it alone', () =>
+    {
+        assert.equal(runProgram([item, holder, main].join('\n')), 'x 5 8\n');
+    });
+
+    it('leaves an imported class of that name alone', () =>
+    {
+        assert.equal(runProgram(["import { Item } from './item.js';", holder, main].join('\n'), { 'item.tsn': `export ${item}` }), 'x 5 8\n');
+    });
+
+    it('does not give its constraint to the parameter of another class', () =>
+    {
+        assert.equal(runProgram(`
+interface Shape { size: number; }
+class Box<T extends Shape> { item: T; constructor(item: T) { this.item = item; } }
+class Holder<T> { value: T; constructor(value: T) { this.value = value; } }
+export function main(): i32
+{
+    console.log(new Holder<number>(5).value);
+    return 0 as i32;
+}`), '5\n');
+    });
+});
