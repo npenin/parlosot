@@ -50,6 +50,7 @@ import { checkBorrowFields } from './borrow-fields.js';
 import { findDestructible } from './destructible.js';
 import { collectMethods } from './followed-methods.js';
 import { returnSources } from './return-sources.js';
+import { countDeclarations } from './declared-names.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -324,38 +325,6 @@ type Jumps = { breaks: State[], continues: State[], depth: number };
 
 /** how an owner is used, as far as references to it care: only an exclusive one minds a `read` */
 type Access = 'read' | 'changed' | 'moved' | 'dropped' | 'borrowed again' | 'released at the end of its scope';
-
-function countDeclarations(fn: Node): Map<string, number>
-{
-    const declarations = new Map<string, number>();
-    const count = (name: unknown) =>
-    {
-        if (typeof name === 'string')
-            declarations.set(name, (declarations.get(name) ?? 0) + 1);
-    };
-    for (const parameter of fn['parameters'] as Node[])
-        count(parameter['name']);
-    // a function written inside has names of its own: what it sees of this one, it captures
-    const inner = new Set<Node>();
-    visit(fn['body'], node =>
-    {
-        if (node['type'] === 'function-declaration' && typeof node['name'] === 'string' && node['name'].startsWith('anonymous<'))
-        {
-            for (const parameter of node['parameters'] as Node[])
-                visit(parameter, child => inner.add(child));
-            visit(node['body'], child => inner.add(child));
-        }
-    });
-    visit(fn['body'], node =>
-    {
-        if (inner.has(node))
-            return;
-        if (node['statementKind'] === 'variable-declaration' || node['type'] === 'parameter-declaration' || node['type'] === 'function-declaration')
-            count(node['name']);
-        count(node['catchVariable']);
-    });
-    return declarations;
-}
 
 class FunctionAnalysis
 {
