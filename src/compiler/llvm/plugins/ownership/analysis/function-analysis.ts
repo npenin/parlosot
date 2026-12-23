@@ -1,7 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, receiverOf, rootOf, thisField, visit, type Node, type Report } from '../ast.js';
+import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, receiverOf, rootOf, thisField, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
 import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
@@ -11,7 +11,6 @@ import { Marks } from './marks.js';
 import { note, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
-import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
 import { union, type Loan, type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
@@ -23,6 +22,7 @@ import { References } from './references.js';
 import { ArgumentPassing } from './argument-passing.js';
 import { Arguments } from './arguments.js';
 import { isFollowed } from '../followed-methods.js';
+import { CallbackCheck } from './callback-check.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -37,7 +37,6 @@ class FunctionAnalysis implements Evaluation
     private readonly locals: Locals;
     private readonly flow: Flow;
     private readonly marks = new Marks();
-    private readonly checkedCallbacks = new WeakSet<Node>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
     private sources: string[] = [];
 
@@ -48,10 +47,11 @@ class FunctionAnalysis implements Evaluation
     private readonly references: References;
     private readonly passing: ArgumentPassing;
     private readonly args: Arguments;
+    private readonly callbackCheck: CallbackCheck;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
-        private readonly constructedClass: ClassInfo | undefined, private readonly reportTo: Report)
+        private readonly constructedClass: ClassInfo | undefined, reportTo: Report)
     {
         const { classes, functions } = declarations;
         this.diagnostics = new Diagnostics(classes, reportTo);
@@ -64,6 +64,8 @@ class FunctionAnalysis implements Evaluation
         this.references = new References(this.places, this.current, this.flow, this.lending, this);
         this.passing = new ArgumentPassing(declarations, this.locals, this.uses, this.diagnostics, this);
         this.args = new Arguments(this.lending, this.locals, this.current, this.diagnostics, this.passing);
+        this.callbackCheck = new CallbackCheck(declarations, this.callbacks, this.locals, this.uses, this.diagnostics,
+            callback => new FunctionAnalysis(callback, declarations, undefined, undefined, reportTo).run());
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -174,46 +176,6 @@ class FunctionAnalysis implements Evaluation
         return { className, dependencies: { owners: union(stored.map(value => value?.owners)), parents: union(stored.map(value => value?.parents)), exclusive } };
     }
 
-    /**
-     * The callback is checked as an owned function lent the elements, so it cannot keep one. It takes nothing from the
-     * scope it is written in: it sees copy values only.
-     */
-    private checkCallback(node: Node, callee: Node): void
-    {
-        const callback = this.callbacks.callbackOf(node);
-        const name = callee['name'] as string;
-        const elements = callee['ownershipCallback'] as number[];
-        const searched = callback?.['rewrittenFrom'] as string | undefined;
-        if (callback && isFunction(callback))
-        {
-            const declared = countDeclarations(callback);
-            visit(callback['body'], inner =>
-            {
-                const local = isIdentifier(inner) && !declared.has(inner['name']) ? this.locals.of(inner) : undefined;
-                if (!local)
-                    return;
-                if (searched)
-                    this.uses.touch(inner, 'read');
-                else if (local.ref || !local.info.copy)
-                    this.diagnostics.error(inner, `A callback cannot capture '${inner['name']}': only copy values`);
-            });
-            if (searched || this.checkedCallbacks.has(callback))
-                return;
-            this.checkedCallbacks.add(callback);
-            new FunctionAnalysis(callback, this.declarations, undefined, undefined, this.reportTo).run();
-            return;
-        }
-        const fn = callback && isIdentifier(callback) && !this.locals.of(callback) ? this.declarations.functions.get(callback['name']) : undefined;
-        if (!fn || !this.declarations.checked.has(fn))
-            return this.diagnostics.error(callback ?? node, `'${name}' takes a callback written here or an 'owned' function: what another one keeps is unknown`);
-        for (const index of elements)
-        {
-            const parameter = fn['parameters'][index];
-            if (parameter && !parameter.borrow && isSole(this.declarations.classes, classNameOf(this.declarations.classes, parameter.declaredType)))
-                this.diagnostics.error(callback!, `'${fn['name']}' takes ownership of '${parameter.name}': as a callback of '${name}' it can only borrow it`);
-        }
-    }
-
     /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
     private bindReference(name: string, node: Node, value: Node | undefined): boolean
     {
@@ -284,7 +246,7 @@ class FunctionAnalysis implements Evaluation
         let list = node['arguments'] as Node[];
         if (callee?.['ownershipCallback'])
         {
-            this.checkCallback(node, callee);
+            this.callbackCheck.check(node, callee);
             // (what follows the callback: the first value of `reduce`)
             list = method?.['rewrittenFrom'] === 'find' ? [] : list.slice(1);
         }
