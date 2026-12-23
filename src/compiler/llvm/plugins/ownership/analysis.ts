@@ -44,6 +44,7 @@ import { findOwnedMaps, isOwnedMap, mapMethods, mapValue } from './owned-map.js'
 import { addOwningArrays, elementClass, isArrayLiteral } from './owned-array.js';
 import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './lend.js';
 import { classInfo, isScalar, type ClassInfo, type Method } from './class-info.js';
+import { note, onLine, positionOf, unmarked } from './messages.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -451,29 +452,6 @@ type Jumps = { breaks: State[], continues: State[], depth: number };
 
 /** how an owner is used, as far as references to it care: only an exclusive one minds a `read` */
 type Access = 'read' | 'changed' | 'moved' | 'dropped' | 'borrowed again' | 'released at the end of its scope';
-
-function positionOf(node: Node | undefined): SourcePosition | undefined
-{
-    return node?.['loc']?.start;
-}
-function onLine(at: SourcePosition | undefined): string
-{
-    return at?.line === undefined ? '' : ` at line ${at.line}`;
-}
-function unmarked(owner: string): string
-{
-    return owner.replace(/^@/, '');
-}
-
-/** a point of the program, for the lines that follow the first one of a message */
-function note(at: SourcePosition | undefined, text: string, use?: SourcePosition): string
-{
-    if (at?.line === undefined)
-        return '';
-    // what does not come before the use in the source, but happened before it, is from an earlier turn of a loop
-    const looped = use && at.offset >= use.offset ? ', in an earlier iteration of the loop' : '';
-    return `\n  line ${at.line}:${at.column}: ${text}${looped}`;
-}
 
 /**
  * Every borrow field must be set, from a parameter, by a statement of the constructor itself: that is what tells which
