@@ -37,7 +37,6 @@
  *  - `ownershipRelease` on an assignment: release the previous value of that local.
  */
 import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
-import type { SourcePosition } from '../../../../parser/types.js';
 
 import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from './ast.js';
 import { findOwnedMaps, isOwnedMap } from './owned-map.js';
@@ -51,6 +50,7 @@ import { findDestructible } from './destructible.js';
 import { collectMethods } from './followed-methods.js';
 import { returnSources } from './return-sources.js';
 import { countDeclarations } from './declared-names.js';
+import { sortedNames, union, type Access, type Loan, type Move, type State } from './state.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -277,54 +277,13 @@ type Local = {
     ref: boolean;
 };
 
-/**
- * What a reference points into: names of locals, or `@name` for what the `borrow` parameter `name` was given.
- * `dead` records the first conflicting use of an owner: using the reference afterwards is an error.
- */
-type Loan = {
-    owners: Set<string>,
-    exclusive: boolean,
-    /** the references this one was borrowed through: using it does not end them */
-    parents?: Set<string> | undefined,
-    /** for diagnostics: where the borrow was made, and the reference it was taken from */
-    at?: SourcePosition | undefined,
-    via?: string | undefined,
-    dead?: Conflict | undefined
-};
-
-/** the use of `owner` that ended a reference; `through`: the other reference it was made with */
-type Conflict = { owner: string, what: Access, at?: SourcePosition | undefined, through?: string | undefined };
-
-/** where and how a value left its local */
-type Move = { how: string, at?: SourcePosition | undefined };
-
 /** what a borrowed argument (or receiver) points into */
 type Borrowed = { owners: Set<string>, parents: Set<string> };
-
-function union(values: (Set<string> | undefined)[]): Set<string>
-{
-    const all = new Set<string>();
-    for (const value of values)
-        if (value)
-            for (const item of value as Set<string>)
-                all.add(item);
-    return all;
-}
-
-type State = {
-    /** per local: a move on some path, absent while the value is surely there */
-    moved: Map<string, Move | undefined>;
-    /** per reference (a local, or `#n` for an argument of the call being evaluated) */
-    loans: Map<string, Loan>;
-};
 
 /** the value of an expression that is a reference; `from` names the reference it was handed on from */
 type Reference = Loan & { className: string, from?: string };
 
 type Jumps = { breaks: State[], continues: State[], depth: number };
-
-/** how an owner is used, as far as references to it care: only an exclusive one minds a `read` */
-type Access = 'read' | 'changed' | 'moved' | 'dropped' | 'borrowed again' | 'released at the end of its scope';
 
 class FunctionAnalysis
 {
@@ -2098,14 +2057,4 @@ class FunctionAnalysis
         for (const { node, className } of this.fieldAssignments)
             node['ownershipReleaseField'] = className;
     }
-}
-
-function sortedNames(names: Set<string> | undefined): string[]
-{
-    const sorted: string[] = [];
-    if (names)
-        for (const name of names)
-            sorted.push(name);
-    sorted.sort();
-    return sorted;
 }
