@@ -35,7 +35,7 @@
  "src/extensions/rust/mir.ts": 974,
  "src/extensions/rust/modules.ts": 619,
  "src/extensions/rust/syntax.ts": 1033,
- "src/extensions/typescript.ts": 960,
+ "src/extensions/typescript.ts": 951,
  "src/llvm-adapter/llvm-ir-ast.ts": 805,
  "src/parser/parser.ts": 953,
  "src/parser/plugins/json-plugin.ts": 582,

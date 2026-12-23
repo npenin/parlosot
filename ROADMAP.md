@@ -456,8 +456,8 @@ drop it here if it already passes.
     - [ ] Older, wrong output without an error: a class with a constrained parameter renames the `T` of the next class too. After `class Box<T extends Shape> { .. }`,
       `class Holder<T> { value: T; .. }` reads its values as objects: `new Holder<number>(5).value` prints `NaN`. Another parameter name, or `Holder` first,
       is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
-    - [ ] Older: a member found by `in` cannot be iterated ("for-of over this value is not supported"), while `t.items.size` compiles. With `interface A { items:
-      Map<string, number> }`, `interface B { name: string }`: `function show(t: A | B) { if ('items' in t) for (const [k, v] of t.items) console.log(k, v); }`.
+    - [x] A member found by `in` can be iterated: `'k' in value` narrows a union (`_property-fact.ts`), as a fact of the operator's own `narrow` hook.
+    - [ ] Older: `'a' in new C()`, with `class C { a?: number }`, is false for a field that was given no value; in Node it is true.
     - [ ] Older: `return a && f(a);` in a `void` function, where `f` gives nothing, does not compile ("Right operand of '&&' did not produce a value"):
       `function note(n: number): void {} function g(n: number | undefined): void { return n && note(n); }`.
     - [ ] Older: an indexed type with a number is read as an array of that fixed length, as `u8[33]` is (`array-plugin.ts`): `typeof (x as Parameters<typeof f>[1])`,

@@ -19,7 +19,8 @@ import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_
 // String plugins
 import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
 import { isTypeParamName } from '../compiler/semantic/plugins/type-inference/_inheritance.js';
-import { widen } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
+import { widen, wrapNarrow } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
+import { propertyFact } from '../compiler/semantic/plugins/type-inference/_property-fact.js';
 import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
 
 // Member access and call expressions
@@ -676,22 +677,12 @@ export const TypeScriptExtension: Extension<any> = {
                     { kind: 'typeParam', name: 'TProp', constraint: { kind: 'union', members: [stringType, numberType] } },
                     { kind: 'typeParam', name: 'TIn' },
                 ],
-                narrow(leftType, rightType, leftKey, rightKey)
+                narrow(leftType, rightType, _leftKey, rightKey, _lookup, resolve)
                 {
-                    if (leftType.kind === 'literal')
-                    {
-                        return {
-                            kind: 'intersection', members: [
-                                rightType!,
-                                {
-                                    kind: 'object',
-                                    callSignatures: [],
-                                    properties: new Map([[leftType.value as string | number, { type: unknownType, optional: false, readonly: false }]])
-                                }]
-                        } satisfies Type<any>
-                    }
-                    // `key in obj` with a key only known at run time says nothing about the type
-                    return undefined;
+                    // (`key in obj` with a key only known at run time says nothing about the type)
+                    const fact = leftType.kind === 'literal' && rightType && rightKey && resolve
+                        ? propertyFact(rightKey, rightType, leftType.value as string | number, resolve) : undefined;
+                    return fact && wrapNarrow(booleanType, [fact]);
                 },
                 parameters: [
                     {
