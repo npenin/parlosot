@@ -43,22 +43,15 @@ import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thi
 import { findOwnedMaps, isOwnedMap, mapMethods, mapValue } from './owned-map.js';
 import { addOwningArrays, elementClass, isArrayLiteral } from './owned-array.js';
 import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './lend.js';
-import { classInfo, isScalar, type ClassInfo, type Method } from './class-info.js';
+import { classInfo, type ClassInfo, type Method } from './class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
+import { checkCopyClass } from './copy-class.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
 const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);
 const comparisons = new Set(['==', '===', '!=', '!==', 'instanceof']);
 const logical = new Set(['&&', '||', '??']);
-
-/** a raw pointer (not a class reference): copying the bits copies it */
-function isRawPointer(type: Node | undefined): boolean
-{
-    if (type?.['kind'] === 'native')
-        return type['native']?.kind === 'jsvalue' || type['native']?.kind === 'ptr' && type['native'].to?.kind !== 'struct';
-    return type?.['name'] === 'ptr';
-}
 
 /** the other modules of the program, as the pass sees them */
 export interface Modules
@@ -367,22 +360,6 @@ function collectMethods(classNodes: Node[], classes: Map<string, ClassInfo>, che
             }
     }
     return result;
-}
-
-/** a `copy` class is duplicated bit for bit, so nothing in it may need a release of its own */
-function checkCopyClass(node: Node, report: Report): void
-{
-    const name = node['name'];
-    if (!node['modifiers'].isNative)
-        report(`'copy' requires a native class: '${name}' is not native`, node['loc']);
-    if (node['extends'])
-        report(`A copy class cannot extend another one ('${name}')`, node['loc']);
-    for (const property of node['properties'] as Node[])
-        if (!property['static'] && !isScalar(property['type']) && !isRawPointer(property['type']))
-            report(`Field '${property['name']}' of copy class '${name}' is not a copy type (a number, a boolean or a ptr)`, property['loc'] ?? node['loc']);
-    for (const method of node['methods'] as Node[])
-        if (method['name'] === 'drop')
-            report(`Copy class '${name}' cannot define drop(): each copy would run it`, method['loc'] ?? node['loc']);
 }
 
 /** where a value taken from an expression comes from: a new instance, a local, or unknown */
