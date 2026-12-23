@@ -40,7 +40,7 @@ import { declarationsOf } from '../../../../parser/helpers/declaration-group.js'
 import type { SourcePosition } from '../../../../parser/types.js';
 
 import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from './ast.js';
-import { findOwnedMaps, isOwnedMap, mapMethods } from './owned-map.js';
+import { findOwnedMaps, isOwnedMap } from './owned-map.js';
 import { addOwningArrays, elementClass, isArrayLiteral } from './owned-array.js';
 import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './lend.js';
 import { classInfo, type ClassInfo, type Method } from './class-info.js';
@@ -48,6 +48,7 @@ import { note, onLine, positionOf, unmarked } from './messages.js';
 import { checkCopyClass } from './copy-class.js';
 import { checkBorrowFields } from './borrow-fields.js';
 import { findDestructible } from './destructible.js';
+import { collectMethods } from './followed-methods.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -253,34 +254,6 @@ export function analyseOwnership(program: unknown, report: Report, modules?: Mod
             report(`A static, inherited, overloaded or async method or function cannot return a borrow yet ('${fn['name']}')`, fn['loc']);
         else if (fn['body'] && !fn['isAsync'])
             analysis(declarations, fn, report).run();
-}
-
-/**
- * The methods whose calls are followed: owned instance methods of classes without inheritance, not overloaded.
- */
-function collectMethods(classNodes: Node[], classes: Map<string, ClassInfo>, checked: Set<Node>): Map<Node, Method>
-{
-    const extended = new Set(classNodes.map(node => node['extends']?.name ?? node['extends']));
-    const result = new Map<Node, Method>();
-    for (const node of classNodes)
-    {
-        const info = classes.get(node['name']);
-        // trusted: known without being checked
-        if (info && isOwnedMap(node['name']))
-            for (const fn of node['methods'] as Node[])
-                if (Object.hasOwn(mapMethods, fn['name']))
-                    info.methods.set(fn['name'], { node: fn, className: node['name'], exclusive: mapMethods[fn['name']]! });
-        if (!info || node['extends'] || extended.has(node['name']))
-            continue;
-        for (const fn of node['methods'] as Node[])
-            if (checked.has(fn) && !fn['static'] && !fn['isAsync'] && fn['body'] && (node['methods'] as Node[]).filter(other => other['name'] === fn['name']).length === 1)
-            {
-                const method = { node: fn, className: node['name'], exclusive: false };
-                info.methods.set(fn['name'], method);
-                result.set(fn, method);
-            }
-    }
-    return result;
 }
 
 /** where a value taken from an expression comes from: a new instance, a local, or unknown */
