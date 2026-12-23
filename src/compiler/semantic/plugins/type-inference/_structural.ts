@@ -4,6 +4,7 @@ import { calleeTypeParams, withOwnNames } from './_callee-type-params.js';
 import { arrayLayoutOf } from './_implicit-casts.js';
 import { findClassDeclaration } from './_inheritance.js';
 import { resolveNamedType } from './_later-declaration.js';
+import { rememberOwnType } from './_own-types.js';
 import { formatType, substituteTypeParams } from './_type-match.js';
 import type { ClassType, Type } from './_types.js';
 import { declaresMembers, parameterAt, recordParts } from './_unconverted-parts.js';
@@ -62,6 +63,7 @@ export function markHeldStructurally<Kind>(expression: ExpressionLite, target: T
         return;
     // (`~` marks a reference by name)
     node.heldAs = formatType(target).replace(/~/g, '');
+    rememberOwnType(node, context.getType(expression as never) as Type<Kind> | undefined);
     // an array literal: nothing declares what its elements are, so it holds values that say it, as one built for `any` does
     if (literal)
         node.boxedElements = true;

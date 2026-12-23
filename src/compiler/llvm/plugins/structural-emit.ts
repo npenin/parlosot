@@ -1,4 +1,5 @@
 import type { HeldStructurally } from '../../semantic/plugins/type-inference/_structural.js';
+import { ownTypeOf } from '../../semantic/plugins/type-inference/_own-types.js';
 import { describeMisread, unconvertedParts } from '../../semantic/plugins/type-inference/_unconverted-parts.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../emit-plugin.js';
@@ -34,6 +35,13 @@ function isForeign(type: Type<any>, context: LLVMTypeInferenceContext): boolean
 }
 
 const isScalar = (type: LLVMIRType): boolean => /^([iuf]\d+|double|float)$/.test(type.kind);
+
+/** the native type a value stored where an object type is declared has by itself: it is emitted as that, and converted after (`heldStructurally`) */
+export function nativeTypeHeld(node: object, context: LLVMTypeInferenceContext): Type<LLVMIRType> | undefined
+{
+    const own = (node as HeldStructurally).heldAs ? ownTypeOf(node) : undefined;
+    return own && isForeign(own, context) ? lowerSemanticType(own, context) : undefined;
+}
 
 /** the value `node` emitted, as the object type it is stored as holds it; a message when that type cannot hold it */
 export function heldStructurally(context: LLVMCodeGenContext, value: LLVMIRValue, node: unknown): LLVMIRValue | { refused: string }
