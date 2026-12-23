@@ -28,12 +28,12 @@ import { UnknownReceiver } from './unknown-receiver.js';
 import { CallEvaluation } from './call-evaluation.js';
 import { Calls } from './calls.js';
 import { Clones } from './clones.js';
+import { Choices, isChoice } from './choices.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
 const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);
 const comparisons = new Set(['==', '===', '!=', '!==', 'instanceof']);
-const logical = new Set(['&&', '||', '??']);
 
 class FunctionAnalysis implements Evaluation
 {
@@ -58,6 +58,7 @@ class FunctionAnalysis implements Evaluation
     private readonly callEvaluation: CallEvaluation;
     private readonly calls: Calls;
     private readonly clones: Clones;
+    private readonly choices: Choices;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -81,6 +82,7 @@ class FunctionAnalysis implements Evaluation
         this.callEvaluation = new CallEvaluation(classes, this.uses, this.diagnostics, this.callbackCheck, this.args);
         this.calls = new Calls(classes, this.places, this.unknownReceiver, this.keptOutside, this.callEvaluation, this);
         this.clones = new Clones(classes, this.lending, this.marks, this.diagnostics);
+        this.choices = new Choices(classes, this.locals, this.flow, this);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -316,20 +318,8 @@ class FunctionAnalysis implements Evaluation
                 this.diagnostics.shared(node, className!, 'this new one would have no owner here: bind it to a local first');
             return className ? { from: 'new', className, dependencies } : undefined;
         }
-        if (node['type'] === 'ternary')
-        {
-            this.read(node['first']);
-            let first: Origin, second: Origin;
-            this.flow.either(() => first = this.value(node['second'], false, sink), () => second = this.value(node['third'], false, sink));
-            return this.eitherOrigin(first, second);
-        }
-        if (node['type'] === 'binary' && logical.has(node['operator']))
-        {
-            const first = this.value(node['left'], false, sink);
-            let second: Origin;
-            this.flow.either(() => second = this.value(node['right'], false, sink), () => { });
-            return this.eitherOrigin(first, second);
-        }
+        if (isChoice(node))
+            return this.choices.value(node, sink);
         const lend = this.places.lendCall(node);
         if (lend)
         {
@@ -383,14 +373,6 @@ class FunctionAnalysis implements Evaluation
         return `${element}[]`;
     }
 
-    /** the origin of a choice between two values: only destructible ones need to be remembered */
-    private eitherOrigin(first: Origin, second: Origin): Origin
-    {
-        const className = (origin: Origin) => origin?.from === 'new' ? origin.className : origin?.from === 'local' ? this.locals.get(origin.name)!.className : undefined;
-        const sole = [className(first), className(second)].find(name => isSole(this.declarations.classes, name));
-        return sole === undefined ? undefined : { from: 'new', className: sole };
-    }
-
     /** an expression that only looks at the object: a condition, a comparison */
     read(node: Node | undefined): void
     {
@@ -438,6 +420,9 @@ class FunctionAnalysis implements Evaluation
             this.diagnostics.shared(node, owning, `it cannot be taken out of the field '${memberName(node['member'])}': borrow it`);
             return;
         }
+
+        if (isChoice(node))
+            return this.choices.evaluate(node);
 
         switch (node['type'])
         {
@@ -506,12 +491,6 @@ class FunctionAnalysis implements Evaluation
             case 'binary': {
                 if (node['operator'] === '=')
                     return this.assign(node);
-                if (logical.has(node['operator']))
-                {
-                    this.read(node['left']);
-                    this.flow.either(() => this.read(node['right']), () => { });
-                    return;
-                }
                 if (comparisons.has(node['operator']))
                 {
                     this.read(node['left']);
@@ -523,10 +502,6 @@ class FunctionAnalysis implements Evaluation
             case 'held':
                 // the target is the node the body reads and writes: seen there
                 this.evaluate(node['body']);
-                return;
-            case 'ternary':
-                this.read(node['first']);
-                this.flow.either(() => this.evaluate(node['second']), () => this.evaluate(node['third']));
                 return;
             case 'unary': {
                 const operator = node['operator'];
