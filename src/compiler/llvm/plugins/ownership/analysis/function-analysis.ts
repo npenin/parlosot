@@ -1,5 +1,4 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
-import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
 import { type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
@@ -35,6 +34,7 @@ import { Assignments } from './assignments.js';
 import { Expressions } from './expressions.js';
 import { ElementLoops } from './element-loops.js';
 import { Returns } from './returns.js';
+import { Statements } from './statements.js';
 import type { Declarations } from '../declarations.js';
 
 class FunctionAnalysis implements Evaluation
@@ -71,6 +71,7 @@ class FunctionAnalysis implements Evaluation
     private readonly expressions: Expressions;
     private readonly elementLoops: ElementLoops;
     private readonly returns: Returns;
+    private readonly statements: Statements;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -107,6 +108,7 @@ class FunctionAnalysis implements Evaluation
         this.expressions = new Expressions(this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this.members, this.assignments, this);
         this.elementLoops = new ElementLoops(this.places, this.lending, this.locals, this.current, this.flow, this.diagnostics);
         this.returns = new Returns(fn, classes, this.places, this.locals, this.uses, this.diagnostics, this);
+        this.statements = new Statements(this.locals, this.uses, this.flow, this.diagnostics, this.assignments, this.elementLoops, this.returns, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -183,114 +185,12 @@ class FunctionAnalysis implements Evaluation
             local.ref = true;
             this.current.setLoan('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
         }
-        this.statement(this.fn['body']);
+        this.statements.follow(this.fn['body']);
     }
 
     // --- returns ---
 
     // --- control flow ---
-
-    private statement(statement: Node | undefined): void
-    {
-        if (!statement || !this.flow.reachable)
-            return;
-        switch (statement['statementKind'])
-        {
-            case 'block': {
-                return this.flow.block(statement, declared =>
-                {
-                    for (const child of statement['statements'] as Node[])
-                    {
-                        this.statement(child);
-                        if (child['statementKind'] === 'variable-declaration' && this.locals.get(child['name']))
-                            declared.push(child['name']);
-                    }
-                });
-            }
-            case 'variable-declaration':
-                return this.assignments.declare(statement);
-            case 'expression': {
-                const expression = statement['expression'];
-                if (expression.type === 'unary' && expression.operator === 'drop')
-                {
-                    const local = this.locals.of(expression.operand);
-                    if (local)
-                    {
-                        this.uses.take(expression.operand, local, 'drop', true);
-                        return;
-                    }
-                }
-                return this.read(expression);
-            }
-            case 'if':
-                this.read(statement['condition']);
-                return this.flow.either(() => this.statement(statement['thenBranch']), () => this.statement(statement['elseBranch']));
-            case 'while':
-                return this.flow.loop(jumps =>
-                {
-                    this.read(statement['condition']);
-                    const exit = this.flow.here();
-                    this.statement(statement['body']);
-                    this.flow.resume(jumps.continues);
-                    return exit;
-                });
-            case 'do-while':
-                return this.flow.loop(jumps =>
-                {
-                    this.statement(statement['body']);
-                    this.flow.resume(jumps.continues);
-                    this.read(statement['condition']);
-                    return this.flow.here();
-                });
-            case 'for': {
-                const initializer = statement['initializer'];
-                if (initializer?.statementKind)
-                    for (const declaration of declarationsOf(initializer as never))
-                        this.statement(declaration as never);
-                else
-                    this.read(initializer);
-                if (statement['loopType'] === 'for-of' && this.elementLoops.follow(statement, () => this.statement(statement['body'])))
-                    return;
-                this.read(statement['object'] ?? statement['iterable']);
-                return this.flow.loop(jumps =>
-                {
-                    this.read(statement['condition']);
-                    const exit = this.flow.here();
-                    this.statement(statement['body']);
-                    this.flow.resume(jumps.continues);
-                    if (this.flow.reachable)
-                        this.read(statement['increment']);
-                    return exit;
-                });
-            }
-            case 'switch': {
-                this.read(statement['expression']);
-                const clauses: Node[][] = (statement['cases'] as Node[]).map(clause => clause['body']);
-                if (statement['defaultCase'])
-                    clauses.push(statement['defaultCase']);
-                return this.flow.clauses(clauses, !!statement['defaultCase'], body =>
-                {
-                    for (const child of body)
-                        this.statement(child);
-                });
-            }
-            case 'break':
-            case 'continue': {
-                if (statement['label'])
-                    this.diagnostics.error(statement, `Labelled 'break' / 'continue' is not supported in owned code`);
-                return this.flow.jump(statement['statementKind'] === 'break' ? 'breaks' : 'continues', statement);
-            }
-            case 'return':
-            case 'throw':
-                this.returns.evaluate(statement);
-                return this.flow.stop();
-            case 'try':
-                this.flow.attempt(() => this.statement(statement['body']), () => this.statement(statement['catchBody']));
-                return this.statement(statement['finallyBody']);
-            default:
-                return this.evaluate(statement);
-        }
-    }
 
 }
 
