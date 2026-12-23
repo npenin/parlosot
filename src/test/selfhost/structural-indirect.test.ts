@@ -68,6 +68,7 @@ class Holder<T> { value: T; constructor(value: T) { this.value = value; } get():
 function holder(h: Holder<Shape>): void { console.log(h.value.has('a'), h.get().has('a')); }
 async function later(): Promise<Set<string>> { return make(); }
 async function wait(p: Promise<Shape>): Promise<void> { console.log((await p).has('a')); }
+function indexed(own: unknown): void { constrained(own as Parameters<typeof constrained>[0]); }
 function dynamic(list: any): void { console.log(list[0].has('a')); }
 export function main(): i32
 {
@@ -88,6 +89,7 @@ export function main(): i32
     property(held);
     result((): Shape => make());
     dynamic(sets());
+    indexed(new Own());
     const h = new Holder<Set<string>>(make());
     holder(h);
     const p: Promise<Set<string>> = later();

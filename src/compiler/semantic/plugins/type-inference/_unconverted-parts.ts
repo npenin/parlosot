@@ -181,6 +181,16 @@ function visited(walk: Walk, from: Type<any>, to: Type<any>, given: Type<any>[],
 }
 
 /**
+ * `Parameters<typeof f>[0]`: read as an array of fixed length, like `u8[4]` (ROADMAP.md). When what is before the `[0]` could not be resolved
+ * either, nothing is known of the type: such a cast is not checked.
+ */
+function isUnresolvedIndex(type: Type<any>, context: TypeInferenceContext<any>): boolean
+{
+    const { fixedLength, typeArgs } = type as { fixedLength?: number; typeArgs?: Type<any>[] };
+    return fixedLength !== undefined && !resolveTypeReference(typeArgs?.[0], context);
+}
+
+/**
  * `Box<A>` and `Box<B>`: they differ by their arguments only, so when nothing in those is read as an object nothing in the members is.
  * (Expanding them instead makes every type they refer to again: gigabytes for the types of this very folder.)
  */
@@ -202,7 +212,7 @@ function sameButForArguments(source: Type<any>, target: Type<any>, walk: Walk, d
 function partsReadAsObjects(source: Type<any> | undefined, target: Type<any> | undefined, walk: Walk, inside = false, depth = 0): void
 {
     const { context, parts, typeParams } = walk;
-    if (!source || !target || source === target || depth > 12 || shortName(source, walk) === shortName(target, walk) || sameButForArguments(source, target, walk, depth))
+    if (!source || !target || source === target || depth > 12 || shortName(source, walk) === shortName(target, walk) || sameButForArguments(source, target, walk, depth) || isUnresolvedIndex(source, context))
         return;
     const from = resolveTypeReference(source, context), to = resolveTypeReference(target, context);
     // `<T extends Shape>`: one copy of the function reads every `T` as an object
