@@ -1,0 +1,61 @@
+///<reference path="../../../llvm.d.ts" />
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { CharacterClasses } from './regexp-classes.js';
+
+// The program a pattern of `RegExp` is compiled to (regexp-parser.tsn) and that the matcher runs (regexp-matcher.tsn): parallel arrays,
+// op / argA / argB.
+
+export const OP_CHAR: number = 0;
+export const OP_ANY: number = 1;
+export const OP_CLASS: number = 2;
+export const OP_BOL: number = 3;
+export const OP_EOL: number = 4;
+export const OP_WORDB: number = 5;
+export const OP_NWORDB: number = 6;
+export const OP_SPLIT: number = 7;
+export const OP_SAVE: number = 8;
+export const OP_MATCH: number = 9;
+export const OP_LOOK: number = 10;
+export const OP_JMP: number = 11;
+export const OP_LOOKEND: number = 12;
+
+// a compiled program, by pattern and flags
+export class CompiledPattern
+{
+    source: ECMAScriptString;
+    flags: ECMAScriptString;
+    ops: number[];
+    argA: number[];
+    argB: number[];
+    classes: CharacterClasses;
+    groupCount: number;
+    hash: number;
+    global: boolean;
+    sticky: boolean;
+    ignoreCase: boolean;
+    multiline: boolean;
+    // scratch of `exec`, shared by the objects of the pattern: nothing runs between the writes of `exec` and the reading of what it found
+    caps: number[];
+
+    constructor(source: ECMAScriptString, flags: ECMAScriptString, ops: number[], argA: number[], argB: number[], classes: CharacterClasses, groupCount: number, hash: number, global: boolean, sticky: boolean, ignoreCase: boolean, multiline: boolean, caps: number[])
+    {
+        this.hash = hash;
+        this.global = global;
+        this.sticky = sticky;
+        this.ignoreCase = ignoreCase;
+        this.multiline = multiline;
+        this.caps = caps;
+        this.source = source;
+        this.flags = flags;
+        this.ops = ops;
+        this.argA = argA;
+        this.argB = argB;
+        this.classes = classes;
+        this.groupCount = groupCount;
+    }
+}

@@ -1,0 +1,97 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+// The character classes of a pattern (`[a-z]`, `\d`), each named by the `base` of its 256 entries in `classes`: 1 where the character belongs
+// to it (the entries from 128 on: every character above 127), and the ranges it has above 127.
+export class CharacterClasses
+{
+    ignoreCase: boolean;
+    classes: number[];
+    classCount: number;
+    // the characters above 127 a class names: (class, first, last) code points
+    rangeClass: number[];
+    rangeLow: number[];
+    rangeHigh: number[];
+
+    constructor(ignoreCase: boolean)
+    {
+        this.ignoreCase = ignoreCase;
+        this.classes = [];
+        this.classCount = 0;
+        this.rangeClass = [];
+        this.rangeLow = [];
+        this.rangeHigh = [];
+    }
+
+    add(): number
+    {
+        const base = this.classCount * 256;
+        for (let i = 0; i < 256; i++)
+            this.classes.push(0);
+        this.classCount++;
+        return base;
+    }
+
+    addCharacter(base: number, c: number): void
+    {
+        this.classes[base + c] = 1;
+        if (this.ignoreCase)
+        {
+            if (c >= 65 && c <= 90) this.classes[base + c + 32] = 1;
+            if (c >= 97 && c <= 122) this.classes[base + c - 32] = 1;
+        }
+    }
+
+    addRange(base: number, lo: number, hi: number): void
+    {
+        for (let c = lo; c <= hi && c < 128; c++)
+            this.addCharacter(base, c);
+        if (hi >= 128)
+        {
+            this.rangeClass.push(base);
+            this.rangeLow.push(lo > 128 ? lo : 128);
+            this.rangeHigh.push(hi);
+        }
+    }
+
+    // `\d \w \s` families into a class table (negate = \D \W \S)
+    addEscape(base: number, kind: number, negate: boolean): void
+    {
+        const tmp = this.add();
+        if (kind === 100)
+            this.addRange(tmp, 48, 57);
+        else if (kind === 119)
+        {
+            this.addRange(tmp, 48, 57);
+            this.addRange(tmp, 65, 90);
+            this.addRange(tmp, 97, 122);
+            this.addCharacter(tmp, 95);
+        }
+        else
+        {
+            this.addCharacter(tmp, 32);
+            this.addRange(tmp, 9, 13);
+        }
+        for (let c = 0; c < 256; c++)
+        {
+            const on = this.classes[tmp + c] === 1;
+            if (on !== negate)
+                this.classes[base + c] = 1;
+        }
+    }
+
+    // whether the class at `base` names code point `c`, before negation
+    has(base: number, c: number): boolean
+    {
+        if (c < 128)
+            return this.classes[base + c] === 1;
+        // `\D`, `\W`, `\S`: every character above 127
+        if (this.classes[base + 128] === 1)
+            return true;
+        for (let i = 0; i < this.rangeClass.length; i++)
+            if (this.rangeClass[i] === base && c >= this.rangeLow[i] && c <= this.rangeHigh[i])
+                return true;
+        return false;
+    }
+}

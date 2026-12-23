@@ -1,0 +1,74 @@
+///<reference path="../../../llvm.d.ts" />
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { CompiledPattern } from './regexp-program.js';
+import { PatternParser } from './regexp-parser.js';
+
+// Keeps the compiled programs, by pattern and flags. They are never changed once built, so the objects of a pattern share one.
+
+// (the functions follow the variable, whose element type would not resolve in code written ahead of it)
+const bucketCount = 128;
+let compiledBuckets: CompiledPattern[][] | undefined;
+let rememberedCount = 0;
+
+/** the same text gives the same number (the bytes of the pattern, then of the flags) */
+function hashOf(source: ECMAScriptString, flags: ECMAScriptString): number
+{
+    let hash = 5381;
+    const bytes = source.buffer;
+    for (let i = 0 as u32; i < bytes.length; i++)
+        hash = (hash * 33 + (bytes[i] ?? 0)) % 1000000007;
+    const flagBytes = flags.buffer;
+    for (let i = 0 as u32; i < flagBytes.length; i++)
+        hash = (hash * 33 + (flagBytes[i] ?? 0)) % 1000000007;
+    return hash;
+}
+
+function findPattern(source: ECMAScriptString, flags: ECMAScriptString, hash: number): CompiledPattern | undefined
+{
+    if (!compiledBuckets)
+        return undefined;
+    const bucket = compiledBuckets[hash % bucketCount] as CompiledPattern[];
+    if (!bucket)
+        return undefined;
+    for (let i = 0; i < bucket.length; i++)
+    {
+        const candidate = bucket[i] as CompiledPattern;
+        if (candidate.hash === hash && ECMAScriptString.equals(candidate.source, source) && ECMAScriptString.equals(candidate.flags, flags))
+            return candidate;
+    }
+    return undefined;
+}
+
+function rememberPattern(pattern: CompiledPattern): void
+{
+    // (created on first use: a regex may be built before this module's statements ran)
+    if (!compiledBuckets)
+    {
+        compiledBuckets = [];
+        for (let i = 0; i < bucketCount; i++)
+            compiledBuckets.push([] as CompiledPattern[]);
+    }
+    // bounded: patterns built from data must not accumulate
+    if (rememberedCount < 1024)
+    {
+        (compiledBuckets[pattern.hash % bucketCount] as CompiledPattern[]).push(pattern);
+        rememberedCount++;
+    }
+}
+
+/** the program of `source` with `flags`: a literal builds a new object each time it is evaluated, and the program of a pattern already seen is shared */
+export function patternOf(source: ECMAScriptString, flags: ECMAScriptString): CompiledPattern
+{
+    const hash = hashOf(source, flags);
+    const earlier = findPattern(source, flags, hash);
+    if (earlier)
+        return earlier;
+    const pattern = PatternParser.compile(source, flags, hash);
+    rememberPattern(pattern);
+    return pattern;
+}

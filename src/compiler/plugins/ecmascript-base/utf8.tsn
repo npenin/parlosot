@@ -1,0 +1,32 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+
+// Reads the characters of UTF-8 bytes.
+
+// whether byte `pos` continues a UTF-8 character
+export function isContinuation(pos: number, bytes: Uint8Array, length: number): boolean
+{
+    if (pos >= length)
+        return false;
+    const c = bytes[pos as u32] as number;
+    return c >= 128 && c < 192;
+}
+
+// the code point of the UTF-8 character starting at byte `pos`
+export function codePoint(bytes: Uint8Array, pos: number, length: number): number
+{
+    const lead = bytes[pos as u32] as number;
+    if (lead < 192)
+        return lead;
+    let value = lead >= 240 ? lead - 240 : lead >= 224 ? lead - 224 : lead - 192;
+    let next = pos + 1;
+    while (isContinuation(next, bytes, length))
+    {
+        value = value * 64 + (bytes[next as u32] as number) - 128;
+        next++;
+    }
+    return value;
+}

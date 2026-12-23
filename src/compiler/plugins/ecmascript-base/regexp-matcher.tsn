@@ -1,0 +1,144 @@
+///<reference path="../../../llvm.d.ts" />
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { isContinuation, codePoint } from './utf8.js';
+import { CompiledPattern, OP_CHAR, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_SPLIT, OP_SAVE, OP_LOOK, OP_JMP, OP_LOOKEND } from './regexp-program.js';
+
+// Runs a program (regexp-program.tsn): a backtracking VM over the UTF-8 BYTES of the subject. `.` and classes consume a whole character
+// (a code point). Case is ignored for ASCII letters only.
+export class Matcher
+{
+    program: CompiledPattern;
+    subject: Uint8Array;
+    subjectLength: number;
+
+    constructor(program: CompiledPattern)
+    {
+        this.program = program;
+        this.subjectLength = 0;
+    }
+
+    // the position after the character that starts at byte `pos`
+    private nextCharacter(pos: number): number
+    {
+        let next = pos + 1;
+        while (isContinuation(next, this.subject, this.subjectLength))
+            next++;
+        return next;
+    }
+
+    private fold(c: number): number
+    {
+        if (this.program.ignoreCase && c >= 65 && c <= 90)
+            return c + 32;
+        return c;
+    }
+
+    private isWord(pos: number): boolean
+    {
+        if (pos < 0 || pos >= this.subjectLength)
+            return false;
+        const c = this.subject[pos as u32] as number;
+        return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+    }
+
+    // Returns the end position of a match of the program from `pc` at `pos`, or -1.
+    run(pcStart: number, posStart: number): number
+    {
+        let pc = pcStart;
+        let pos = posStart;
+        while (true)
+        {
+            const op = this.program.ops[pc];
+            if (op === OP_CHAR)
+            {
+                if (pos >= this.subjectLength)
+                    return 0 - 1;
+                if (this.fold(this.subject[pos as u32] as number) !== this.program.argA[pc])
+                    return 0 - 1;
+                pos++;
+                pc++;
+            }
+            else if (op === OP_ANY)
+            {
+                if (pos >= this.subjectLength)
+                    return 0 - 1;
+                const c = this.subject[pos as u32] as number;
+                if (c === 10 || c === 13)
+                    return 0 - 1;
+                pos = this.nextCharacter(pos);
+                pc++;
+            }
+            else if (op === OP_CLASS)
+            {
+                if (pos >= this.subjectLength)
+                    return 0 - 1;
+                if (this.program.classes.has(this.program.argA[pc], codePoint(this.subject, pos, this.subjectLength)) === (this.program.argB[pc] === 1))
+                    return 0 - 1;
+                pos = this.nextCharacter(pos);
+                pc++;
+            }
+            else if (op === OP_BOL)
+            {
+                if (pos !== 0 && !(this.program.multiline && this.subject[(pos - 1) as u32] === 10))
+                    return 0 - 1;
+                pc++;
+            }
+            else if (op === OP_EOL)
+            {
+                if (pos !== this.subjectLength && !(this.program.multiline && this.subject[pos as u32] === 10))
+                    return 0 - 1;
+                pc++;
+            }
+            else if (op === OP_WORDB || op === OP_NWORDB)
+            {
+                const at = this.isWord(pos - 1) !== this.isWord(pos);
+                if (at !== (op === OP_WORDB))
+                    return 0 - 1;
+                pc++;
+            }
+            else if (op === OP_SPLIT)
+            {
+                const r = this.run(this.program.argA[pc], pos);
+                if (r >= 0)
+                    return r;
+                pc = this.program.argB[pc];
+            }
+            else if (op === OP_JMP)
+                pc = this.program.argA[pc];
+            else if (op === OP_SAVE)
+            {
+                const slot = this.program.argA[pc];
+                const old = this.program.caps[slot];
+                this.program.caps[slot] = pos;
+                const r = this.run(pc + 1, pos);
+                if (r < 0)
+                    this.program.caps[slot] = old;
+                return r;
+            }
+            else if (op === OP_LOOK)
+            {
+                // sub-program is pc+1 .. LOOKEND (returns pos), continuation is argA
+                const r = this.run(pc + 1, pos);
+                const matched = r >= 0;
+                if (matched === (this.program.argB[pc] === 1))
+                    return 0 - 1;
+                pc = this.program.argA[pc];
+            }
+            else if (op === OP_LOOKEND)
+                return pos;
+            else
+                return pos; // OP_MATCH
+        }
+        return 0 - 1;
+    }
+
+    resetCaps(): void
+    {
+        for (let i = 0; i < this.program.caps.length; i++)
+            this.program.caps[i] = 0 - 1;
+    }
+}
