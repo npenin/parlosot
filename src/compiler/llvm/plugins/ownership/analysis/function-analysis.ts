@@ -15,6 +15,7 @@ import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
 import { union, type Access, type Loan, type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
+import { Places, type BorrowField } from './places.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -48,6 +49,7 @@ class FunctionAnalysis
     /** whether something needed more than a readonly borrow of `this` */
     private needsThis = false;
     private readonly callbacks: CallbackSignatures;
+    private readonly places: Places;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly classes: Map<string, ClassInfo>, private readonly functions: Map<string, Node | null>,
@@ -57,6 +59,7 @@ class FunctionAnalysis
         this.locals = new Locals(fn, classes, this.current);
         this.flow = new Flow(this.current, this.locals);
         this.callbacks = new CallbackSignatures(classes, functions);
+        this.places = new Places(classes, functions, this.locals, this.callbacks);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -125,12 +128,6 @@ class FunctionAnalysis
         return isSole(this.classes, className) ? { expected: className } : {};
     }
 
-    /** the class of what `clone x` duplicates; `undefined` when it is not a clone of an object */
-    private clonedClass(node: Node): string | undefined
-    {
-        return node['type'] === 'unary' && node['operator'] === 'clone' ? this.placeClass(node['operand']) : undefined;
-    }
-
     private clone(node: Node, className: string): Origin
     {
         const info = this.classes.get(className)!;
@@ -145,18 +142,6 @@ class FunctionAnalysis
         this.lend(node['operand'], !!method && !!info.methods.get('clone')?.exclusive);
         this.marks.cloned(node, className, info.sole ? 'glue' : method ? 'method' : 'shallow');
         return { from: 'new', className };
-    }
-
-    /** the class of `a.field` when that field's object belongs to `a` */
-    private owningField(node: Node | undefined): string | undefined
-    {
-        if (node?.['type'] !== 'member')
-            return undefined;
-        const source = this.placeClass(node['source']);
-        if (source === undefined)
-            return undefined;
-        const info = this.classes.get(source)!;
-        return elementClass(info, node['member']) ?? info.owning.get(memberName(node['member']));
     }
 
     /** looks at a place without taking anything from it */
@@ -302,20 +287,6 @@ class FunctionAnalysis
         return result;
     }
 
-    /** `w.field` where `field` holds a borrow and `w` is a tracked value or reference */
-    private borrowField(node: Node | undefined): { local: Local, exclusive: boolean, className: string } | undefined
-    {
-        if (node?.['type'] !== 'member')
-            return undefined;
-        const source = node['source'];
-        const local = this.locals.of(source);
-        const className = local?.className ?? this.borrowField(source)?.className;
-        const field = className ? this.classes.get(className)?.borrowFields.get(memberName(node['member'])) : undefined;
-        if (!field || !this.classes.has(field.className))
-            return undefined;
-        return { local: this.locals.of(rootOf(node))!, exclusive: field.exclusive, className: field.className };
-    }
-
     /**
      * Evaluates `new C(...)`. For a class with borrow fields, the result is what the new value depends on: what was
      * borrowed for the constructor parameters that end up in those fields.
@@ -330,31 +301,6 @@ class FunctionAnalysis
         const stored = [...info.storedParameters].map(parameter => borrowed.get(parameter));
         const exclusive = [...info.borrowFields.values()].some(field => field.exclusive);
         return { className, dependencies: { owners: union(stored.map(value => value?.owners)), parents: union(stored.map(value => value?.parents)), exclusive } };
-    }
-
-    /** the function or method called, when it is one of this module */
-    private calleeOf(node: Node): { fn: Node, receiver?: Node, method?: Method } | undefined
-    {
-        const method = node['method'];
-        if (!node['source'] && isIdentifier(method) && !this.locals.of(method))
-        {
-            const fn = this.functions.get(method['name']);
-            return fn ? { fn } : undefined;
-        }
-        // `xs.find(f)` was rewritten into a function given `xs`
-        const found = method?.['rewrittenFrom'] === 'find';
-        const receiver: Node | undefined = found ? node['arguments'][0] : receiverOf(node);
-        if (!receiver)
-            return undefined;
-        const className = this.placeClass(receiver);
-        const name = found ? 'find' : memberName(node['source'] ? method : method['member']);
-        const target = className === undefined ? undefined : this.classes.get(className)!.methods.get(name);
-        if (target?.node['ownershipCallback'])
-        {
-            const called = this.callbacks.methodCalled(node, target);
-            return { fn: called.node, receiver, method: called };
-        }
-        return target && { fn: target.node, receiver, method: target };
     }
 
     /**
@@ -397,48 +343,8 @@ class FunctionAnalysis
         }
     }
 
-    private returnsBorrow(node: Node | undefined): boolean
-    {
-        return node?.['type'] === 'call' && !!this.calleeOf(node)?.fn['returnBorrow'];
-    }
-
-    /**
-     * The class of what a place names, when it can be borrowed: a local, a field of a place holding an object, or the
-     * result of a call returning a borrow.
-     */
-    private placeClass(node: Node | undefined): string | undefined
-    {
-        if (!node)
-            return undefined;
-        if (isIdentifier(node))
-            return this.locals.of(node)?.className;
-        if (node['type'] === 'member')
-        {
-            const source = this.placeClass(node['source']);
-            const info = source === undefined ? undefined : this.classes.get(source);
-            const field = memberName(node['member']);
-            const name = elementClass(info, node['member']) ?? info?.borrowFields.get(field)?.className ?? info?.fieldClasses.get(field);
-            return name !== undefined && this.classes.has(name) ? name : undefined;
-        }
-        return this.returnsBorrow(node) ? classNameOf(this.classes, this.calleeOf(node)!.fn['returnType']) : undefined;
-    }
-
-    /** whether the value of this expression is a reference */
-    private isReference(node: Node | undefined): boolean
-    {
-        if (!node)
-            return false;
-        if (this.borrowField(node))
-            return true;
-        if (isBorrow(node))
-            return this.placeClass(node['operand']) !== undefined;
-        if (node['type'] === 'ternary')
-            return this.isReference(node['second']) && this.isReference(node['third']);
-        return !!this.locals.of(node)?.ref || this.returnsBorrow(node);
-    }
-
     /** the reference held by a borrow field, as read through its holder */
-    private readField(node: Node, field: { local: Local, exclusive: boolean, className: string }): Reference
+    private readField(node: Node, field: BorrowField): Reference
     {
         const root = rootOf(node);
         this.touch(root, 'read');
@@ -462,7 +368,7 @@ class FunctionAnalysis
      */
     private lend(node: Node, exclusive: boolean, reserve: boolean = false, refusal?: string): Reference | undefined
     {
-        const field = this.borrowField(node);
+        const field = this.places.borrowField(node);
         if (field || node['type'] === 'call')
         {
             const reference = field ? this.readField(node, field) : this.call(node);
@@ -476,7 +382,7 @@ class FunctionAnalysis
         if (node['type'] === 'member')
         {
             const base = this.lend(node['source'], exclusive, reserve, refusal);
-            return base && { ...base, className: this.placeClass(node)! };
+            return base && { ...base, className: this.places.placeClass(node)! };
         }
         const local = this.locals.of(node)!;
         const name = node['name'];
@@ -501,11 +407,11 @@ class FunctionAnalysis
      */
     private borrowOf(node: Node): Reference | undefined
     {
-        if (!this.isReference(node))
+        if (!this.places.isReference(node))
             return undefined;
         if (node['type'] === 'call')
             return this.call(node);
-        const field = this.borrowField(node);
+        const field = this.places.borrowField(node);
         if (field)
             return this.readField(node, field);
         if (node['type'] === 'ternary')
@@ -539,7 +445,7 @@ class FunctionAnalysis
     /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
     private bindReference(name: string, node: Node, value: Node | undefined): boolean
     {
-        if (!this.isReference(value))
+        if (!this.places.isReference(value))
             return false;
         const loan = this.borrowOf(value!);
         if (!loan)
@@ -569,12 +475,6 @@ class FunctionAnalysis
 
     // --- calls ---
 
-    /** Evaluates a call. The result is the reference it returns, when the function returns a borrow. */
-    private lendCall(node: Node): LendCall | undefined
-    {
-        return lendCall(node, receiver => this.placeClass(receiver));
-    }
-
     /** a `Lend` operation: the handle is only looked at, and `of` is given its value */
     private lendOperation(node: Node, call: LendCall): void
     {
@@ -589,13 +489,13 @@ class FunctionAnalysis
 
     private call(node: Node): Reference | undefined
     {
-        const lend = this.lendCall(node);
+        const lend = this.places.lendCall(node);
         if (lend)
         {
             this.lendOperation(node, lend);
             return undefined;
         }
-        const resolved = this.calleeOf(node);
+        const resolved = this.places.calleeOf(node);
         const callee = resolved?.fn;
         if (resolved?.method && callee!['name'] === 'drop' && isSole(this.classes, resolved.method.className))
             this.diagnostics.error(node, `'drop()' runs by itself when a '${resolved.method.className}' is destroyed: use 'drop <value>' to destroy it early`);
@@ -638,7 +538,7 @@ class FunctionAnalysis
     {
         const value = argument['type'] === 'unary' && argument['operator'] === 'move' ? argument['operand'] : argument;
         const local = this.locals.of(value);
-        const className = local ? (local.ref ? undefined : local.className) : createdClass(value) ?? this.clonedClass(value);
+        const className = local ? (local.ref ? undefined : local.className) : createdClass(value) ?? this.places.clonedClass(value);
         const info = className === undefined ? undefined : this.classes.get(className);
         if (info && !info.copy && !isLend(className))
             this.diagnostics.error(argument, `'${name}' is not owned: it cannot be given ${local ? `'${value['name']}'` : `a new '${className}'`}, only copy values and pointers`);
@@ -841,20 +741,20 @@ class FunctionAnalysis
             }
             return this.take(node, local, 'move');
         }
-        if (this.borrowField(node))
+        if (this.places.borrowField(node))
         {
             this.borrowOf(node);
             this.diagnostics.error(node, 'Cannot move out of a borrow field');
             return undefined;
         }
-        const cloned = this.clonedClass(node);
+        const cloned = this.places.clonedClass(node);
         if (cloned)
         {
             if (isSole(this.classes, cloned) && !sink)
                 this.diagnostics.shared(node, cloned, 'this clone would have no owner here: bind it to a local first');
             return this.clone(node, cloned);
         }
-        const owning = this.owningField(node);
+        const owning = this.places.owningField(node);
         if (owning)
         {
             this.look(node);
@@ -870,13 +770,13 @@ class FunctionAnalysis
                 this.diagnostics.shared(node['operand'], moved.className, `'${node['operand']['name']}' cannot be given away here, only to a local, an owned field, an owned parameter or the caller`);
             return this.take(node['operand'], moved, 'move', true);
         }
-        if (this.returnsBorrow(node))
+        if (this.places.returnsBorrow(node))
         {
             this.call(node);
-            this.diagnostics.error(node, `Cannot move out of a borrow: '${this.calleeOf(node)!.fn['name']}' returns one`);
+            this.diagnostics.error(node, `Cannot move out of a borrow: '${this.places.calleeOf(node)!.fn['name']}' returns one`);
             return undefined;
         }
-        if (isBorrow(node) && this.placeClass(node['operand']) !== undefined)
+        if (isBorrow(node) && this.places.placeClass(node['operand']) !== undefined)
         {
             this.diagnostics.error(node, 'A borrow cannot be stored or returned yet');
             return undefined;
@@ -913,7 +813,7 @@ class FunctionAnalysis
             this.flow.either(() => second = this.value(node['right'], false, sink), () => { });
             return this.eitherOrigin(first, second);
         }
-        const lend = this.lendCall(node);
+        const lend = this.places.lendCall(node);
         if (lend)
         {
             this.call(node);
@@ -924,7 +824,7 @@ class FunctionAnalysis
         // the result of an owned function of this module that returns a destructible value: a new owner
         if (node['type'] === 'call')
         {
-            const callee = this.calleeOf(node)?.fn;
+            const callee = this.places.calleeOf(node)?.fn;
             const className = callee && this.followed(callee) && !callee['isAsync'] ? classNameOf(this.classes, callee['returnType']) : undefined;
             if (isSole(this.classes, className))
             {
@@ -985,22 +885,12 @@ class FunctionAnalysis
         {
             const result = this.call(node);
             if (!result)
-                this.diagnostics.discarded(node, this.resultClass(node));
+                this.diagnostics.discarded(node, this.places.resultClass(node));
         }
-        else if (this.owningField(node))
+        else if (this.places.owningField(node))
             this.look(node);
         else
             this.evaluate(node);
-    }
-
-    /** the class of what a call hands over to its caller */
-    private resultClass(node: Node): string | undefined
-    {
-        const lend = this.lendCall(node);
-        if (lend)
-            return this.classes.has(lend.result) ? lend.result : undefined;
-        const callee = this.calleeOf(node)?.fn;
-        return callee && !callee['returnBorrow'] ? classNameOf(this.classes, callee['returnType']) : undefined;
     }
 
     private evaluate(node: Node | undefined): void
@@ -1024,7 +914,7 @@ class FunctionAnalysis
             return;
         }
 
-        if (this.borrowField(node))
+        if (this.places.borrowField(node))
         {
             // an unknown use of what a field borrows
             const reference = this.borrowOf(node);
@@ -1033,7 +923,7 @@ class FunctionAnalysis
             return;
         }
 
-        const owning = this.owningField(node);
+        const owning = this.places.owningField(node);
         if (owning)
         {
             this.look(node);
@@ -1061,16 +951,16 @@ class FunctionAnalysis
                     if (target.ref && !target.info.fields.has(field))
                         this.keep(node['source'], this.current.loan(node['source']['name'])?.owners ?? []);
                 }
-                else if (this.borrowField(node['source']))
+                else if (this.places.borrowField(node['source']))
                     // reading through a borrow field: only a method could hand the object on
                     {
                         const reference = this.borrowOf(node['source']);
                         if (reference && !this.classes.get(reference.className)!.fields.has(member?.value ?? member?.name))
                             this.keep(node, reference.owners);
                     }
-                else if (this.owningField(node['source']))
+                else if (this.places.owningField(node['source']))
                     this.look(node['source']);
-                else if (this.returnsBorrow(node['source']))
+                else if (this.places.returnsBorrow(node['source']))
                 {
                     const result = this.call(node['source']);
                     // reading a field of the result is fine, a method of it may keep it
@@ -1088,7 +978,7 @@ class FunctionAnalysis
                 if (result)
                     this.keep(node, result.owners);
                 else
-                    this.diagnostics.discarded(node, this.resultClass(node));
+                    this.diagnostics.discarded(node, this.places.resultClass(node));
                 return;
             }
             case 'instantiate': {
@@ -1137,7 +1027,7 @@ class FunctionAnalysis
                     this.value(node['operand']);
                     return;
                 }
-                const cloned = this.clonedClass(node);
+                const cloned = this.places.clonedClass(node);
                 if (cloned)
                 {
                     this.clone(node, cloned);
@@ -1181,9 +1071,9 @@ class FunctionAnalysis
         const stored = field === undefined ? undefined : this.constructedClass?.borrowFields.get(field);
         if (stored)
             return this.storeBorrow(node, field!, stored.exclusive);
-        if (target?.type === 'member' && this.borrowField(target))
+        if (target?.type === 'member' && this.places.borrowField(target))
             this.diagnostics.error(target, 'A borrow field is only set by the constructor');
-        const array = target?.type === 'member' ? this.classes.get(this.placeClass(target['source']) ?? '') : undefined;
+        const array = target?.type === 'member' ? this.classes.get(this.places.placeClass(target['source']) ?? '') : undefined;
         if (array?.element !== undefined)
         {
             if (elementClass(array, target['member']) === undefined)
@@ -1193,7 +1083,7 @@ class FunctionAnalysis
                 this.diagnostics.error(node, 'Index an array that owns its elements with a number or a variable to assign to it');
         }
         // the value first: it may read what is written
-        const field_ = this.owningField(target);
+        const field_ = this.places.owningField(target);
         this.value(node['right'], false, field_ ? { expected: field_ } : undefined);
         if (field_)
         {
@@ -1209,16 +1099,16 @@ class FunctionAnalysis
         // `a.x = v` writes through `a`, which must still be there
         const root = target?.type === 'member' ? rootOf(target) : undefined;
         const written = root && this.locals.of(root);
-        if (root && this.returnsBorrow(root))
+        if (root && this.places.returnsBorrow(root))
         {
-            const name = this.calleeOf(root)!.fn['name'];
+            const name = this.places.calleeOf(root)!.fn['name'];
             if (this.call(root)?.exclusive === false)
                 this.diagnostics.error(root, `Cannot write through the readonly borrow returned by '${name}'`);
             return;
         }
         // writing past a borrow field goes into what it borrows
         for (let step = target?.type === 'member' ? target.source : undefined; step?.type === 'member'; step = step.source)
-            if (this.borrowField(step))
+            if (this.places.borrowField(step))
             {
                 const reference = this.borrowOf(step);
                 if (!reference?.exclusive)
@@ -1274,7 +1164,7 @@ class FunctionAnalysis
     {
         const iterable = statement['iterable'] as Node;
         const array = isBorrow(iterable) ? iterable['operand'] as Node : iterable;
-        const element = this.classes.get(this.placeClass(array) ?? '')?.element;
+        const element = this.places.elementsOf(array);
         const name = statement['variable'] as string;
         if (element === undefined)
             return false;
@@ -1410,7 +1300,7 @@ class FunctionAnalysis
                     this.returnReference(statement);
                 else
                 {
-                    if (returned && this.isReference(returned) && !this.locals.of(returned)?.info.copy)
+                    if (returned && this.places.isReference(returned) && !this.locals.of(returned)?.info.copy)
                         this.diagnostics.error(returned, `Returning a borrow needs a 'borrow' return type`);
                     const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? this.sinkFor(this.fn['returnType']) : undefined;
                     this.value(returned ?? statement['expression'], false, sink?.expected ? sink : undefined);
