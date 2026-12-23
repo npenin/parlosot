@@ -3,7 +3,7 @@ import { declarationsOf } from '../../../../../parser/helpers/declaration-group.
 
 import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, receiverOf, rootOf, thisField, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
-import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
+import { lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
@@ -23,6 +23,7 @@ import { ArgumentPassing } from './argument-passing.js';
 import { Arguments } from './arguments.js';
 import { isFollowed } from '../followed-methods.js';
 import { CallbackCheck } from './callback-check.js';
+import { KeptOutside } from './kept-outside.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -48,6 +49,7 @@ class FunctionAnalysis implements Evaluation
     private readonly passing: ArgumentPassing;
     private readonly args: Arguments;
     private readonly callbackCheck: CallbackCheck;
+    private readonly keptOutside: KeptOutside;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -66,6 +68,7 @@ class FunctionAnalysis implements Evaluation
         this.args = new Arguments(this.lending, this.locals, this.current, this.diagnostics, this.passing);
         this.callbackCheck = new CallbackCheck(declarations, this.callbacks, this.locals, this.uses, this.diagnostics,
             callback => new FunctionAnalysis(callback, declarations, undefined, undefined, reportTo).run());
+        this.keptOutside = new KeptOutside(declarations, this.places, this.locals, this.diagnostics);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -237,11 +240,7 @@ class FunctionAnalysis implements Evaluation
             this.unknownReceiver(node);
 
         const method = node['method'];
-        // a module function that is not owned, or `std:libc`: what they get is out of reach of these checks
-        if (!node['source'] && isIdentifier(method) && !this.locals.of(method) && !this.locals.declares(method['name'])
-            && (callee ? !this.declarations.checked.has(callee) : this.declarations.external.has(method['name'])))
-            for (const argument of node['arguments'] as Node[])
-                this.keptOutside(argument, method['name']);
+        this.keptOutside.check(node, callee);
 
         let list = node['arguments'] as Node[];
         if (callee?.['ownershipCallback'])
@@ -265,17 +264,6 @@ class FunctionAnalysis implements Evaluation
             return undefined;
         }
         return { owners, parents: union(from.map(value => value?.parents)), exclusive: callee['returnBorrow'].exclusive, className };
-    }
-
-    /** `argument` is given to `name`, which is not owned: only copies and pointers may be */
-    private keptOutside(argument: Node, name: string): void
-    {
-        const value = argument['type'] === 'unary' && argument['operator'] === 'move' ? argument['operand'] : argument;
-        const local = this.locals.of(value);
-        const className = local ? (local.ref ? undefined : local.className) : createdClass(value) ?? this.places.clonedClass(value);
-        const info = className === undefined ? undefined : this.declarations.classes.get(className);
-        if (info && !info.copy && !isLend(className))
-            this.diagnostics.error(argument, `'${name}' is not owned: it cannot be given ${local ? `'${value['name']}'` : `a new '${className}'`}, only copy values and pointers`);
     }
 
     /** what a call this analysis does not follow does to the object it is made on, if any */

@@ -2,7 +2,7 @@
  "src/cli/driver.ts": 1266,
  "src/compiler/compiler.ts": 507,
  "src/compiler/llvm/generator-lowering.ts": 792,
- "src/compiler/llvm/plugins/ownership/analysis/function-analysis.ts": 965,
+ "src/compiler/llvm/plugins/ownership/analysis/function-analysis.ts": 953,
  "src/compiler/llvm/plugins/parser/array-emit.ts": 725,
  "src/compiler/llvm/plugins/parser/call-emit.ts": 1769,
  "src/compiler/llvm/plugins/parser/member-emit.ts": 867,
