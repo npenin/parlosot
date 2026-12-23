@@ -6,7 +6,7 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 
 ---
 
-## 0. The 14 rules you must not break
+## 0. The 15 rules you must not break
 
 1. **Build before you test.** Tests run from `dist/`, not from `src/`. Run `pnpm build` (which runs `tsc`) and then the tests.
 2. **`tsc` emits files even when it reports errors.** A build can "finish" and still leave you with broken JS. Always read the `tsc` output and check that it has zero `error TS` lines.
@@ -28,6 +28,12 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
 
     What breaks the first two today is listed in `*.baseline.json`, which may only shrink. After removing violations: `pnpm architecture:shrink`. After a merge brings in violations already accepted on another branch: `pnpm architecture:reset`, and review that the diff adds only those.
 
+15. **One file, one responsibility.** You must be able to say what a file does in one sentence without "and".
+    - Put a new responsibility in a new file, named after what it does (`script-globals.ts`), not `utils.ts` or `helpers.ts`.
+    - Aim for under 300 lines. Above that, look for a second responsibility to move out; don't cut a file only to reach a number.
+    - Don't add a new responsibility to a file that is already over 500 lines: write it in its own file and call it from there.
+    - Don't split existing files as a side effect of another task. Report them, or do it in a separate commit that changes no behaviour.
+    - Tests follow the same rule: one test file per behaviour.
 ---
 
 ## 1. What this project is
