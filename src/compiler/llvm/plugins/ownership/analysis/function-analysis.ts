@@ -1,7 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, rootOf, type Node, type Report } from '../ast.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals } from './locals.js';
@@ -33,6 +33,7 @@ import { Members } from './members.js';
 import { ReferenceBindings } from './reference-bindings.js';
 import { ValueBindings } from './value-bindings.js';
 import { FieldValues } from './field-values.js';
+import { Writes } from './writes.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -70,6 +71,7 @@ class FunctionAnalysis implements Evaluation
     private readonly referenceBindings: ReferenceBindings;
     private readonly valueBindings: ValueBindings;
     private readonly fieldValues: FieldValues;
+    private readonly writes: Writes;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -101,6 +103,7 @@ class FunctionAnalysis implements Evaluation
         this.referenceBindings = new ReferenceBindings(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
         this.valueBindings = new ValueBindings(classes, this.locals, this.current, this.uses, this.diagnostics, this);
         this.fieldValues = new FieldValues(constructedClass, classes, this.places, this.diagnostics, this.marks, this);
+        this.writes = new Writes(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -287,37 +290,7 @@ class FunctionAnalysis implements Evaluation
         if (this.fieldValues.storeBorrow(node))
             return;
         this.fieldValues.store(node);
-        // `a.x = v` writes through `a`, which must still be there
-        const root = target?.type === 'member' ? rootOf(target) : undefined;
-        const written = root && this.locals.of(root);
-        if (root && this.places.returnsBorrow(root))
-        {
-            const name = this.places.calleeOf(root)!.fn['name'];
-            if (this.call(root)?.exclusive === false)
-                this.diagnostics.error(root, `Cannot write through the readonly borrow returned by '${name}'`);
-            return;
-        }
-        // writing past a borrow field goes into what it borrows
-        for (let step = target?.type === 'member' ? target.source : undefined; step?.type === 'member'; step = step.source)
-            if (this.places.borrowField(step))
-            {
-                const reference = this.borrowOf(step);
-                if (!reference?.exclusive)
-                {
-                    this.uses.needsExclusive(reference?.owners);
-                    this.diagnostics.error(root!, 'Cannot write through a readonly borrow field');
-                }
-                return;
-            }
-        if (!written)
-            return this.evaluate(target);
-        const loan = this.current.loan(root!['name']);
-        if (written.ref && loan?.exclusive === false)
-        {
-            this.uses.needsExclusive(loan.owners);
-            this.diagnostics.error(root!, `Cannot write through the readonly borrow '${root!['name']}'${this.uses.describe(root!['name'])}`);
-        }
-        this.uses.touch(root!, 'changed');
+        this.writes.write(target);
     }
 
     // --- control flow ---
