@@ -1,7 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, receiverOf, rootOf, thisField, type Node, type Report } from '../ast.js';
+import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
 import { lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
@@ -24,6 +24,7 @@ import { Arguments } from './arguments.js';
 import { isFollowed } from '../followed-methods.js';
 import { CallbackCheck } from './callback-check.js';
 import { KeptOutside } from './kept-outside.js';
+import { UnknownReceiver } from './unknown-receiver.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -50,6 +51,7 @@ class FunctionAnalysis implements Evaluation
     private readonly args: Arguments;
     private readonly callbackCheck: CallbackCheck;
     private readonly keptOutside: KeptOutside;
+    private readonly unknownReceiver: UnknownReceiver;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -69,6 +71,7 @@ class FunctionAnalysis implements Evaluation
         this.callbackCheck = new CallbackCheck(declarations, this.callbacks, this.locals, this.uses, this.diagnostics,
             callback => new FunctionAnalysis(callback, declarations, undefined, undefined, reportTo).run());
         this.keptOutside = new KeptOutside(declarations, this.places, this.locals, this.diagnostics);
+        this.unknownReceiver = new UnknownReceiver(this.locals, this.current, this.uses, this.diagnostics, this);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -237,7 +240,7 @@ class FunctionAnalysis implements Evaluation
         if (resolved?.method && callee!['name'] === 'drop' && isSole(this.declarations.classes, resolved.method.className))
             this.diagnostics.error(node, `'drop()' runs by itself when a '${resolved.method.className}' is destroyed: use 'drop <value>' to destroy it early`);
         if (!resolved?.method)
-            this.unknownReceiver(node);
+            this.unknownReceiver.evaluate(node);
 
         const method = node['method'];
         this.keptOutside.check(node, callee);
@@ -264,43 +267,6 @@ class FunctionAnalysis implements Evaluation
             return undefined;
         }
         return { owners, parents: union(from.map(value => value?.parents)), exclusive: callee['returnBorrow'].exclusive, className };
-    }
-
-    /** what a call this analysis does not follow does to the object it is made on, if any */
-    private unknownReceiver(node: Node): void
-    {
-        const method = node['method'];
-        const receiver = receiverOf(node);
-        const root = receiver && rootOf(receiver);
-        const target = root && this.locals.of(root);
-        if (!target)
-        {
-            this.evaluate(node['source']);
-            this.evaluate(method);
-            return;
-        }
-        if (target.ref)
-        {
-            let first = receiver!;
-            while (first !== root && first['source'] !== root)
-                first = first['source'];
-            const field = memberName(first === root ? (node['source'] ? method : method['member']) : first['member']);
-            // the method of a field gets that object, and a function held by a field gets none: the borrowed one is not kept
-            if (target.info.fields.has(field) && !target.info.borrowFields.has(field))
-            {
-                if (first === root || target.info.scalarFields.has(field))
-                    return this.uses.touch(root!, 'read');
-                const loan = this.current.loan(root!['name']);
-                if (!loan?.exclusive)
-                {
-                    this.uses.needsExclusive(loan?.owners);
-                    this.diagnostics.error(root!, `Cannot call a method through the readonly borrow '${root!['name']}': it may change it${this.uses.describe(root!['name'])}`);
-                }
-                return this.uses.touch(root!, 'changed');
-            }
-        }
-        // an unknown method may keep the object
-        this.uses.escape(root!, target);
     }
 
     // --- returns ---
