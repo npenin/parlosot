@@ -41,7 +41,7 @@ import { checkBorrowFields } from './borrow-fields.js';
 import { checkBoundary } from './boundary.js';
 import { checkCopyClass } from './copy-class.js';
 import { readDeclarations, type Modules } from './declarations.js';
-import { analysis } from './function-analysis.js';
+import { analysis } from './analysis/function-analysis.js';
 import { isLend, lentType } from './lend.js';
 
 export function analyseOwnership(program: unknown, report: Report, modules?: Modules): void

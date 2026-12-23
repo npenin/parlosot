@@ -1,6 +1,6 @@
 /** The parts that messages about moves and borrows share: points of the source, and names of owners. */
-import type { SourcePosition } from '../../../../parser/types.js';
-import type { Node } from './ast.js';
+import type { SourcePosition } from '../../../../../parser/types.js';
+import type { Node } from '../ast.js';
 
 export function positionOf(node: Node | undefined): SourcePosition | undefined
 {

@@ -1,5 +1,5 @@
 /** Tells what the reference returned by a function with a `borrow` return type may point into. */
-import type { Node } from './ast.js';
+import type { Node } from '../ast.js';
 
 /**
  * The parameters a function's returned reference may point into: the `borrow(...)` list, or the only `borrow`

@@ -1,5 +1,5 @@
 /** What is known of the locals of a function at one point of it: which were moved out, and what each reference borrows. */
-import type { SourcePosition } from '../../../../parser/types.js';
+import type { SourcePosition } from '../../../../../parser/types.js';
 
 /**
  * What a reference points into: names of locals, or `@name` for what the `borrow` parameter `name` was given.

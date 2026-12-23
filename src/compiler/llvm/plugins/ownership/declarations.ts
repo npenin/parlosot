@@ -4,7 +4,7 @@ import type { ImportedBoundary } from './boundary.js';
 import { classInfo, type ClassInfo, type Method } from './class-info.js';
 import { findDestructible } from './destructible.js';
 import { collectMethods } from './followed-methods.js';
-import { analysis } from './function-analysis.js';
+import { analysis } from './analysis/function-analysis.js';
 import { findLendClasses, isLend } from './lend.js';
 import { addOwningArrays } from './owned-array.js';
 import { findOwnedMaps, isOwnedMap } from './owned-map.js';

@@ -1,15 +1,15 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
-import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
+import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from './ast.js';
-import { elementClass, isArrayLiteral } from './owned-array.js';
-import { isLend, lendCall, lentType, type LendCall } from './lend.js';
-import type { ClassInfo, Method } from './class-info.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from '../ast.js';
+import { elementClass, isArrayLiteral } from '../owned-array.js';
+import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
+import type { ClassInfo, Method } from '../class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { countDeclarations } from './declared-names.js';
 import { sortedNames, union, type Access, type Loan, type Move, type State } from './state.js';
-import type { Declarations } from './declarations.js';
+import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
 const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);

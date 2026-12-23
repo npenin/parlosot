@@ -1,5 +1,5 @@
 /** Counts how many times a function declares each name: one declared twice cannot be followed by its name. */
-import { visit, type Node } from './ast.js';
+import { visit, type Node } from '../ast.js';
 
 export function countDeclarations(fn: Node): Map<string, number>
 {
