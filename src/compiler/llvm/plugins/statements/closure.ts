@@ -15,7 +15,7 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 export { bytePointer, closureStruct, closurePointer } from './closure-types.js';
 import { bytePointer, closureSize, closureStruct, closurePointer, returnKindOf, returnKindShift, parameterKindsOf } from './closure-types.js';
 export { slotName } from './closure-entry.js';
-import { cast, emitSlotEntry, slotName } from './closure-entry.js';
+import { cast, closureArguments, closureSignature, emitSlotEntry, slotName } from './closure-entry.js';
 import { closureHeader } from '../../object-header.js';
 
 export function ensureClosureType(context: LLVMCodeGenContext): void
@@ -126,9 +126,6 @@ export function captureSlot(context: LLVMCodeGenContext, value: LLVMIRValue): LL
     return toSlot(context, value) ?? value;
 }
 
-/** how many argument slots a call of a function value passes at least */
-const paddedArguments = 6;
-
 /** `closure(args)`: load `fn` and `env`, call `fn(env, args...)` (slots in, slot out: see `emitSlotEntry`) */
 export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], args: LLVMIRValue[], receiver?: LLVMIRValue): LLVMIRValue | undefined
 {
@@ -174,13 +171,10 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
         const converted = parameters[i] ? convertArgument(context, arg, parameters[i]!.type) : arg;
         return isSlotType(converted.type) ? converted : toSlot(context, converted) ?? converted;
     });
-    // the closure may declare more parameters than this call knows (optional ones left out of a call by name or through
-    // a narrower signature): the extra slots are `undefined`, not what the registers happen to hold. Ignored otherwise.
-    while (slotArgs.length < paddedArguments)
-        slotArgs.push({ kind: 'const-null', type: slotType });
+    const passed = closureArguments(context, slotArgs);
     // every entry returns a slot, whether this call wants it or not (on wasm the signature of an indirect call is checked)
     const slotReturn = slotType;
-    const functionType = { kind: 'function' as const, returnType: slotReturn, parameters: [{ name: '__env', type: bytePointer }, ...slotArgs.map((arg, i) => ({ name: slotName(i), type: arg.type }))] };
+    const functionType = { kind: 'function' as const, returnType: slotReturn, parameters: closureSignature };
     const callee = cast(context, 'bitcast', { kind: 'ssa', name: rawFn, type: bytePointer }, { kind: 'ptr', to: functionType });
     // (named also when unwanted: the call takes a register number)
     const register = context.nextSSA();
@@ -188,7 +182,7 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
     context.currentBlock!.instructions.push({
         kind: 'call', result: register,
         func: { kind: 'ssa', name: (callee as { name: string }).name, type: callee.type },
-        args: [environment, ...slotArgs], type: slotReturn,
+        args: [environment, ...passed], type: slotReturn,
     });
     if (result && boxingEnabled(context) && isValuePointer(returnType))
     {

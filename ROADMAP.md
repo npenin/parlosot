@@ -95,6 +95,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
 - [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).
 - [ ] `n < "9"` with `n: any` crashes the program (the string operator overload takes the `any` as a string; also before 2026-12-20).
+- [x] Closures were called through a type that is not theirs (2026-12-23, `src/test/closure-signature.test.ts`): a call passed 6 arguments or more, the
+  entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
+  function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
+  signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [x] In a runtime module, the members of a class could become `any` with no error, depending on the order of the classes (2026-12-22): a class mentioned above its declaration is inferred early, and a class declared between the two was not known yet to the bodies that name it in a type (`cache as PropertyCache`). `declareFromAnyModule` (`_declare.ts`) skipped every runtime module, the one being inferred included; it now asks that one first. (In a program's own modules the class was found, but a name two modules declare could be read from the wrong one.) `src/test/selfhost/class-order-inference.test.ts`.

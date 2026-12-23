@@ -4,7 +4,7 @@
  "src/compiler/llvm/generator-lowering.ts": 792,
  "src/compiler/llvm/plugins/ownership/analysis.ts": 2448,
  "src/compiler/llvm/plugins/parser/array-emit.ts": 725,
- "src/compiler/llvm/plugins/parser/call-emit.ts": 1769,
+ "src/compiler/llvm/plugins/parser/call-emit.ts": 1764,
  "src/compiler/llvm/plugins/parser/member-emit.ts": 867,
  "src/compiler/llvm/plugins/statements/class-declaration-emit.ts": 556,
  "src/compiler/llvm/plugins/statements/plain-class.ts": 937,

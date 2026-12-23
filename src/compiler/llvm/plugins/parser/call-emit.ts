@@ -167,12 +167,7 @@ export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIR
     const args = dynamicChecks(context) ? given.map((value, index) => callBoxRuntime(context, 'AnyMembers.argument',
         [asPointer(context, closure, bytePointer), { kind: 'const-float', value: index, type: f64Type }, value], valuePointer)) : given;
     const positional = (): LLVMIRValue | undefined =>
-    {
-        const padded = args.slice();
-        while (padded.length < 8)
-            padded.push({ kind: 'const-null', type: valuePointer });
-        return callClosure(context, closure, returnType, padded.map((_, i) => ({ name: slotName(i), type: valuePointer })), padded, receiver);
-    };
+        callClosure(context, closure, returnType, args.map((_, i) => ({ name: slotName(i), type: valuePointer })), args, receiver);
     // (only a boxed result can be merged from several calls)
     if (!isValuePointer(returnType))
         return positional();
