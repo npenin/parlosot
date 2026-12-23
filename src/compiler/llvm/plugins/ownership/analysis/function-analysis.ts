@@ -27,6 +27,7 @@ import { KeptOutside } from './kept-outside.js';
 import { UnknownReceiver } from './unknown-receiver.js';
 import { CallEvaluation } from './call-evaluation.js';
 import { Calls } from './calls.js';
+import { Clones } from './clones.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -56,6 +57,7 @@ class FunctionAnalysis implements Evaluation
     private readonly unknownReceiver: UnknownReceiver;
     private readonly callEvaluation: CallEvaluation;
     private readonly calls: Calls;
+    private readonly clones: Clones;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -78,6 +80,7 @@ class FunctionAnalysis implements Evaluation
         this.unknownReceiver = new UnknownReceiver(this.locals, this.current, this.uses, this.diagnostics, this);
         this.callEvaluation = new CallEvaluation(classes, this.uses, this.diagnostics, this.callbackCheck, this.args);
         this.calls = new Calls(classes, this.places, this.unknownReceiver, this.keptOutside, this.callEvaluation, this);
+        this.clones = new Clones(classes, this.lending, this.marks, this.diagnostics);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -147,22 +150,6 @@ class FunctionAnalysis implements Evaluation
             this.current.setLoan('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
         }
         this.statement(this.fn['body']);
-    }
-
-    private clone(node: Node, className: string): Origin
-    {
-        const info = this.declarations.classes.get(className)!;
-        if (info.borrowFields.size)
-            this.diagnostics.error(node, `A '${className}' holds borrows: it cannot be cloned yet`);
-        else if (info.plain && !info.cloneMethod)
-            this.diagnostics.error(node, `Cannot clone a '${className}': a plain class needs a 'clone()' saying how to copy it`);
-        else if (info.sole && !info.cloneable)
-            this.diagnostics.error(node, `Cannot clone a '${className}': it has drop() (or a field that does), so give it a 'clone()' saying how to copy it`);
-        const method = info.copy ? undefined : info.cloneMethod;
-        // reading the original, unless its clone() changes it
-        this.lending.lend(node['operand'], !!method && !!info.methods.get('clone')?.exclusive);
-        this.marks.cloned(node, className, info.sole ? 'glue' : method ? 'method' : 'shallow');
-        return { from: 'new', className };
     }
 
     /** looks at a place without taking anything from it */
@@ -282,7 +269,7 @@ class FunctionAnalysis implements Evaluation
         {
             if (isSole(this.declarations.classes, cloned) && !sink)
                 this.diagnostics.shared(node, cloned, 'this clone would have no owner here: bind it to a local first');
-            return this.clone(node, cloned);
+            return this.clones.clone(node, cloned);
         }
         const owning = this.places.owningField(node);
         if (owning)
@@ -551,7 +538,7 @@ class FunctionAnalysis implements Evaluation
                 const cloned = this.places.clonedClass(node);
                 if (cloned)
                 {
-                    this.clone(node, cloned);
+                    this.clones.clone(node, cloned);
                     this.diagnostics.discarded(node, cloned);
                     return;
                 }
