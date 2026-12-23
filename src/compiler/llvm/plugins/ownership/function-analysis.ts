@@ -9,7 +9,7 @@ import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { countDeclarations } from './declared-names.js';
 import { sortedNames, union, type Access, type Loan, type Move, type State } from './state.js';
-import type { Declarations } from './analysis.js';
+import type { Declarations } from './declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
 const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);
