@@ -1,114 +1,100 @@
-/** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
-
-import { type Node, type Report } from '../ast.js';
-import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
-import { Flow } from './flow.js';
-import { Locals } from './locals.js';
-import { Marks } from './marks.js';
-import { CurrentState } from './current-state.js';
-import { Diagnostics } from './diagnostics.js';
-import { CallbackSignatures } from './callback-signatures.js';
-import { Places } from './places.js';
-import { Uses } from './uses.js';
-import { type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
-import { Lending } from './lending.js';
-import { References } from './references.js';
+/** Builds the analysis of one `owned` function from its parts, and runs it. */
+import type { Node, Report } from '../ast.js';
+import type { ClassInfo, Method } from '../class-info.js';
+import type { Declarations } from '../declarations.js';
 import { ArgumentPassing } from './argument-passing.js';
 import { Arguments } from './arguments.js';
-import { CallbackCheck } from './callback-check.js';
-import { KeptOutside } from './kept-outside.js';
-import { UnknownReceiver } from './unknown-receiver.js';
-import { CallEvaluation } from './call-evaluation.js';
-import { Calls } from './calls.js';
-import { Clones } from './clones.js';
-import { Choices } from './choices.js';
-import { NewValues } from './new-values.js';
-import { Values } from './values.js';
-import { Looks } from './looks.js';
-import { Members } from './members.js';
-import { ReferenceBindings } from './reference-bindings.js';
-import { ValueBindings } from './value-bindings.js';
-import { FieldValues } from './field-values.js';
-import { Writes } from './writes.js';
 import { Assignments } from './assignments.js';
-import { Expressions } from './expressions.js';
+import { CallEvaluation } from './call-evaluation.js';
+import { CallbackCheck } from './callback-check.js';
+import { CallbackSignatures } from './callback-signatures.js';
+import { Calls } from './calls.js';
+import { Choices } from './choices.js';
+import { Clones } from './clones.js';
+import { CurrentState } from './current-state.js';
+import { Diagnostics } from './diagnostics.js';
 import { ElementLoops } from './element-loops.js';
+import type { Evaluation, Origin, Reference, Sink } from './evaluation.js';
+import { Expressions } from './expressions.js';
+import { FieldValues } from './field-values.js';
+import { Flow } from './flow.js';
+import { KeptOutside } from './kept-outside.js';
+import { Lending } from './lending.js';
+import { Locals } from './locals.js';
+import { Looks } from './looks.js';
+import { Marks } from './marks.js';
+import { Members } from './members.js';
+import { NewValues } from './new-values.js';
+import { Parameters } from './parameters.js';
+import { Places } from './places.js';
+import { ReferenceBindings } from './reference-bindings.js';
+import { References } from './references.js';
 import { Returns } from './returns.js';
 import { Statements } from './statements.js';
-import type { Declarations } from '../declarations.js';
+import { UnknownReceiver } from './unknown-receiver.js';
+import { Uses } from './uses.js';
+import { ValueBindings } from './value-bindings.js';
+import { Values } from './values.js';
+import { Writes } from './writes.js';
 
+/** follows the objects through the body: reports what is wrong, and marks what to release */
 class FunctionAnalysis implements Evaluation
 {
-    private readonly diagnostics: Diagnostics;
-    private readonly current = new CurrentState();
     private readonly locals: Locals;
-    private readonly flow: Flow;
-    private readonly marks = new Marks();
-
-    private readonly callbacks: CallbackSignatures;
-    private readonly places: Places;
+    private readonly marks: Marks;
     private readonly uses: Uses;
-    private readonly lending: Lending;
-    private readonly references: References;
-    private readonly passing: ArgumentPassing;
-    private readonly args: Arguments;
-    private readonly callbackCheck: CallbackCheck;
-    private readonly keptOutside: KeptOutside;
-    private readonly unknownReceiver: UnknownReceiver;
-    private readonly callEvaluation: CallEvaluation;
-    private readonly calls: Calls;
-    private readonly clones: Clones;
-    private readonly choices: Choices;
-    private readonly newValues: NewValues;
     private readonly values: Values;
     private readonly looks: Looks;
-    private readonly members: Members;
-    private readonly referenceBindings: ReferenceBindings;
-    private readonly valueBindings: ValueBindings;
-    private readonly fieldValues: FieldValues;
-    private readonly writes: Writes;
-    private readonly assignments: Assignments;
     private readonly expressions: Expressions;
-    private readonly elementLoops: ElementLoops;
+    private readonly references: References;
+    private readonly calls: Calls;
+    private readonly parameters: Parameters;
     private readonly returns: Returns;
     private readonly statements: Statements;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
-    constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
-        private readonly constructedClass: ClassInfo | undefined, reportTo: Report)
+    constructor(private readonly fn: Node, declarations: Declarations, method: Method | undefined, constructedClass: ClassInfo | undefined, report: Report)
     {
         const { classes, functions } = declarations;
-        this.diagnostics = new Diagnostics(classes, reportTo);
-        this.locals = new Locals(fn, classes, this.current);
-        this.flow = new Flow(this.current, this.locals);
-        this.callbacks = new CallbackSignatures(classes, functions);
-        this.places = new Places(classes, functions, this.locals, this.callbacks);
-        this.uses = new Uses(this.locals, this.current, this.diagnostics, this.marks);
-        this.lending = new Lending(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
-        this.references = new References(this.places, this.current, this.flow, this.lending, this);
-        this.passing = new ArgumentPassing(declarations, this.locals, this.uses, this.diagnostics, this);
-        this.args = new Arguments(this.lending, this.locals, this.current, this.diagnostics, this.passing);
-        this.callbackCheck = new CallbackCheck(declarations, this.callbacks, this.locals, this.uses, this.diagnostics,
-            callback => new FunctionAnalysis(callback, declarations, undefined, undefined, reportTo).run());
-        this.keptOutside = new KeptOutside(declarations, this.places, this.locals, this.diagnostics);
-        this.unknownReceiver = new UnknownReceiver(this.locals, this.current, this.uses, this.diagnostics, this);
-        this.callEvaluation = new CallEvaluation(classes, this.uses, this.diagnostics, this.callbackCheck, this.args);
-        this.calls = new Calls(classes, this.places, this.unknownReceiver, this.keptOutside, this.callEvaluation, this);
-        this.clones = new Clones(classes, this.lending, this.marks, this.diagnostics);
-        this.choices = new Choices(classes, this.locals, this.flow, this);
-        this.newValues = new NewValues(declarations, this.places, this.uses, this.diagnostics, this.clones, this.args, this);
-        this.values = new Values(this.places, this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this);
-        this.looks = new Looks(this.places, this.locals, this.uses, this.diagnostics, this);
-        this.members = new Members(classes, this.places, this.locals, this.uses, this.diagnostics, this.looks, this);
-        this.referenceBindings = new ReferenceBindings(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
-        this.valueBindings = new ValueBindings(classes, this.locals, this.current, this.uses, this.diagnostics, this);
-        this.fieldValues = new FieldValues(constructedClass, classes, this.places, this.diagnostics, this.marks, this);
-        this.writes = new Writes(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
-        this.assignments = new Assignments(this.locals, this.referenceBindings, this.valueBindings, this.fieldValues, this.writes);
-        this.expressions = new Expressions(this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this.members, this.assignments, this);
-        this.elementLoops = new ElementLoops(this.places, this.lending, this.locals, this.current, this.flow, this.diagnostics);
-        this.returns = new Returns(fn, classes, this.places, this.locals, this.uses, this.diagnostics, this);
-        this.statements = new Statements(this.locals, this.uses, this.flow, this.diagnostics, this.assignments, this.elementLoops, this.returns, this);
+        const current = new CurrentState();
+        const marks = new Marks();
+        const diagnostics = new Diagnostics(classes, report);
+        const locals = new Locals(fn, classes, current);
+        const flow = new Flow(current, locals);
+        const callbacks = new CallbackSignatures(classes, functions);
+        const places = new Places(classes, functions, locals, callbacks);
+        const uses = new Uses(locals, current, diagnostics, marks);
+        const lending = new Lending(places, locals, current, uses, diagnostics, this);
+        this.references = new References(places, current, flow, lending, this);
+        const passing = new ArgumentPassing(declarations, locals, uses, diagnostics, this);
+        const args = new Arguments(lending, locals, current, diagnostics, passing);
+        const callbackCheck = new CallbackCheck(declarations, callbacks, locals, uses, diagnostics,
+            callback => new FunctionAnalysis(callback, declarations, undefined, undefined, report).run());
+        const keptOutside = new KeptOutside(declarations, places, locals, diagnostics);
+        const unknownReceiver = new UnknownReceiver(locals, current, uses, diagnostics, this);
+        const callEvaluation = new CallEvaluation(classes, uses, diagnostics, callbackCheck, args);
+        this.calls = new Calls(classes, places, unknownReceiver, keptOutside, callEvaluation, this);
+        const clones = new Clones(classes, lending, marks, diagnostics);
+        const choices = new Choices(classes, locals, flow, this);
+        const newValues = new NewValues(declarations, places, uses, diagnostics, clones, args, this);
+        this.values = new Values(places, locals, uses, diagnostics, newValues, choices, this);
+        const looks = new Looks(places, locals, uses, diagnostics, this);
+        const members = new Members(classes, places, locals, uses, diagnostics, looks, this);
+        const referenceBindings = new ReferenceBindings(places, locals, current, uses, diagnostics, this);
+        const valueBindings = new ValueBindings(classes, locals, current, uses, diagnostics, this);
+        const fieldValues = new FieldValues(constructedClass, classes, places, diagnostics, marks, this);
+        const writes = new Writes(places, locals, current, uses, diagnostics, this);
+        const assignments = new Assignments(locals, referenceBindings, valueBindings, fieldValues, writes);
+        this.expressions = new Expressions(locals, uses, diagnostics, newValues, choices, members, assignments, this);
+        const elementLoops = new ElementLoops(places, lending, locals, current, flow, diagnostics);
+        const returns = new Returns(fn, classes, places, locals, uses, diagnostics, this);
+        this.statements = new Statements(locals, uses, flow, diagnostics, assignments, elementLoops, returns, this);
+        this.parameters = new Parameters(fn, method, constructedClass, classes, locals, current, diagnostics);
+        this.locals = locals;
+        this.marks = marks;
+        this.uses = uses;
+        this.looks = looks;
+        this.returns = returns;
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -152,46 +138,9 @@ class FunctionAnalysis implements Evaluation
     private analyse(): void
     {
         this.returns.readSources();
-        for (const parameter of this.fn['parameters'] as Node[])
-        {
-            const className = classNameOf(this.declarations.classes, parameter['declaredType']);
-            if (!className)
-                continue;
-            const local = this.locals.declare(parameter['name'], className);
-            if (!local)
-            {
-                if (isSole(this.declarations.classes, className) && !parameter['borrow'])
-                    this.diagnostics.report(`'${parameter['name']}' is declared twice: a '${className}' cannot be tracked under a reused name`, parameter['loc'] ?? this.fn['loc']);
-                continue;
-            }
-            // a destructible value given by value is this function's to destroy
-            if (isSole(this.declarations.classes, className) && !parameter['borrow'])
-                local.declaration = parameter;
-            else
-                local.unknownOrigin = true;
-            if (parameter['borrow'])
-            {
-                local.ref = true;
-                this.current.setLoan(parameter['name'], { owners: new Set([`@${parameter['name']}`]), exclusive: parameter['borrow'] === 'exclusive' });
-            }
-        }
-        // the constructor of a destructible class must not hand `this` out either
-        const constructed = this.constructedClass?.sole ? [...this.declarations.classes].find(([, info]) => info === this.constructedClass)![0] : undefined;
-        const self = this.method?.className ?? constructed;
-        if (self)
-        {
-            const local = this.locals.declareThis(self);
-            local.unknownOrigin = true;
-            local.ref = true;
-            this.current.setLoan('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
-        }
+        this.parameters.declare();
         this.statements.follow(this.fn['body']);
     }
-
-    // --- returns ---
-
-    // --- control flow ---
-
 }
 
 export function analysis(declarations: Declarations, fn: Node, report: Report): FunctionAnalysis
