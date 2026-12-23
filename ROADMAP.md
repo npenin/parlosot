@@ -564,6 +564,7 @@ Checked by `src/test/architecture/` (AGENTS.md rule 14). Violations on 2026-12-2
 
 - [ ] Core imports of generic or language code: 61 (21 type-only). `llvm-adapter/` 36 (35 are serializer files importing their own plugin base), `shared/` 12, `parser/` 7, top-level `compiler/` 6.
 - [ ] Runtime names in core and generic code: 1120 literals in 126 files. `compiler/semantic/` 584 (type inference knows TypeScript), `compiler/llvm/` 308, `parser/` 88, `compiler/plugins/` 57, `llvm-adapter/` 43, `compiler/javascript/` 26, the rest 14.
+- [ ] Files over 500 lines (AGENTS.md rule 15): 43 on 2026-12-23, listed with their size in `sizes.baseline.json`; the test refuses new ones and any growth. Split them one at a time, each in a commit that changes no behaviour, then `pnpm architecture:shrink`, until the list is empty. Largest: `ownership/analysis.ts` 2,448, `_type-match.ts` 2,209, `call-emit.ts` 1,769, `js-object.tsn` 1,625, `type-inference/call.ts` 1,327.
 
 Gaps found by the toy second language (`toy-language.test.ts`):
 
