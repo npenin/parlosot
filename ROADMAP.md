@@ -95,6 +95,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
 - [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).
 - [ ] `n < "9"` with `n: any` crashes the program (the string operator overload takes the `any` as a string; also before 2026-12-20).
+- [x] Closures were called through a type that is not theirs (2026-12-23, `src/test/closure-signature.test.ts`): a call passed 6 arguments or more, the
+  entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
+  function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
+  signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [x] In a runtime module, the members of a class could become `any` with no error, depending on the order of the classes (2026-12-22): a class mentioned above its declaration is inferred early, and a class declared between the two was not known yet to the bodies that name it in a type (`cache as PropertyCache`). `declareFromAnyModule` (`_declare.ts`) skipped every runtime module, the one being inferred included; it now asks that one first. (In a program's own modules the class was found, but a name two modules declare could be read from the wrong one.) `src/test/selfhost/class-order-inference.test.ts`.
@@ -545,6 +549,16 @@ Stages 0 to 6 are done.
 - [ ] More performance work. Property reads and writes are cached inline (4 inline slots per object).
   - [x] A benchmark baseline, native psot against Node (2026-12-15, `samples/bench/`, `pnpm bench`, `src/test/bench-runner.test.ts`): 11 workloads with the names of J8's `benchv8` (fib, loop, objects, array, sort, string, closures, classes, collections, json, regexp), one checksum on every engine, shortest of N runs. First numbers (macOS arm64, start-up taken off, tsn / tsn-O against Node): fib 1.1x / 1.1x, array 1.7x / 1.1x, collections 2.3x / 1.5x, string 2.8x / 1.8x, closures 3.0x / 2.3x, json 5.3x / 3.7x, regexp 7.1x / 4.2x, objects 14x / 12x, loop 15x / 9.4x, classes 15x / 9.7x, sort 83x / 32x.
   - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
+  - [ ] `RegExp` speed (queued 2026-12-23). The `regexp` workload with 2M tests and `-O`: 1.19 s of CPU, Node 0.29 s with its start-up; building the
+    strings alone takes 0.34 s. In a profile `RegExp.run` has about 30 % of the samples and memory (collector, clearing, constructors) about 40 %.
+    - [ ] Step 1, allocations: `exec` asks for `input.buffer` twice per match (see the `buffer` getter in section 1), and `test` builds the
+      result array and the group strings, then drops them.
+    - [ ] Step 2, the engine: instructions, arguments and positions are `number` (floating point); every group and choice is a recursive
+      call, also for a repeat of one character or class (`\d+`), which a loop can do.
+    - [ ] Step 3, to be designed: compile a literal pattern, known at compile time, to a native function instead of interpreting it.
+  - [ ] Idea (2026-12-23): find pure functions automatically and compile them as native functions: machine types, no boxing, no `any`, where the
+    types allow it. Today a function is only checked for purity when it is marked `inline` (`llvm/inline-check.ts`); that check could be the start.
+    To settle: which `number` values may become integers, and what a call from ECMAScript code converts.
   - [ ] A plain numeric loop (`loop` workload, 20M iterations of `%` and `*`) is 15x Node (9x with `-O`); `objects` and `classes` are 14x to 15x. Causes not looked into.
   - [ ] A constructor's `this.x = ..` adds a property, so it always misses the inline check and calls the runtime.
   - [ ] Shapes and their transitions are never freed (weak transitions or pruning). **Not worth doing for now** (2026-12-15, shapes created, counted with temporary counters): each of the 11 bench workloads makes 10 to 24; native `psot` compiling `hello-world` makes 3,476 (2,696 shared through transitions), about 1 MB of a 324 MB heap at an estimated 300 B each (size not measured). Not measured: a test262 sample, and how many are reachable only through transitions.
