@@ -1,18 +1,17 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { isIdentifier, type Node, type Report } from '../ast.js';
+import { type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals } from './locals.js';
 import { Marks } from './marks.js';
-import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
 import { Diagnostics } from './diagnostics.js';
 import { CallbackSignatures } from './callback-signatures.js';
 import { Places } from './places.js';
 import { Uses } from './uses.js';
-import { sinkFor, type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
+import { type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
 import { Lending } from './lending.js';
 import { References } from './references.js';
 import { ArgumentPassing } from './argument-passing.js';
@@ -35,6 +34,7 @@ import { Writes } from './writes.js';
 import { Assignments } from './assignments.js';
 import { Expressions } from './expressions.js';
 import { ElementLoops } from './element-loops.js';
+import { Returns } from './returns.js';
 import type { Declarations } from '../declarations.js';
 
 class FunctionAnalysis implements Evaluation
@@ -44,8 +44,6 @@ class FunctionAnalysis implements Evaluation
     private readonly locals: Locals;
     private readonly flow: Flow;
     private readonly marks = new Marks();
-    /** what a returned reference may point into, for a function with a `borrow` return type */
-    private sources: string[] = [];
 
     private readonly callbacks: CallbackSignatures;
     private readonly places: Places;
@@ -72,6 +70,7 @@ class FunctionAnalysis implements Evaluation
     private readonly assignments: Assignments;
     private readonly expressions: Expressions;
     private readonly elementLoops: ElementLoops;
+    private readonly returns: Returns;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -107,6 +106,7 @@ class FunctionAnalysis implements Evaluation
         this.assignments = new Assignments(this.locals, this.referenceBindings, this.valueBindings, this.fieldValues, this.writes);
         this.expressions = new Expressions(this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this.members, this.assignments, this);
         this.elementLoops = new ElementLoops(this.places, this.lending, this.locals, this.current, this.flow, this.diagnostics);
+        this.returns = new Returns(fn, classes, this.places, this.locals, this.uses, this.diagnostics, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -149,14 +149,7 @@ class FunctionAnalysis implements Evaluation
 
     private analyse(): void
     {
-        if (this.fn['returnBorrow'])
-        {
-            const sources = returnSources(this.fn);
-            if (typeof sources === 'string')
-                this.diagnostics.report(sources, this.fn['loc']);
-            else
-                this.sources = sources;
-        }
+        this.returns.readSources();
         for (const parameter of this.fn['parameters'] as Node[])
         {
             const className = classNameOf(this.declarations.classes, parameter['declaredType']);
@@ -194,30 +187,6 @@ class FunctionAnalysis implements Evaluation
     }
 
     // --- returns ---
-
-    /** `return` in a function with a `borrow` return type: a reference into the parameters it names, and nothing else */
-    private returnReference(statement: Node): void
-    {
-        const returned = statement['value'];
-        const loan = returned ? this.borrowOf(returned) : undefined;
-        if (!loan)
-        {
-            this.value(returned);
-            this.diagnostics.error(statement, `'${this.fn['name']}' returns a borrow: this does not return one`);
-            return;
-        }
-        if ((this.fn['returnBorrow'] as Node)['exclusive'] && !loan.exclusive)
-        {
-            this.uses.needsExclusive(loan.owners);
-            this.diagnostics.error(returned, `'${this.fn['name']}' returns an exclusive borrow, not a readonly one`);
-        }
-        const through = isIdentifier(returned) ? ` through '${returned['name']}'` : '';
-        for (const owner of loan.owners)
-            if (!owner.startsWith('@'))
-                this.diagnostics.error(returned, `Returns a borrow of the local '${owner}'${through}, which is released when '${this.fn['name']}' returns`);
-            else if (this.sources.length && !this.sources.includes(owner.substring(1)))
-                this.diagnostics.error(returned, `Returns a borrow of '${owner.substring(1)}', which is not in the 'borrow(${this.sources.join(', ')})' of the return type${through && ` (returned${through})`}`);
-    }
 
     // --- control flow ---
 
@@ -312,19 +281,9 @@ class FunctionAnalysis implements Evaluation
                 return this.flow.jump(statement['statementKind'] === 'break' ? 'breaks' : 'continues', statement);
             }
             case 'return':
-            case 'throw': {
-                const returned = statement['value'];
-                if (statement['statementKind'] === 'return' && this.fn['returnBorrow'])
-                    this.returnReference(statement);
-                else
-                {
-                    if (returned && this.places.isReference(returned) && !this.locals.of(returned)?.info.copy)
-                        this.diagnostics.error(returned, `Returning a borrow needs a 'borrow' return type`);
-                    const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? sinkFor(this.declarations.classes, this.fn['returnType']) : undefined;
-                    this.value(returned ?? statement['expression'], false, sink?.expected ? sink : undefined);
-                }
+            case 'throw':
+                this.returns.evaluate(statement);
                 return this.flow.stop();
-            }
             case 'try':
                 this.flow.attempt(() => this.statement(statement['body']), () => this.statement(statement['catchBody']));
                 return this.statement(statement['finallyBody']);
