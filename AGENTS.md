@@ -27,11 +27,14 @@ It was written on 2026-11-12, on branch `move-narrowing-to-types`. `agent-guide/
     - With no extension the parser accepts nothing, and a toy second language compiles with its own extension only.
 
     What breaks the first two today is listed in `*.baseline.json`, which may only shrink. After removing violations: `pnpm architecture:shrink`. After a merge brings in violations already accepted on another branch: `pnpm architecture:reset`, and review that the diff adds only those.
-15. **One file, one responsibility, at most 500 lines.** You must be able to say what a file does in one sentence without "and".
-    - Put a new responsibility in a new file, named after what it does (`script-globals.ts`), not `utils.ts` or `helpers.ts`. Aim for under 300 lines.
-    - A `.ts` or `.tsn` file of `src/` over 500 lines, tests included, fails `src/test/architecture/ratchet.test.ts`. The files that were over it on 2026-12-23 are listed in `sizes.baseline.json` with their number of lines: they may only shrink. After making one smaller: `pnpm architecture:shrink`. Do not use `architecture:reset` to let a file grow.
-    - Do not split an existing file as a side effect of another task: do it in a commit of its own that changes no behaviour. Splitting a `.tsn` file can change the module order, so run `pnpm selfhost:check`.
 
+15. **One file, one responsibility.** You must be able to say what a file does in one sentence without "and".
+    - Put a new responsibility in a new file, named after what it does (`script-globals.ts`), not `utils.ts` or `helpers.ts`.
+    - Aim for under 300 lines. Above that, look for a second responsibility to move out; don't cut a file only to reach a number.
+    - Don't add a new responsibility to a file that is already over 500 lines: write it in its own file and call it from there.
+    - Don't split existing files as a side effect of another task. Report them, or do it in a separate commit that changes no behaviour.
+    - Tests follow the same rule: one test file per behaviour.
+    - A `.ts` or `.tsn` file of `src/` over 500 lines, tests included, fails `src/test/architecture/ratchet.test.ts`. The files already over it are listed in `sizes.baseline.json` and may only shrink. After making one smaller: `pnpm architecture:shrink`. Do not use `architecture:reset` to let a file grow.
 ---
 
 ## 1. What this project is
