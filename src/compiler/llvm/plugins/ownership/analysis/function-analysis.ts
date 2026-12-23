@@ -29,6 +29,7 @@ import { Clones } from './clones.js';
 import { Choices, isChoice } from './choices.js';
 import { NewValues } from './new-values.js';
 import { Values } from './values.js';
+import { Looks } from './looks.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -61,6 +62,7 @@ class FunctionAnalysis implements Evaluation
     private readonly choices: Choices;
     private readonly newValues: NewValues;
     private readonly values: Values;
+    private readonly looks: Looks;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -87,11 +89,17 @@ class FunctionAnalysis implements Evaluation
         this.choices = new Choices(classes, this.locals, this.flow, this);
         this.newValues = new NewValues(declarations, this.places, this.uses, this.diagnostics, this.clones, this.args, this);
         this.values = new Values(this.places, this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this);
+        this.looks = new Looks(this.places, this.locals, this.uses, this.diagnostics, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
     {
         return this.values.value(node, intoLocal, sink);
+    }
+
+    read(node: Node | undefined): void
+    {
+        this.looks.read(node);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -163,18 +171,6 @@ class FunctionAnalysis implements Evaluation
         this.statement(this.fn['body']);
     }
 
-    /** looks at a place without taking anything from it */
-    private look(node: Node): void
-    {
-        const root = rootOf(node);
-        if (this.locals.of(root))
-            this.uses.touch(root, 'read');
-        else if (root['type'] === 'call')
-            this.call(root);
-        else
-            this.evaluate(root);
-    }
-
     /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
     private bindReference(name: string, node: Node, value: Node | undefined): boolean
     {
@@ -234,25 +230,6 @@ class FunctionAnalysis implements Evaluation
 
     // --- expressions ---
 
-    /** an expression that only looks at the object: a condition, a comparison */
-    read(node: Node | undefined): void
-    {
-        if (!node)
-            return;
-        if (this.locals.of(node))
-            this.uses.touch(node, 'read');
-        else if (node['type'] === 'call')
-        {
-            const result = this.call(node);
-            if (!result)
-                this.diagnostics.discarded(node, this.places.resultClass(node));
-        }
-        else if (this.places.owningField(node))
-            this.look(node);
-        else
-            this.evaluate(node);
-    }
-
     evaluate(node: Node | undefined): void
     {
         if (!node)
@@ -277,7 +254,7 @@ class FunctionAnalysis implements Evaluation
         const owning = this.places.owningField(node);
         if (owning)
         {
-            this.look(node);
+            this.looks.look(node);
             this.diagnostics.shared(node, owning, `it cannot be taken out of the field '${memberName(node['member'])}': borrow it`);
             return;
         }
@@ -313,7 +290,7 @@ class FunctionAnalysis implements Evaluation
                             this.uses.keep(node, reference.owners);
                     }
                 else if (this.places.owningField(node['source']))
-                    this.look(node['source']);
+                    this.looks.look(node['source']);
                 else if (this.places.returnsBorrow(node['source']))
                 {
                     const result = this.call(node['source']);
