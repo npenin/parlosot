@@ -456,8 +456,14 @@ drop it here if it already passes.
     - [ ] Older, wrong output without an error: a class with a constrained parameter renames the `T` of the next class too. After `class Box<T extends Shape> { .. }`,
       `class Holder<T> { value: T; .. }` reads its values as objects: `new Holder<number>(5).value` prints `NaN`. Another parameter name, or `Holder` first,
       is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
+    - [ ] Older: a member found by `in` cannot be iterated ("for-of over this value is not supported"), while `t.items.size` compiles. With `interface A { items:
+      Map<string, number> }`, `interface B { name: string }`: `function show(t: A | B) { if ('items' in t) for (const [k, v] of t.items) console.log(k, v); }`.
+    - [ ] Older: `return a && f(a);` in a `void` function, where `f` gives nothing, does not compile ("Right operand of '&&' did not produce a value"):
+      `function note(n: number): void {} function g(n: number | undefined): void { return n && note(n); }`.
     - [ ] Older: an indexed type with a number is read as an array of that fixed length, as `u8[33]` is (`array-plugin.ts`): `typeof (x as Parameters<typeof f>[1])`,
       with `function f(a: string, b: number)` and `x: unknown = 3`, is `object`. A cast to such a type is therefore not checked for native values (`isUnresolvedIndex`).
+    - [ ] Open: `const h: Shape = make();`, with `make(): Set<string>` and `Shape` declared further down in the file, compiles and throws at run time (a parameter, a
+      return value, an element and a property are right).
     - [ ] Older, SILENT WRONG RESULT: `[2, 3].reduce((a, b) => a + b, 0)` is 2 in a program that declares its own `interface U`: `reduce<U>` takes it for its parameter.
     - [ ] Older, SILENT WRONG RESULT: an array variable stored in an `any[][]` keeps the element kind it was built with. `const b = [true, false]; const g: any[][] = [];
       g.push(b); g[0].push("a"); g[0][0] = "b"; const x: any = g;`: `typeof x[0][0]` and `typeof x[0][2]` are `boolean`, `string` in Node. (A literal pushed there is right.)

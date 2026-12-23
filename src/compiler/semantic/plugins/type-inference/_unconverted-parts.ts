@@ -2,8 +2,9 @@
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
 import type { DeclaredParameter } from './_callee-type-params.js';
-import { arrayLayoutOf, resolveTypeReference } from './_implicit-casts.js';
+import { arrayLayoutOf } from './_implicit-casts.js';
 import { isObjectConstraint, lookupObjectConstraint } from './_inheritance.js';
+import { lookupNamedType, resolveNamedType } from './_later-declaration.js';
 import { restIsElement } from './_rest-parameter.js';
 import { formatType, substituteTypeParams } from './_type-match.js';
 import { nullType, undefinedType, type ClassType, type FunctionType, type Type } from './_types.js';
@@ -29,7 +30,7 @@ const isAbsence = (type: Type<any>): boolean => type.kind === 'primitive' && (ty
 /** whether `target` (or what it is besides `undefined`) is an object type that declares members: values are then read by name */
 export function declaresMembers<Kind>(target: Type<Kind>, context: TypeInferenceContext<Kind>, depth = 0): boolean
 {
-    const resolved = resolveTypeReference(target, context);
+    const resolved = resolveNamedType(target, context);
     if (!resolved || depth > 4)
         return false;
     if (resolved.kind === 'union')
@@ -54,7 +55,7 @@ function typeArgumentsOf(type: Type<any> | undefined, context: TypeInferenceCont
             return [];
         if (current.typeArgs?.length)
             return current.typeArgs;
-        current = current.base ?? (current.name ? context.lookupVariable(current.name)?.type : undefined);
+        current = current.base ?? (current.name ? lookupNamedType(current.name, context) : undefined);
     }
     return [];
 }
@@ -68,7 +69,7 @@ function memberOf(type: Type<any> | undefined, name: string | number | Symbol, c
         const member = 'properties' in members ? members.properties.get(name) : undefined;
         if (member)
             return member.type;
-        current = current.kind === 'class' ? resolveTypeReference(current.superClass as Type<any> | undefined, context) : undefined;
+        current = current.kind === 'class' ? resolveNamedType(current.superClass as Type<any> | undefined, context) : undefined;
     }
     return undefined;
 }
@@ -91,7 +92,7 @@ function objectConstraintOf(name: string | undefined, typeParams: DeclaredParame
 {
     const registered = lookupObjectConstraint(name) as Type<any> | undefined;
     const declared = registered ? undefined : typeParams?.find(parameter => parameter.name === name)?.constraint;
-    return registered ?? (declared && isObjectConstraint(declared, other => context.lookupVariable(other)?.type) ? declared : undefined);
+    return registered ?? (declared && isObjectConstraint(declared, other => lookupNamedType(other, context)) ? declared : undefined);
 }
 
 /** Notes the parts of `expression` that nothing converts. Kept from the first time: a declaration then gives its own type to its initializer. */
@@ -185,7 +186,7 @@ function visited(walk: Walk, from: Type<any>, to: Type<any>, given: Type<any>[],
 function isUnresolvedIndex(type: Type<any>, context: TypeInferenceContext<any>): boolean
 {
     const { fixedLength, typeArgs } = type as { fixedLength?: number; typeArgs?: Type<any>[] };
-    return fixedLength !== undefined && !resolveTypeReference(typeArgs?.[0], context);
+    return fixedLength !== undefined && !resolveNamedType(typeArgs?.[0], context);
 }
 
 /**
@@ -212,7 +213,7 @@ function partsReadAsObjects(source: Type<any> | undefined, target: Type<any> | u
     const { context, parts, typeParams } = walk;
     if (!source || !target || source === target || depth > 12 || shortName(source, walk) === shortName(target, walk) || sameButForArguments(source, target, walk, depth) || isUnresolvedIndex(source, context))
         return;
-    const from = resolveTypeReference(source, context), to = resolveTypeReference(target, context);
+    const from = resolveNamedType(source, context), to = resolveNamedType(target, context);
     // `<T extends Shape>`: one copy of the function reads every `T` as an object
     const constraint = objectConstraintOf((target as { name?: string }).name, typeParams, context);
     if (from && (constraint || inside && declaresMembers(target, context)) && from.kind !== 'union' && from.kind !== 'typeParam' && !isObjectLike(from))
@@ -245,7 +246,7 @@ function partsReadAsObjects(source: Type<any> | undefined, target: Type<any> | u
     // a native container has its values as they are. (`Iterable<[string, Shape]>` for a map: one argument for its two)
     if (!isObjectLike(from) && (sameClass || to.kind !== 'class'))
     {
-        const entry = given.length > declared.length ? resolveTypeReference(declared[0], context) : undefined;
+        const entry = given.length > declared.length ? resolveNamedType(declared[0], context) : undefined;
         const stored = entry?.kind === 'tuple' ? entry.elements.map(element => element.type) : declared;
         if (given.length === stored.length)
             return stored.forEach((argument, index) => part(given[index], argument));

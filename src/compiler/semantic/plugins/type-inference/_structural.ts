@@ -1,8 +1,9 @@
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
 import { calleeTypeParams, withOwnNames } from './_callee-type-params.js';
-import { arrayLayoutOf, resolveTypeReference } from './_implicit-casts.js';
+import { arrayLayoutOf } from './_implicit-casts.js';
 import { findClassDeclaration } from './_inheritance.js';
+import { resolveNamedType } from './_later-declaration.js';
 import { formatType, substituteTypeParams } from './_type-match.js';
 import type { ClassType, Type } from './_types.js';
 import { declaresMembers, parameterAt, recordParts } from './_unconverted-parts.js';
@@ -46,13 +47,13 @@ export function markHeldStructurally<Kind>(expression: ExpressionLite, target: T
     recordParts(node, context.getType(expression as never) as Type<Kind> | undefined, target, context);
     // `const pair: [Shape, number] = [map, 1]`: each element is stored as its own type
     const literal = node.newType === '[';
-    const resolved = literal ? resolveTypeReference(target, context) : undefined;
+    const resolved = literal ? resolveNamedType(target, context) : undefined;
     if (resolved?.kind === 'tuple')
         node.init?.forEach((entry, index) => entry.source && markHeldStructurally(entry.source, resolved.elements[index]?.type, context));
     // `const shapes: Map<string, Shape> = new Map([['k', map]])`: the type arguments are those of the place
     if (node.callExpression && !node.callExpression.typeArgs?.length && target.kind === 'typeRef' && target.typeArgs?.length)
     {
-        const constructed = resolveTypeReference(target, context);
+        const constructed = resolveNamedType(target, context);
         const type = constructed?.kind === 'class' ? constructed : target.base?.kind === 'class' ? target.base : undefined;
         if (type)
             markConstructorArguments(node, node.callExpression.arguments as ExpressionLite[], type, target.typeArgs, context);
@@ -83,7 +84,7 @@ export function markElementArgument<Kind>(argument: ExpressionLite, parameter: T
     const receiver = call.source;
     // `parameter` has the type arguments of this call in place of `T extends Shape`: the callee's own signature says where `T` is
     const name = (call.method as { name?: string } | undefined)?.name;
-    const callee = resolveTypeReference((receiver || !name ? undefined : context.lookupVariable(name)?.type) ?? context.getType(call.method as never) as Type<Kind> | undefined, context);
+    const callee = resolveNamedType((receiver || !name ? undefined : context.lookupVariable(name)?.type) ?? context.getType(call.method as never) as Type<Kind> | undefined, context);
     if (callee?.kind === 'function')
     {
         const declared = withOwnNames(parameterAt(callee, call.arguments.indexOf(argument), context, receiver), calleeTypeParams(callee, receiver, context));
