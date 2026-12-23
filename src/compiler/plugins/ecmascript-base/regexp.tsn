@@ -1,15 +1,11 @@
 ///<reference path="../../../llvm.d.ts" />
 
-// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 'use native';
 
-import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { isContinuation } from './utf8.js';
-import { OP_BOL } from './regexp-program.js';
 import { patternOf } from './regexp-cache.js';
-import { Matcher } from './regexp-matcher.js';
+import { Matcher, NONE } from './regexp-matcher.js';
 
 // Runtime behind `RegExp` (literals `/x/g` become `new RegExp("x", "g")`): what a program sees of it. The pattern is compiled by
 // regexp-parser.tsn and run by regexp-matcher.tsn.
@@ -57,64 +53,55 @@ export class RegExp
         return "/" + this.source + "/" + this.flags;
     }
 
+    /** looks for the next match (from `lastIndex` with `g` or `y`) and moves `lastIndex` as `exec` does; the matcher then holds its groups */
+    private find(input: ECMAScriptString): boolean
+    {
+        const moves = this.global || this.sticky;
+        const start = moves ? this.lastIndex : 0;
+        // `lastIndex` counts characters, the matcher counts bytes
+        const found = start <= (input.length as number) && this.matcher.find(input, input.byteOffset((start < 0 ? 0 : start) as u32), this.sticky);
+        if (found)
+            this.matchIndex = input.charIndex(this.matcher.slot(0)) as number;
+        if (moves)
+            this.lastIndex = found ? input.charIndex(this.matcher.slot(1)) as number : 0;
+        return found;
+    }
+
+    /** group `index` of the match just found (0: the whole match), undefined when it took no part in it */
+    private group(input: ECMAScriptString, index: number): ECMAScriptString
+    {
+        const from = this.matcher.slot(index * 2);
+        const to = this.matcher.slot(index * 2 + 1);
+        if (from === NONE || to === NONE)
+            return undefined;
+        return input.byteRange(from, to);
+    }
+
+    /** what `exec` returns for the match just found */
+    private result(input: ECMAScriptString): RegExpExecArray
+    {
+        const result = new RegExpExecArray();
+        // (built as a class instance, not by the compiler's array code: it says itself that it is an array)
+        (result as ECMAScriptArray<ECMAScriptString>).header = 8 as u32;
+        result.index = this.matchIndex;
+        const last = this.matcher.program.groupCount;
+        for (let g = 0; g <= last; g++)
+            result.push(this.group(input, g));
+        return result;
+    }
+
     // `exec`: the groups as strings (index 0 = whole match) or undefined. `matchIndex` = `result.index`.
     exec(input: ECMAScriptString): RegExpExecArray
     {
         input = ECMAScriptString.text(input);
-        const matcher = this.matcher;
-        const program = matcher.program;
-        matcher.subject = input.buffer;
-        matcher.subjectLength = input.buffer.length as number;
-        let start = 0;
-        if (this.global || this.sticky)
-            start = this.lastIndex;
-        // `lastIndex` counts characters, the VM counts bytes
-        const characters = input.length as number;
-        let from = matcher.subjectLength + 1;
-        if (start <= characters)
-            from = input.byteOffset((start < 0 ? 0 : start) as u32) as number;
-        // a pattern starting with `^` (without the `m` flag) cannot match further on: no other start is worth trying
-        const startOnly = this.sticky || (!this.multiline && program.ops[1] === OP_BOL);
-        for (let s = from; s <= matcher.subjectLength; s++)
-        {
-            // no match starts inside a character
-            if (isContinuation(s, matcher.subject, matcher.subjectLength))
-                continue;
-            matcher.resetCaps();
-            const end = matcher.run(0, s);
-            if (end >= 0)
-            {
-                const result = new RegExpExecArray();
-                // (built as a class instance, not by the compiler's array code: it says itself that it is an array)
-                (result as ECMAScriptArray<ECMAScriptString>).header = 8 as u32;
-                const index = input.charIndex(s as u32) as number;
-                result.index = index;
-                for (let g = 0; g <= program.groupCount; g++)
-                {
-                    const a = program.caps[g * 2];
-                    const b = program.caps[g * 2 + 1];
-                    if (a >= 0 && b >= 0)
-                        result.push(input.byteRange(a as u32, b as u32));
-                    else
-                        result.push(undefined);
-                }
-                this.matchIndex = index;
-                if (this.global || this.sticky)
-                    this.lastIndex = input.charIndex(end as u32) as number;
-                return result;
-            }
-            if (startOnly)
-                break;
-        }
-        if (this.global || this.sticky)
-            this.lastIndex = 0;
-        return undefined;
+        if (!this.find(input))
+            return undefined;
+        return this.result(input);
     }
 
     test(input: ECMAScriptString): boolean
     {
-        const result = this.exec(input);
-        return result !== undefined;
+        return this.find(ECMAScriptString.text(input));
     }
 
     // every match from the start: the groups of each (a global scan whatever the flags; `lastIndex` and `global` are restored)
@@ -126,36 +113,44 @@ export class RegExp
         const saved = this.lastIndex;
         this.global = true;
         this.lastIndex = 0;
-        let found = this.exec(input);
-        while (found !== undefined)
+        while (this.find(input))
         {
-            out.push(found);
-            if (this.lastIndex === this.matchIndex)
-                this.lastIndex = this.lastIndex + 1;
-            found = this.exec(input);
+            out.push(this.result(input));
+            this.stepOverEmpty();
         }
         this.global = wasGlobal;
         this.lastIndex = saved;
         return out;
     }
 
+    /** after an empty match, the next search starts one character further */
+    private stepOverEmpty(): void
+    {
+        if (this.lastIndex === this.matchIndex)
+            this.lastIndex = this.lastIndex + 1;
+    }
+
     // `input.match(re)`: the groups of the first match, or all whole matches when the regex is global; undefined when nothing matches
     match(input: ECMAScriptString): ECMAScriptString[]
     {
         input = ECMAScriptString.text(input);
+        const saved = this.lastIndex;
         if (!this.global)
         {
-            const saved = this.lastIndex;
             const first = this.exec(input);
             this.lastIndex = saved;
             return first;
         }
-        const all = this.matchAll(input);
-        if (all.length === 0)
-            return undefined;
         const out: ECMAScriptString[] = [];
-        for (let i = 0; i < all.length; i++)
-            out.push(all[i][0]);
+        this.lastIndex = 0;
+        while (this.find(input))
+        {
+            out.push(this.group(input, 0));
+            this.stepOverEmpty();
+        }
+        this.lastIndex = saved;
+        if (out.length === 0)
+            return undefined;
         return out;
     }
 
@@ -163,34 +158,26 @@ export class RegExp
     search(input: ECMAScriptString): number
     {
         input = ECMAScriptString.text(input);
-        const saved = this.lastIndex;
-        const wasGlobal = this.global;
-        const wasSticky = this.sticky;
-        this.global = false;
-        this.sticky = false;
-        const found = this.exec(input);
-        this.global = wasGlobal;
-        this.sticky = wasSticky;
-        this.lastIndex = saved;
-        if (found === undefined)
+        if (!this.matcher.find(input, 0 as u32, false))
             return 0 - 1;
+        this.matchIndex = input.charIndex(this.matcher.slot(0)) as number;
         return this.matchIndex;
     }
 
-    // `$&` (the match), `$1`..`$9` (groups) and `$$` in a replacement string
-    private expand(replacement: ECMAScriptString, groups: ECMAScriptString[]): ECMAScriptString
+    // `$&` (the match), `$1`..`$9` (groups) and `$$` in a replacement string, for the match just found
+    private expand(replacement: ECMAScriptString, input: ECMAScriptString): ECMAScriptString
     {
+        const length = replacement.byteLength as number;
+        const groupCount = this.matcher.program.groupCount;
         let out: ECMAScriptString = "";
         let literalStart = 0;
-        const bytes = replacement.buffer;
-        const length = bytes.length as number;
         let i = 0;
         while (i < length)
         {
-            const c = bytes[i] as number;
+            const c = replacement.data[i as u32] as number;
             if (c === 36 && i + 1 < length)
             {
-                const n = bytes[i + 1] as number;
+                const n = replacement.data[(i + 1) as u32] as number;
                 let piece: ECMAScriptString = "";
                 let used = 0;
                 if (n === 36)
@@ -200,13 +187,14 @@ export class RegExp
                 }
                 else if (n === 38)
                 {
-                    piece = groups[0];
+                    piece = this.group(input, 0);
                     used = 2;
                 }
-                else if (n >= 49 && n <= 57 && n - 48 < groups.length)
+                else if (n >= 49 && n <= 57 && n - 48 <= groupCount)
                 {
-                    if (groups[n - 48] !== undefined)
-                        piece = groups[n - 48];
+                    const held = this.group(input, n - 48);
+                    if (held !== undefined)
+                        piece = held;
                     used = 2;
                 }
                 if (used > 0)
@@ -220,6 +208,9 @@ export class RegExp
             }
             i = i + 1;
         }
+        // nothing to expand: the text itself
+        if (literalStart === 0)
+            return replacement;
         return ECMAScriptString.concat(out, replacement.byteRange(literalStart as u32, length as u32));
     }
 
@@ -233,24 +224,19 @@ export class RegExp
         this.global = true;
         this.lastIndex = 0;
         let out: ECMAScriptString = "";
-        let copied = 0;
-        let found = this.exec(input);
-        while (found !== undefined)
+        let copied = 0 as u32;
+        while (this.find(input))
         {
-            const start = this.matchIndex;
-            const end = this.lastIndex;
-            out = ECMAScriptString.concat(out, input.slice(copied as u32, start as u32));
-            out = ECMAScriptString.concat(out, this.expand(replacement, found));
-            copied = end;
+            out = ECMAScriptString.concat(out, input.byteRange(copied, this.matcher.slot(0)));
+            out = ECMAScriptString.concat(out, this.expand(replacement, input));
+            copied = this.matcher.slot(1);
             if (!wasGlobal)
                 break;
-            if (end === start)
-                this.lastIndex = end + 1;
-            found = this.exec(input);
+            this.stepOverEmpty();
         }
         this.global = wasGlobal;
         this.lastIndex = saved;
-        return ECMAScriptString.concat(out, input.slice(copied as u32, input.length));
+        return ECMAScriptString.concat(out, input.byteRange(copied, input.byteLength));
     }
 
     // `input.split(re)`: the pieces between matches (an empty match splits nothing)
@@ -258,33 +244,23 @@ export class RegExp
     {
         input = ECMAScriptString.text(input);
         const out: ECMAScriptString[] = [];
-        const length = input.length as number;
         const wasGlobal = this.global;
         const saved = this.lastIndex;
         this.global = true;
         this.lastIndex = 0;
-        let copied = 0;
-        let found = this.exec(input);
-        while (found !== undefined)
+        let copied = 0 as u32;
+        while (this.find(input))
         {
-            const start = this.matchIndex;
-            const end = this.lastIndex;
-            if (end === start)
+            if (this.matcher.slot(0) !== this.matcher.slot(1))
             {
-                this.lastIndex = end + 1;
-                if (start >= length)
-                    break;
+                out.push(input.byteRange(copied, this.matcher.slot(0)));
+                copied = this.matcher.slot(1);
             }
-            else
-            {
-                out.push(input.slice(copied as u32, start as u32));
-                copied = end;
-            }
-            found = this.exec(input);
+            this.stepOverEmpty();
         }
         this.global = wasGlobal;
         this.lastIndex = saved;
-        out.push(input.slice(copied as u32, length as u32));
+        out.push(input.byteRange(copied, input.byteLength));
         return out;
     }
 }

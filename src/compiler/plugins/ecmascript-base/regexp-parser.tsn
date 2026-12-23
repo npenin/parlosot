@@ -20,7 +20,7 @@ export class PatternParser
     classes: CharacterClasses;
     groupCount: number;
     ignoreCase: boolean;
-    pattern: Uint8Array;
+    pattern: ECMAScriptString;
     patternLength: number;
     cursor: number;
 
@@ -28,8 +28,8 @@ export class PatternParser
     {
         this.ignoreCase = ignoreCase;
         this.cursor = 0;
-        this.pattern = source.buffer;
-        this.patternLength = source.buffer.length as number;
+        this.pattern = source;
+        this.patternLength = source.byteLength as number;
         this.program = new ProgramBuilder();
         this.classes = new CharacterClasses(ignoreCase);
         this.groupCount = 0;
@@ -54,7 +54,7 @@ export class PatternParser
     {
         if (this.cursor >= this.patternLength)
             return 0 - 1;
-        return this.pattern[this.cursor as u32] as number;
+        return this.pattern.data[this.cursor as u32] as number;
     }
 
     private fold(c: number): number
@@ -91,7 +91,7 @@ export class PatternParser
             this.parseAtom();
             // the other bytes of a non-ASCII character: a quantifier applies to all of them
             if (c >= 192)
-                while (isContinuation(this.cursor, this.pattern, this.patternLength))
+                while (isContinuation(this.cursor, this.pattern))
                     this.parseAtom();
             this.parseQuantifier(atomStart);
         }
@@ -224,9 +224,9 @@ export class PatternParser
     // the character at the cursor of the pattern, consumed
     private readCharacter(): number
     {
-        const value = codePoint(this.pattern, this.cursor, this.patternLength);
+        const value = codePoint(this.pattern, this.cursor);
         this.cursor++;
-        while (isContinuation(this.cursor, this.pattern, this.patternLength))
+        while (isContinuation(this.cursor, this.pattern))
             this.cursor++;
         return value;
     }
@@ -281,7 +281,7 @@ export class PatternParser
         {
             if (this.cursor + i >= this.patternLength)
                 return 0 - 1;
-            const d = this.hexDigit(this.pattern[(this.cursor + i) as u32] as number);
+            const d = this.hexDigit(this.pattern.data[(this.cursor + i) as u32] as number);
             if (d < 0)
                 return 0 - 1;
             value = value * 16 + d;
@@ -334,7 +334,7 @@ export class PatternParser
                 else
                     c = this.escapeValue(e);
             }
-            if (this.peek() === 45 && this.cursor + 1 < this.patternLength && this.pattern[(this.cursor + 1) as u32] !== 93)
+            if (this.peek() === 45 && this.cursor + 1 < this.patternLength && this.pattern.data[(this.cursor + 1) as u32] !== 93)
             {
                 this.cursor++;
                 let hi = this.readCharacter();
@@ -376,7 +376,7 @@ export class PatternParser
         {
             if (this.peek() === 63)
             {
-                const kind = this.pattern[(this.cursor + 1) as u32] as number;
+                const kind = this.pattern.data[(this.cursor + 1) as u32] as number;
                 if (kind === 58)
                 {
                     this.cursor = this.cursor + 2;

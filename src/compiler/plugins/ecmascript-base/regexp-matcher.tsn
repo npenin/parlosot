@@ -4,15 +4,19 @@
 'use native';
 
 import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
 import { isContinuation, codePoint } from './utf8.js';
 import { CompiledPattern, OP_CHAR, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_SPLIT, OP_SAVE, OP_LOOK, OP_JMP, OP_LOOKEND } from './regexp-program.js';
+
+/** a slot nothing was written to */
+export const NONE: u32 = 4294967295 as u32;
 
 // Runs a program (regexp-program.tsn): a backtracking VM over the UTF-8 BYTES of the subject. `.` and classes consume a whole character
 // (a code point). Case is ignored for ASCII letters only.
 export class Matcher
 {
     program: CompiledPattern;
-    subject: Uint8Array;
+    subject: ECMAScriptString;
     subjectLength: number;
 
     constructor(program: CompiledPattern)
@@ -21,11 +25,41 @@ export class Matcher
         this.subjectLength = 0;
     }
 
+    /**
+     * looks for a match that starts at byte `from` or, unless `onlyThere`, further on; the slots then hold where it and its groups are.
+     * A pattern starting with `^` (without the `m` flag) cannot match further on: no other start is worth trying.
+     */
+    find(subject: ECMAScriptString, from: u32, onlyThere: boolean): boolean
+    {
+        this.subject = subject;
+        this.subjectLength = subject.byteLength as number;
+        const startOnly = onlyThere || (!this.program.multiline && this.program.ops[1] === OP_BOL);
+        for (let s = from as number; s <= this.subjectLength; s++)
+        {
+            // no match starts inside a character
+            if (isContinuation(s, subject))
+                continue;
+            this.resetCaps();
+            if (this.run(0, s) >= 0)
+                return true;
+            if (startOnly)
+                break;
+        }
+        return false;
+    }
+
+    /** slot `index` of the match just found: the byte where group `index / 2` starts (even index) or ends (odd), `NONE` when it took no part */
+    slot(index: number): u32
+    {
+        const at = this.program.caps[index];
+        return at < 0 ? NONE : at as u32;
+    }
+
     // the position after the character that starts at byte `pos`
     private nextCharacter(pos: number): number
     {
         let next = pos + 1;
-        while (isContinuation(next, this.subject, this.subjectLength))
+        while (isContinuation(next, this.subject))
             next++;
         return next;
     }
@@ -41,12 +75,12 @@ export class Matcher
     {
         if (pos < 0 || pos >= this.subjectLength)
             return false;
-        const c = this.subject[pos as u32] as number;
+        const c = this.subject.data[pos as u32] as number;
         return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
     }
 
     // Returns the end position of a match of the program from `pc` at `pos`, or -1.
-    run(pcStart: number, posStart: number): number
+    private run(pcStart: number, posStart: number): number
     {
         let pc = pcStart;
         let pos = posStart;
@@ -57,7 +91,7 @@ export class Matcher
             {
                 if (pos >= this.subjectLength)
                     return 0 - 1;
-                if (this.fold(this.subject[pos as u32] as number) !== this.program.argA[pc])
+                if (this.fold(this.subject.data[pos as u32] as number) !== this.program.argA[pc])
                     return 0 - 1;
                 pos++;
                 pc++;
@@ -66,7 +100,7 @@ export class Matcher
             {
                 if (pos >= this.subjectLength)
                     return 0 - 1;
-                const c = this.subject[pos as u32] as number;
+                const c = this.subject.data[pos as u32] as number;
                 if (c === 10 || c === 13)
                     return 0 - 1;
                 pos = this.nextCharacter(pos);
@@ -76,20 +110,20 @@ export class Matcher
             {
                 if (pos >= this.subjectLength)
                     return 0 - 1;
-                if (this.program.classes.has(this.program.argA[pc], codePoint(this.subject, pos, this.subjectLength)) === (this.program.argB[pc] === 1))
+                if (this.program.classes.has(this.program.argA[pc], codePoint(this.subject, pos)) === (this.program.argB[pc] === 1))
                     return 0 - 1;
                 pos = this.nextCharacter(pos);
                 pc++;
             }
             else if (op === OP_BOL)
             {
-                if (pos !== 0 && !(this.program.multiline && this.subject[(pos - 1) as u32] === 10))
+                if (pos !== 0 && !(this.program.multiline && this.subject.data[(pos - 1) as u32] === 10))
                     return 0 - 1;
                 pc++;
             }
             else if (op === OP_EOL)
             {
-                if (pos !== this.subjectLength && !(this.program.multiline && this.subject[pos as u32] === 10))
+                if (pos !== this.subjectLength && !(this.program.multiline && this.subject.data[pos as u32] === 10))
                     return 0 - 1;
                 pc++;
             }
@@ -136,7 +170,7 @@ export class Matcher
         return 0 - 1;
     }
 
-    resetCaps(): void
+    private resetCaps(): void
     {
         for (let i = 0; i < this.program.caps.length; i++)
             this.program.caps[i] = 0 - 1;

@@ -19,12 +19,10 @@ let rememberedCount = 0;
 function hashOf(source: ECMAScriptString, flags: ECMAScriptString): number
 {
     let hash = 5381;
-    const bytes = source.buffer;
-    for (let i = 0 as u32; i < bytes.length; i++)
-        hash = (hash * 33 + (bytes[i] ?? 0)) % 1000000007;
-    const flagBytes = flags.buffer;
-    for (let i = 0 as u32; i < flagBytes.length; i++)
-        hash = (hash * 33 + (flagBytes[i] ?? 0)) % 1000000007;
+    for (let i = 0 as u32; i < source.byteLength; i++)
+        hash = (hash * 33 + (source.data[i] as number)) % 1000000007;
+    for (let i = 0 as u32; i < flags.byteLength; i++)
+        hash = (hash * 33 + (flags.data[i] as number)) % 1000000007;
     return hash;
 }
 
