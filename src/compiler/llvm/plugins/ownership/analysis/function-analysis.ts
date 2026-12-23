@@ -14,6 +14,7 @@ import { CurrentState } from './current-state.js';
 import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
 import { union, type Access, type Loan, type State } from './state.js';
+import { CallbackSignatures } from './callback-signatures.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -40,13 +41,13 @@ class FunctionAnalysis
     private readonly locals: Locals;
     private readonly flow: Flow;
     private readonly marks = new Marks();
-    private readonly callbackMethods = new WeakMap<Node, Method>();
     private readonly checkedCallbacks = new WeakSet<Node>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
     private sources: string[] = [];
 
     /** whether something needed more than a readonly borrow of `this` */
     private needsThis = false;
+    private readonly callbacks: CallbackSignatures;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly classes: Map<string, ClassInfo>, private readonly functions: Map<string, Node | null>,
@@ -55,6 +56,7 @@ class FunctionAnalysis
         this.diagnostics = new Diagnostics(classes, reportTo);
         this.locals = new Locals(fn, classes, this.current);
         this.flow = new Flow(this.current, this.locals);
+        this.callbacks = new CallbackSignatures(classes, functions);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -349,63 +351,10 @@ class FunctionAnalysis
         const target = className === undefined ? undefined : this.classes.get(className)!.methods.get(name);
         if (target?.node['ownershipCallback'])
         {
-            const called = this.callbackMethod(node, target);
+            const called = this.callbacks.methodCalled(node, target);
             return { fn: called.node, receiver, method: called };
         }
         return target && { fn: target.node, receiver, method: target };
-    }
-
-    /** the callback given to one of an owning array's methods, by the call `node` */
-    private callbackOf(node: Node): Node | undefined
-    {
-        if (node['method']?.['rewrittenFrom'] !== 'find')
-            return node['arguments'][0];
-        let callback: Node | undefined;
-        visit(node['method']['body'], inner =>
-        {
-            const method = inner['method'];
-            if (inner['type'] === 'call' && method && memberName(method['type'] === 'member' ? method['member'] : method) === 'findIndex')
-                callback = inner['arguments'][0];
-        });
-        return callback;
-    }
-
-    /**
-     * What this call of `target` is: its callback decides whether the array is lent exclusively, and for `map`, `flatMap`
-     * and `reduce` what comes back
-     */
-    private callbackMethod(node: Node, target: Method): Method
-    {
-        let called = this.callbackMethods.get(node);
-        if (called)
-            return called;
-        const callback = this.callbackOf(node);
-        const fn = callback && (isFunction(callback) ? callback : isIdentifier(callback) ? this.functions.get(callback['name']) ?? undefined : undefined);
-        const name = target.node['name'] as string;
-        // an element parameter borrows the array: readonly unless the callback says `borrow`
-        if (fn && isFunction(callback!))
-            for (const index of target.node['ownershipCallback'] as number[])
-            {
-                const parameter = fn['parameters'][index];
-                if (parameter && !parameter.borrow && classNameOf(this.classes, parameter.declaredType))
-                    parameter.borrow = 'shared';
-            }
-        const exclusive = target.exclusive || (target.node['ownershipCallback'] as number[]).some(index => fn?.['parameters'][index]?.borrow === 'exclusive');
-        const signature: Node = { ...target.node };
-        const returned = fn?.['returnType'] as Node | undefined;
-        const resultClass = classNameOf(this.classes, returned);
-        if (name === 'map' && isSole(this.classes, resultClass))
-            signature['returnType'] = { name: `${resultClass}[]` };
-        else if (name === 'flatMap' && isSole(this.classes, resultClass))
-            signature['returnType'] = { name: resultClass };
-        else if (name === 'reduce' && isSole(this.classes, resultClass))
-        {
-            signature['returnType'] = { name: resultClass };
-            signature['parameters'] = [{ name: 'initial', declaredType: { name: resultClass } }];
-        }
-        called = { ...target, node: signature, exclusive };
-        this.callbackMethods.set(node, called);
-        return called;
     }
 
     /**
@@ -414,7 +363,7 @@ class FunctionAnalysis
      */
     private checkCallback(node: Node, callee: Node): void
     {
-        const callback = this.callbackOf(node);
+        const callback = this.callbacks.callbackOf(node);
         const name = callee['name'] as string;
         const elements = callee['ownershipCallback'] as number[];
         const searched = callback?.['rewrittenFrom'] as string | undefined;
