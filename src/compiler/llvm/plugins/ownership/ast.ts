@@ -71,3 +71,19 @@ export function thisField(node: Node | undefined): string | undefined
 {
     return node?.['type'] === 'member' && node['source']?.name === 'this' ? node['member']?.value ?? node['member']?.name : undefined;
 }
+
+/** the class `new C(...)` makes an instance of; `undefined` for any other expression */
+export function createdClass(node: Node | undefined): string | undefined
+{
+    if (node?.['type'] !== 'instantiate')
+        return undefined;
+    const method = node['callExpression']?.method;
+    return method?.name ?? method?.value;
+}
+
+/** `a` in the call `a.m(...)` */
+export function receiverOf(call: Node): Node | undefined
+{
+    const method = call['method'];
+    return call['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+}

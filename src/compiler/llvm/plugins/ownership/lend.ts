@@ -4,7 +4,7 @@
  * `Lend$T$$with$R(h, f)`, and a `Lend<T>` is an instance of the class `Lend$T`.
  */
 import { runtimeFile } from '../../../../shared/source-root.js';
-import { isIdentifier, memberName, type Node } from './ast.js';
+import { isIdentifier, memberName, receiverOf, type Node } from './ast.js';
 
 const maker = /^Lend\$\$(run|of)\$(.+)$/;
 const user = /^Lend\$(.+?)\$\$(with|withMut)\$(.+)$/;
@@ -56,7 +56,7 @@ export function lendCall(node: Node | undefined, classOf: (receiver: Node) => st
     if (node?.['type'] !== 'call')
         return undefined;
     const method = node['method'];
-    const receiver: Node | undefined = node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+    const receiver = receiverOf(node);
     if (!receiver)
     {
         if (!isIdentifier(method))

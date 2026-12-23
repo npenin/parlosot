@@ -1,7 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, visit, type Node, type Report } from '../ast.js';
+import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, receiverOf, rootOf, thisField, visit, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
 import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
@@ -417,8 +417,7 @@ class FunctionAnalysis
      */
     private construct(node: Node): { className: string | undefined, dependencies: Loan | undefined }
     {
-        const method = node['callExpression']?.method;
-        const className: string = method?.name ?? method?.value;
+        const className = createdClass(node)!;
         const info = this.classes.get(className);
         const borrowed = this.arguments(node['callExpression'].arguments, info?.constructorNode);
         if (!info?.borrowFields.size)
@@ -439,7 +438,7 @@ class FunctionAnalysis
         }
         // `xs.find(f)` was rewritten into a function given `xs`
         const found = method?.['rewrittenFrom'] === 'find';
-        const receiver: Node | undefined = found ? node['arguments'][0] : node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+        const receiver: Node | undefined = found ? node['arguments'][0] : receiverOf(node);
         if (!receiver)
             return undefined;
         const className = this.placeClass(receiver);
@@ -787,9 +786,7 @@ class FunctionAnalysis
     {
         const value = argument['type'] === 'unary' && argument['operator'] === 'move' ? argument['operand'] : argument;
         const local = this.localOf(value);
-        const method = value['callExpression']?.method;
-        const className = local ? (local.ref ? undefined : local.className)
-            : value['type'] === 'instantiate' ? method?.name ?? method?.value : this.clonedClass(value);
+        const className = local ? (local.ref ? undefined : local.className) : createdClass(value) ?? this.clonedClass(value);
         const info = className === undefined ? undefined : this.classes.get(className);
         if (info && !info.copy && !isLend(className))
             this.error(argument, `'${name}' is not owned: it cannot be given ${local ? `'${value['name']}'` : `a new '${className}'`}, only copy values and pointers`);
@@ -799,7 +796,7 @@ class FunctionAnalysis
     private unknownReceiver(node: Node): void
     {
         const method = node['method'];
-        const receiver: Node | undefined = node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+        const receiver = receiverOf(node);
         const root = receiver && rootOf(receiver);
         const target = root && this.localOf(root);
         if (!target)
@@ -1105,8 +1102,7 @@ class FunctionAnalysis
         {
             const value = entry['source'] as Node;
             const source = value['type'] === 'unary' && value['operator'] === 'move' ? value['operand'] : value;
-            const method = source['callExpression']?.method;
-            const className = this.localOf(source)?.className ?? (source['type'] === 'instantiate' ? method?.name ?? method?.value : undefined);
+            const className = this.localOf(source)?.className ?? createdClass(source);
             if (element === undefined && isSole(this.classes, className) && this.classes.has(`${className}[]`))
                 element = className;
         }
