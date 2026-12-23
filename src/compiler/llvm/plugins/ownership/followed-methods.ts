@@ -1,4 +1,4 @@
-/** Finds the methods whose calls the checks follow. */
+/** Tells which functions and methods the checks follow when they are called. */
 import type { Node } from './ast.js';
 import type { ClassInfo, Method } from './class-info.js';
 import { isOwnedMap, mapMethods } from './owned-map.js';
@@ -29,4 +29,10 @@ export function collectMethods(classNodes: Node[], classes: Map<string, ClassInf
             }
     }
     return result;
+}
+
+/** whether its ownership of arguments and results is known: checked here, or trusted */
+export function isFollowed(checked: Set<Node>, callee: Node): boolean
+{
+    return checked.has(callee) || !!callee['ownershipTrusted'];
 }
