@@ -8,14 +8,16 @@ import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.
 import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
 import { Marks } from './marks.js';
-import { note, onLine, positionOf, unmarked } from './messages.js';
+import { note, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
 import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
-import { union, type Access, type Loan, type State } from './state.js';
+import { union, type Loan, type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
 import { Places, type BorrowField } from './places.js';
+import { Uses } from './uses.js';
+import { sinkFor, type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -23,19 +25,10 @@ const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);
 const comparisons = new Set(['==', '===', '!=', '!==', 'instanceof']);
 const logical = new Set(['&&', '||', '??']);
 
-/** where a value taken from an expression comes from: a new instance, a local, or unknown */
-type Origin = { from: 'new', className: string, dependencies?: Loan | undefined } | { from: 'local', name: string } | undefined;
-
-/** a destination that keeps a single owner; `expected`: the destructible class it is declared to take */
-type Sink = { expected?: string | undefined };
-
 /** what a borrowed argument (or receiver) points into */
 type Borrowed = { owners: Set<string>, parents: Set<string> };
 
-/** the value of an expression that is a reference; `from` names the reference it was handed on from */
-type Reference = Loan & { className: string, from?: string };
-
-class FunctionAnalysis
+class FunctionAnalysis implements Evaluation
 {
     private readonly diagnostics: Diagnostics;
     private readonly current = new CurrentState();
@@ -46,10 +39,9 @@ class FunctionAnalysis
     /** what a returned reference may point into, for a function with a `borrow` return type */
     private sources: string[] = [];
 
-    /** whether something needed more than a readonly borrow of `this` */
-    private needsThis = false;
     private readonly callbacks: CallbackSignatures;
     private readonly places: Places;
+    private readonly uses: Uses;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly classes: Map<string, ClassInfo>, private readonly functions: Map<string, Node | null>,
@@ -60,13 +52,14 @@ class FunctionAnalysis
         this.flow = new Flow(this.current, this.locals);
         this.callbacks = new CallbackSignatures(classes, functions);
         this.places = new Places(classes, functions, this.locals, this.callbacks);
+        this.uses = new Uses(this.locals, this.current, this.diagnostics, this.marks);
     }
 
     /** a dry run: nothing is written on the AST */
     changesThis(): boolean
     {
         this.analyse();
-        return this.needsThis;
+        return this.uses.changesThis;
     }
 
     run(): void
@@ -121,13 +114,6 @@ class FunctionAnalysis
         this.statement(this.fn['body']);
     }
 
-    /** where a value goes that keeps one owner, given the type it is declared with */
-    private sinkFor(type: Node | undefined): Sink
-    {
-        const className = classNameOf(this.classes, type);
-        return isSole(this.classes, className) ? { expected: className } : {};
-    }
-
     private clone(node: Node, className: string): Origin
     {
         const info = this.classes.get(className)!;
@@ -149,142 +135,11 @@ class FunctionAnalysis
     {
         const root = rootOf(node);
         if (this.locals.of(root))
-            this.touch(root, 'read');
+            this.uses.touch(root, 'read');
         else if (root['type'] === 'call')
             this.call(root);
         else
             this.evaluate(root);
-    }
-
-    // --- uses ---
-
-    /** the local named by `node` is used here: its value must still be there, and its borrow still valid */
-    private check(node: Node): void
-    {
-        const name = node['name'];
-        const use = positionOf(node);
-        const moved = this.current.moved(name);
-        if (moved)
-            this.diagnostics.error(node, `Use of moved value '${name}'${moved.at ? ` (moved${onLine(moved.at)})` : ''}`
-                + note(moved.at, `'${name}' is ${moved.how} here`, use)
-                + (use ? `\n  '${name}' is used here:` : ''));
-        const loan = this.current.loan(name);
-        const dead = loan?.dead;
-        if (dead)
-        {
-            const owner = unmarked(dead.owner);
-            const through = dead.through ? `, through '${dead.through}'` : '';
-            // the end of a block has no position of its own: point at what goes with it
-            const released = dead.what === 'released at the end of its scope';
-            this.diagnostics.error(node, `'${name}' borrows '${owner}', which was ${dead.what}${released ? '' : onLine(dead.at)} while borrowed`
-                + note(loan.at, `'${owner}' is borrowed ${loan.exclusive ? 'exclusively' : 'readonly'} here, by '${name}'${loan.via ? `, from '${loan.via}'` : ''}`)
-                + (released
-                    ? note(positionOf(this.locals.get(dead.owner)?.declaration), `'${owner}' is declared here, and goes out of scope with its block`)
-                    : note(dead.at, `'${owner}' is ${dead.what} here${through}`, use))
-                + (use ? `\n  '${name}' is used here:` : ''));
-        }
-    }
-
-    /** what the reference `name` points into, to end a message about it */
-    private describe(name: string): string
-    {
-        const loan = this.current.loan(name);
-        if (!loan)
-            return '';
-        if (loan.owners.size === 1 && loan.owners.has(`@${name}`))
-            return ` ('${name}' is a ${loan.exclusive ? 'exclusive' : 'readonly'} borrow parameter)`;
-        const owners = [...loan.owners].map(owner => `'${unmarked(owner)}'`).join(' or ');
-        return owners && ` ('${name}' borrows ${owners}${loan.at ? `, since line ${loan.at.line}` : ''})`;
-    }
-
-    /** something wants to change what `owners` point to, and only has a readonly borrow of it */
-    private needsExclusive(owners: Iterable<string> | undefined): void
-    {
-        if (new Set(owners).has('@this'))
-            this.needsThis = true;
-    }
-
-    /** a use of a local, owner or reference */
-    private touch(node: Node, what: Access): void
-    {
-        const name = node['name'];
-        this.check(node);
-        if (!this.locals.get(name)!.ref)
-            return this.current.access(name, what, node);
-        const loan = this.current.loan(name);
-        for (const owner of loan?.owners ?? [])
-            this.current.access(owner, what, node, this.current.lineage(name));
-    }
-
-    /** the value behind these owners may now be kept by someone: it can no longer be released */
-    private keep(node: Node, owners: Iterable<string>): void
-    {
-        const root = rootOf(node);
-        const used = isIdentifier(root) ? root['name'] as string : undefined;
-        for (const owner of owners)
-            if (owner.startsWith('@'))
-                this.diagnostics.error(node, `'${owner.substring(1)}' is borrowed: it cannot be kept, stored or captured, nor have a method called that may keep it${used && used !== unmarked(owner) ? ` (here through '${used}')` : ''}`);
-            else
-            {
-                const local = this.locals.get(owner)!;
-                if (local.info.sole)
-                    this.diagnostics.shared(node, local.className, `'${owner}' cannot be shared here (stored, captured, cast, or given to code that may keep it)`);
-                local.escapes = true;
-            }
-    }
-
-    private escape(node: Node, local: Local): void
-    {
-        if (local.info.sole && !local.ref)
-            this.diagnostics.shared(node, local.className, `'${node['name']}' cannot be shared here (stored, captured, cast, or given to code that may keep it)`);
-        this.touch(node, 'changed');
-        if (local.ref)
-            this.keep(node, this.current.loan(node['name'])?.owners ?? []);
-        else
-        {
-            local.escapes = true;
-            // whoever gets the value can read its borrow fields
-            if (this.holdsBorrows(local))
-                this.keep(node, this.closure(this.current.loan(node['name'])?.owners ?? []));
-        }
-    }
-
-    /** the value of a local is taken: moved out, or duplicated for a copy class */
-    private take(node: Node, local: Local, use: 'move' | 'drop', explicit: boolean = false): Origin
-    {
-        const copied = use === 'move' && local.info.copy;
-        if (local.ref && (!copied || explicit))
-        {
-            this.check(node);
-            this.diagnostics.error(node, `Cannot move out of a borrow ('${node['name']}')${this.describe(node['name'])}`);
-            return undefined;
-        }
-        const how = use === 'drop' ? 'dropped' : 'moved';
-        this.touch(node, copied ? 'read' : how);
-        this.marks.taken(node, node['name'], copied ? 'copy' : use);
-        if (!copied)
-            this.current.markMoved(node['name'], { how, at: positionOf(node) });
-        return { from: 'local', name: node['name'] };
-    }
-
-    // --- values holding borrows ---
-
-    /** an owner of a class with borrow fields */
-    private holdsBorrows(local: Local | undefined): boolean
-    {
-        return !!local && !local.ref && local.info.borrowFields.size > 0;
-    }
-
-    /** `owners` plus what the values among them borrow, transitively */
-    private closure(owners: Iterable<string>): Set<string>
-    {
-        const result = new Set(owners);
-        // a `Set` also visits what is added while it is iterated
-        for (const owner of result)
-            if (this.holdsBorrows(this.locals.get(owner)))
-                for (const dependency of this.current.loan(owner)?.owners ?? [])
-                    result.add(dependency);
-        return result;
     }
 
     /**
@@ -322,7 +177,7 @@ class FunctionAnalysis
                 if (!local)
                     return;
                 if (searched)
-                    this.touch(inner, 'read');
+                    this.uses.touch(inner, 'read');
                 else if (local.ref || !local.info.copy)
                     this.diagnostics.error(inner, `A callback cannot capture '${inner['name']}': only copy values`);
             });
@@ -347,11 +202,11 @@ class FunctionAnalysis
     private readField(node: Node, field: BorrowField): Reference
     {
         const root = rootOf(node);
-        this.touch(root, 'read');
+        this.uses.touch(root, 'read');
         const holder = root['name'];
         const own = this.current.loan(holder)?.owners ?? [];
         // through a reference, the value referred to; through the value itself, what it borrows
-        const owners = this.closure(field.local.ref ? own : [holder, ...own]);
+        const owners = this.uses.closure(field.local.ref ? own : [holder, ...own]);
         if (!field.local.ref)
             owners.delete(holder);
         const exclusive = field.exclusive && (!field.local.ref || !!this.current.loan(holder)?.exclusive);
@@ -374,7 +229,7 @@ class FunctionAnalysis
             const reference = field ? this.readField(node, field) : this.call(node);
             if (reference && exclusive && !reference.exclusive)
             {
-                this.needsExclusive(reference.owners);
+                this.uses.needsExclusive(reference.owners);
                 this.diagnostics.error(node, refusal ?? 'Cannot borrow exclusively through a readonly borrow');
             }
             return reference && { ...reference, exclusive };
@@ -387,25 +242,25 @@ class FunctionAnalysis
         const local = this.locals.of(node)!;
         const name = node['name'];
         const current = this.current.loan(name);
-        this.check(node);
+        this.uses.check(node);
         if (local.ref && exclusive && !current?.exclusive)
         {
-            this.needsExclusive(current?.owners);
-            this.diagnostics.error(node, (refusal ?? `Cannot borrow '${name}' exclusively: it is a readonly borrow`) + this.describe(name));
+            this.uses.needsExclusive(current?.owners);
+            this.diagnostics.error(node, (refusal ?? `Cannot borrow '${name}' exclusively: it is a readonly borrow`) + this.uses.describe(name));
         }
         const owners = new Set(local.ref ? current?.owners : [name]);
         const parents = this.current.lineage(name);
         for (const owner of owners)
             this.current.access(owner, exclusive && !reserve ? 'borrowed again' : 'read', node, parents);
         // a reference to a value holding borrows needs what it borrows too
-        return { owners: this.closure(owners), exclusive, className: local.className, parents, ...(local.ref ? { from: name, via: name } : {}) };
+        return { owners: this.uses.closure(owners), exclusive, className: local.className, parents, ...(local.ref ? { from: name, via: name } : {}) };
     }
 
     /**
      * The reference an expression makes: `borrow x`, a reference handed on by name, the result of a function returning
      * a borrow, or a choice between those. `undefined`, with nothing evaluated, when it is none of them.
      */
-    private borrowOf(node: Node): Reference | undefined
+    borrowOf(node: Node): Reference | undefined
     {
         if (!this.places.isReference(node))
             return undefined;
@@ -464,7 +319,7 @@ class FunctionAnalysis
         if (!local)
         {
             // an untracked alias
-            this.keep(node, loan.owners);
+            this.uses.keep(node, loan.owners);
             return true;
         }
         local.ref = true;
@@ -487,7 +342,7 @@ class FunctionAnalysis
         }
     }
 
-    private call(node: Node): Reference | undefined
+    call(node: Node): Reference | undefined
     {
         const lend = this.places.lendCall(node);
         if (lend)
@@ -527,7 +382,7 @@ class FunctionAnalysis
         const className = classNameOf(this.classes, callee['returnType']);
         if (!className)
         {
-            this.keep(node, owners);
+            this.uses.keep(node, owners);
             return undefined;
         }
         return { owners, parents: union(from.map(value => value?.parents)), exclusive: callee['returnBorrow'].exclusive, className };
@@ -567,18 +422,18 @@ class FunctionAnalysis
             if (target.info.fields.has(field) && !target.info.borrowFields.has(field))
             {
                 if (first === root || target.info.scalarFields.has(field))
-                    return this.touch(root!, 'read');
+                    return this.uses.touch(root!, 'read');
                 const loan = this.current.loan(root!['name']);
                 if (!loan?.exclusive)
                 {
-                    this.needsExclusive(loan?.owners);
-                    this.diagnostics.error(root!, `Cannot call a method through the readonly borrow '${root!['name']}': it may change it${this.describe(root!['name'])}`);
+                    this.uses.needsExclusive(loan?.owners);
+                    this.diagnostics.error(root!, `Cannot call a method through the readonly borrow '${root!['name']}': it may change it${this.uses.describe(root!['name'])}`);
                 }
-                return this.touch(root!, 'changed');
+                return this.uses.touch(root!, 'changed');
             }
         }
         // an unknown method may keep the object
-        this.escape(root!, target);
+        this.uses.escape(root!, target);
     }
 
     /**
@@ -648,13 +503,13 @@ class FunctionAnalysis
                 this.diagnostics.error(argument, `Cannot move out of a borrow: parameter '${parameter?.name}' takes ownership`);
             else if (parameter.borrow === 'exclusive' && !loan.exclusive)
             {
-                this.needsExclusive(loan.owners);
-                const hint = isBorrow(argument) ? `: write 'borrow' instead of 'borrow readonly'` : this.describe(argument['name']);
+                this.uses.needsExclusive(loan.owners);
+                const hint = isBorrow(argument) ? `: write 'borrow' instead of 'borrow readonly'` : this.uses.describe(argument['name']);
                 this.diagnostics.error(argument, `Parameter '${parameter.name}' needs an exclusive borrow, not a readonly one${hint}`);
             }
             // only a parameter whose uses are checked is known not to keep what it is given
             else if (!this.isChecked(callee, parameter))
-                this.keep(argument, loan.owners);
+                this.uses.keep(argument, loan.owners);
             if (parameter)
                 borrowed.set(parameter.name, { owners: loan.owners, parents: loan.parents ?? new Set() });
             hold(argument, { owners: loan.owners, exclusive: parameter?.borrow ? parameter.borrow === 'exclusive' : loan.exclusive, parents: loan.parents, at: positionOf(argument) }, false);
@@ -709,7 +564,7 @@ class FunctionAnalysis
         }
         if ((this.fn['returnBorrow'] as Node)['exclusive'] && !loan.exclusive)
         {
-            this.needsExclusive(loan.owners);
+            this.uses.needsExclusive(loan.owners);
             this.diagnostics.error(returned, `'${this.fn['name']}' returns an exclusive borrow, not a readonly one`);
         }
         const through = isIdentifier(returned) ? ` through '${returned['name']}'` : '';
@@ -723,7 +578,7 @@ class FunctionAnalysis
     // --- expressions ---
 
     /** an expression whose value is taken (initializer, argument, returned value, ...) */
-    private value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
+    value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
     {
         if (!node)
             return undefined;
@@ -732,14 +587,14 @@ class FunctionAnalysis
         {
             if (local.info.sole && !local.ref && !sink)
                 this.diagnostics.shared(node, local.className, `'${node['name']}' cannot be given away here, only to a local, an owned field, an owned parameter or the caller`);
-            if (this.holdsBorrows(local) && !intoLocal)
+            if (this.uses.holdsBorrows(local) && !intoLocal)
             {
                 // first, as only one error is reported per node and this one says what to change
                 this.diagnostics.error(node, `'${node['name']}' holds borrows: it can only be kept in a local or lent, not passed, returned or stored yet`);
-                this.escape(node, local);
+                this.uses.escape(node, local);
                 return undefined;
             }
-            return this.take(node, local, 'move');
+            return this.uses.take(node, local, 'move');
         }
         if (this.places.borrowField(node))
         {
@@ -764,11 +619,11 @@ class FunctionAnalysis
         if (node['type'] === 'unary' && node['operator'] === 'move')
         {
             const moved = this.locals.of(node['operand']);
-            if (!moved || this.holdsBorrows(moved))
+            if (!moved || this.uses.holdsBorrows(moved))
                 return this.value(node['operand'], intoLocal, sink);
             if (moved.info.sole && !moved.ref && !sink)
                 this.diagnostics.shared(node['operand'], moved.className, `'${node['operand']['name']}' cannot be given away here, only to a local, an owned field, an owned parameter or the caller`);
-            return this.take(node['operand'], moved, 'move', true);
+            return this.uses.take(node['operand'], moved, 'move', true);
         }
         if (this.places.returnsBorrow(node))
         {
@@ -793,7 +648,7 @@ class FunctionAnalysis
             if (dependencies && !intoLocal)
             {
                 this.diagnostics.error(node, `A '${className}' holds borrows: it can only be kept in a local, not passed, returned or stored yet`);
-                this.keep(node, dependencies.owners);
+                this.uses.keep(node, dependencies.owners);
             }
             if (isSole(this.classes, className) && !sink)
                 this.diagnostics.shared(node, className!, 'this new one would have no owner here: bind it to a local first');
@@ -875,12 +730,12 @@ class FunctionAnalysis
     }
 
     /** an expression that only looks at the object: a condition, a comparison */
-    private read(node: Node | undefined): void
+    read(node: Node | undefined): void
     {
         if (!node)
             return;
         if (this.locals.of(node))
-            this.touch(node, 'read');
+            this.uses.touch(node, 'read');
         else if (node['type'] === 'call')
         {
             const result = this.call(node);
@@ -893,33 +748,24 @@ class FunctionAnalysis
             this.evaluate(node);
     }
 
-    private evaluate(node: Node | undefined): void
+    evaluate(node: Node | undefined): void
     {
         if (!node)
             return;
         const local = this.locals.of(node);
         // a use this analysis does not know: the pointer may be kept
         if (local)
-            return this.escape(node, local);
+            return this.uses.escape(node, local);
 
         if (isFunction(node))
-        {
-            // a closure captures the pointer and may outlive the scope, whatever it does with it
-            visit(node['body'], inner =>
-            {
-                const captured = this.locals.of(inner);
-                if (captured)
-                    this.escape(inner, captured);
-            });
-            return;
-        }
+            return this.uses.capture(node);
 
         if (this.places.borrowField(node))
         {
             // an unknown use of what a field borrows
             const reference = this.borrowOf(node);
             if (reference)
-                this.keep(node, reference.owners);
+                this.uses.keep(node, reference.owners);
             return;
         }
 
@@ -939,7 +785,7 @@ class FunctionAnalysis
                 if (target)
                 {
                     const field = member?.value ?? member?.name;
-                    this.touch(node['source'], 'read');
+                    this.uses.touch(node['source'], 'read');
                     // an owner: anything but a scalar field can hand a pointer on. A reference: only a method can hand on the object
                     if (!target.ref && !target.info.scalarFields.has(field))
                     {
@@ -949,14 +795,14 @@ class FunctionAnalysis
                         target.escapes = true;
                     }
                     if (target.ref && !target.info.fields.has(field))
-                        this.keep(node['source'], this.current.loan(node['source']['name'])?.owners ?? []);
+                        this.uses.keepBorrowed(node['source']);
                 }
                 else if (this.places.borrowField(node['source']))
                     // reading through a borrow field: only a method could hand the object on
                     {
                         const reference = this.borrowOf(node['source']);
                         if (reference && !this.classes.get(reference.className)!.fields.has(member?.value ?? member?.name))
-                            this.keep(node, reference.owners);
+                            this.uses.keep(node, reference.owners);
                     }
                 else if (this.places.owningField(node['source']))
                     this.look(node['source']);
@@ -965,7 +811,7 @@ class FunctionAnalysis
                     const result = this.call(node['source']);
                     // reading a field of the result is fine, a method of it may keep it
                     if (result && !this.classes.get(result.className)!.fields.has(memberName(member)))
-                        this.keep(node, result.owners);
+                        this.uses.keep(node, result.owners);
                 }
                 else
                     this.evaluate(node['source']);
@@ -976,7 +822,7 @@ class FunctionAnalysis
             case 'call': {
                 const result = this.call(node);
                 if (result)
-                    this.keep(node, result.owners);
+                    this.uses.keep(node, result.owners);
                 else
                     this.diagnostics.discarded(node, this.places.resultClass(node));
                 return;
@@ -985,7 +831,7 @@ class FunctionAnalysis
                 const { className, dependencies } = this.construct(node);
                 this.diagnostics.discarded(node, className);
                 if (dependencies)
-                    this.keep(node, dependencies.owners);
+                    this.uses.keep(node, dependencies.owners);
                 return;
             }
             case 'new':
@@ -1058,11 +904,9 @@ class FunctionAnalysis
             if (local.ref)
                 this.diagnostics.error(node, `'${target['name']}' is a borrow: it can only be assigned another borrow`);
             const origin = this.value(node['right'], !local.ref, local.ref ? undefined : local.info.sole ? { expected: local.className } : {});
-            const dependencies = this.dependenciesOf(origin);
+            const dependencies = this.uses.dependenciesOf(origin);
             this.addOrigin(local, origin);
-            this.current.access(target['name'], 'changed', target);
-            this.marks.assigned(node, target['name']);
-            this.current.markPresent(target['name']);
+            this.uses.replace(node, target);
             if (dependencies)
                 this.current.setLoan(target['name'], { ...dependencies, at: positionOf(node) });
             return;
@@ -1113,7 +957,7 @@ class FunctionAnalysis
                 const reference = this.borrowOf(step);
                 if (!reference?.exclusive)
                 {
-                    this.needsExclusive(reference?.owners);
+                    this.uses.needsExclusive(reference?.owners);
                     this.diagnostics.error(root!, 'Cannot write through a readonly borrow field');
                 }
                 return;
@@ -1123,10 +967,10 @@ class FunctionAnalysis
         const loan = this.current.loan(root!['name']);
         if (written.ref && loan?.exclusive === false)
         {
-            this.needsExclusive(loan.owners);
-            this.diagnostics.error(root!, `Cannot write through the readonly borrow '${root!['name']}'${this.describe(root!['name'])}`);
+            this.uses.needsExclusive(loan.owners);
+            this.diagnostics.error(root!, `Cannot write through the readonly borrow '${root!['name']}'${this.uses.describe(root!['name'])}`);
         }
-        this.touch(root!, 'changed');
+        this.uses.touch(root!, 'changed');
     }
 
     /** `this.field = parameter` in a constructor: the new value may keep what its borrow parameters point to */
@@ -1229,7 +1073,7 @@ class FunctionAnalysis
                     const local = this.locals.of(expression.operand);
                     if (local)
                     {
-                        this.take(expression.operand, local, 'drop', true);
+                        this.uses.take(expression.operand, local, 'drop', true);
                         return;
                     }
                 }
@@ -1302,7 +1146,7 @@ class FunctionAnalysis
                 {
                     if (returned && this.places.isReference(returned) && !this.locals.of(returned)?.info.copy)
                         this.diagnostics.error(returned, `Returning a borrow needs a 'borrow' return type`);
-                    const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? this.sinkFor(this.fn['returnType']) : undefined;
+                    const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? sinkFor(this.classes, this.fn['returnType']) : undefined;
                     this.value(returned ?? statement['expression'], false, sink?.expected ? sink : undefined);
                 }
                 return this.flow.stop();
@@ -1315,15 +1159,6 @@ class FunctionAnalysis
         }
     }
 
-    /** what a value taken into a local borrows: from `new`, or moved along with another local */
-    private dependenciesOf(origin: Origin): Loan | undefined
-    {
-        if (origin?.from === 'new')
-            return origin.dependencies;
-        const loan = origin?.from === 'local' && this.holdsBorrows(this.locals.get(origin.name)) ? this.current.loan(origin.name) : undefined;
-        return loan && { owners: loan.owners, parents: loan.parents, exclusive: loan.exclusive };
-    }
-
     private declaration(statement: Node): void
     {
         const initializer = statement['initializer'];
@@ -1333,8 +1168,8 @@ class FunctionAnalysis
         const declared = classNameOf(this.classes, statement['declaredType']);
         if (!initializer && isSole(this.classes, declared))
             this.diagnostics.shared(statement, declared!, `'${name}' needs a value where it is declared (null will do)`);
-        const origin = this.value(initializer, true, this.sinkFor(statement['declaredType']));
-        const dependencies = this.dependenciesOf(origin);
+        const origin = this.value(initializer, true, sinkFor(this.classes, statement['declaredType']));
+        const dependencies = this.uses.dependenciesOf(origin);
         const className = origin?.from === 'new' ? origin.className
             : origin?.from === 'local' ? this.locals.get(origin.name)!.className
                 : classNameOf(this.classes, statement['declaredType']);
@@ -1344,7 +1179,7 @@ class FunctionAnalysis
         if (!local)
         {
             if (dependencies)
-                this.keep(statement, dependencies.owners);
+                this.uses.keep(statement, dependencies.owners);
             if (isSole(this.classes, className))
                 this.diagnostics.shared(statement, className, `'${String(name)}' is declared twice, and cannot be tracked under a reused name`);
             return;
