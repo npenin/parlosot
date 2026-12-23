@@ -31,6 +31,7 @@ import { NewValues } from './new-values.js';
 import { Values } from './values.js';
 import { Looks } from './looks.js';
 import { Members } from './members.js';
+import { ReferenceBindings } from './reference-bindings.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -65,6 +66,7 @@ class FunctionAnalysis implements Evaluation
     private readonly values: Values;
     private readonly looks: Looks;
     private readonly members: Members;
+    private readonly referenceBindings: ReferenceBindings;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -93,6 +95,7 @@ class FunctionAnalysis implements Evaluation
         this.values = new Values(this.places, this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this);
         this.looks = new Looks(this.places, this.locals, this.uses, this.diagnostics, this);
         this.members = new Members(classes, this.places, this.locals, this.uses, this.diagnostics, this.looks, this);
+        this.referenceBindings = new ReferenceBindings(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -172,37 +175,6 @@ class FunctionAnalysis implements Evaluation
             this.current.setLoan('this', { owners: new Set(['@this']), exclusive: this.method ? this.method.exclusive : true });
         }
         this.statement(this.fn['body']);
-    }
-
-    /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
-    private bindReference(name: string, node: Node, value: Node | undefined): boolean
-    {
-        if (!this.places.isReference(value))
-            return false;
-        const loan = this.borrowOf(value!);
-        if (!loan)
-            return true;
-        // an exclusive reference is not duplicated: handing it on by name empties the one it came from
-        if (isIdentifier(value) && loan.exclusive)
-            this.current.markMoved(loan.from!, { how: `handed on to '${name}' (an exclusive borrow is not duplicated)`, at: positionOf(value) });
-
-        const existing = this.locals.get(name);
-        if (existing && !existing.ref)
-        {
-            this.diagnostics.error(node, `'${name}' owns its value: it cannot hold a borrow`);
-            return true;
-        }
-        const local = existing ?? this.locals.declare(name, loan.className);
-        if (!local)
-        {
-            // an untracked alias
-            this.uses.keep(node, loan.owners);
-            return true;
-        }
-        local.ref = true;
-        this.current.markPresent(name);
-        this.current.setLoan(name, { owners: loan.owners, exclusive: loan.exclusive, parents: loan.parents, via: loan.via, at: positionOf(value) });
-        return true;
     }
 
     // --- returns ---
@@ -303,7 +275,7 @@ class FunctionAnalysis implements Evaluation
     {
         const target = node['left'];
         const local = this.locals.of(target);
-        if (isIdentifier(target) && this.bindReference(target['name'], node, node['right']))
+        if (isIdentifier(target) && this.referenceBindings.bind(target['name'], node, node['right']))
             return;
         if (local)
         {
@@ -569,7 +541,7 @@ class FunctionAnalysis implements Evaluation
     {
         const initializer = statement['initializer'];
         const name = statement['name'];
-        if (typeof name === 'string' && this.bindReference(name, statement, initializer))
+        if (typeof name === 'string' && this.referenceBindings.bind(name, statement, initializer))
             return;
         const declared = classNameOf(this.declarations.classes, statement['declaredType']);
         if (!initializer && isSole(this.declarations.classes, declared))
