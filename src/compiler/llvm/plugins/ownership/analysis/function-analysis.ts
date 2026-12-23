@@ -1,10 +1,10 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from '../ast.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, visit, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
 import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
-import type { ClassInfo, Method } from '../class-info.js';
+import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { countDeclarations } from './declared-names.js';
@@ -105,18 +105,18 @@ class FunctionAnalysis
         }
         for (const parameter of this.fn['parameters'] as Node[])
         {
-            const className = this.classNameOf(parameter['declaredType']);
+            const className = classNameOf(this.classes, parameter['declaredType']);
             if (!className)
                 continue;
             const local = this.declare(parameter['name'], className);
             if (!local)
             {
-                if (this.isSole(className) && !parameter['borrow'])
+                if (isSole(this.classes, className) && !parameter['borrow'])
                     this.report(`'${parameter['name']}' is declared twice: a '${className}' cannot be tracked under a reused name`, parameter['loc'] ?? this.fn['loc']);
                 continue;
             }
             // a destructible value given by value is this function's to destroy
-            if (this.isSole(className) && !parameter['borrow'])
+            if (isSole(this.classes, className) && !parameter['borrow'])
                 local.declaration = parameter;
             else
                 local.unknownOrigin = true;
@@ -140,12 +140,6 @@ class FunctionAnalysis
         this.statement(this.fn['body']);
     }
 
-    private classNameOf(type: Node | undefined): string | undefined
-    {
-        const name = typeName(type);
-        return name !== undefined && this.classes.has(name) ? name : undefined;
-    }
-
     /** Starts tracking a name. A shadowed name is left alone: the analysis follows names, not bindings. */
     private declare(name: unknown, className: string): Local | undefined
     {
@@ -158,16 +152,11 @@ class FunctionAnalysis
         return local;
     }
 
-    private isSole(className: string | undefined): boolean
-    {
-        return className !== undefined && !!this.classes.get(className)?.sole;
-    }
-
     /** where a value goes that keeps one owner, given the type it is declared with */
     private sinkFor(type: Node | undefined): Sink
     {
-        const className = this.classNameOf(type);
-        return this.isSole(className) ? { expected: className } : {};
+        const className = classNameOf(this.classes, type);
+        return isSole(this.classes, className) ? { expected: className } : {};
     }
 
     private shared(node: Node, className: string, why: string): void
@@ -224,7 +213,7 @@ class FunctionAnalysis
     /** a call or `new` whose result nothing takes: a destructible one would never be destroyed */
     private discarded(node: Node, className: string | undefined): void
     {
-        if (this.isSole(className))
+        if (isSole(this.classes, className))
             this.shared(node, className!, `bind this one to a local first`);
     }
 
@@ -496,18 +485,18 @@ class FunctionAnalysis
             for (const index of target.node['ownershipCallback'] as number[])
             {
                 const parameter = fn['parameters'][index];
-                if (parameter && !parameter.borrow && this.classNameOf(parameter.declaredType))
+                if (parameter && !parameter.borrow && classNameOf(this.classes, parameter.declaredType))
                     parameter.borrow = 'shared';
             }
         const exclusive = target.exclusive || (target.node['ownershipCallback'] as number[]).some(index => fn?.['parameters'][index]?.borrow === 'exclusive');
         const signature: Node = { ...target.node };
         const returned = fn?.['returnType'] as Node | undefined;
-        const resultClass = this.classNameOf(returned);
-        if (name === 'map' && this.isSole(resultClass))
+        const resultClass = classNameOf(this.classes, returned);
+        if (name === 'map' && isSole(this.classes, resultClass))
             signature['returnType'] = { name: `${resultClass}[]` };
-        else if (name === 'flatMap' && this.isSole(resultClass))
+        else if (name === 'flatMap' && isSole(this.classes, resultClass))
             signature['returnType'] = { name: resultClass };
-        else if (name === 'reduce' && this.isSole(resultClass))
+        else if (name === 'reduce' && isSole(this.classes, resultClass))
         {
             signature['returnType'] = { name: resultClass };
             signature['parameters'] = [{ name: 'initial', declaredType: { name: resultClass } }];
@@ -552,7 +541,7 @@ class FunctionAnalysis
         for (const index of elements)
         {
             const parameter = fn['parameters'][index];
-            if (parameter && !parameter.borrow && this.isSole(this.classNameOf(parameter.declaredType)))
+            if (parameter && !parameter.borrow && isSole(this.classes, classNameOf(this.classes, parameter.declaredType)))
                 this.error(callback!, `'${fn['name']}' takes ownership of '${parameter.name}': as a callback of '${name}' it can only borrow it`);
         }
     }
@@ -580,7 +569,7 @@ class FunctionAnalysis
             const name = elementClass(info, node['member']) ?? info?.borrowFields.get(field)?.className ?? info?.fieldClasses.get(field);
             return name !== undefined && this.classes.has(name) ? name : undefined;
         }
-        return this.returnsBorrow(node) ? this.classNameOf(this.calleeOf(node)!.fn['returnType']) : undefined;
+        return this.returnsBorrow(node) ? classNameOf(this.classes, this.calleeOf(node)!.fn['returnType']) : undefined;
     }
 
     /** whether the value of this expression is a reference */
@@ -743,7 +732,7 @@ class FunctionAnalysis
         else if (call.op === 'of')
         {
             const held = lentType(call.result);
-            this.value(node['arguments'][0], false, this.isSole(held) ? { expected: held } : undefined);
+            this.value(node['arguments'][0], false, isSole(this.classes, held) ? { expected: held } : undefined);
         }
     }
 
@@ -757,7 +746,7 @@ class FunctionAnalysis
         }
         const resolved = this.calleeOf(node);
         const callee = resolved?.fn;
-        if (resolved?.method && callee!['name'] === 'drop' && this.isSole(resolved.method.className))
+        if (resolved?.method && callee!['name'] === 'drop' && isSole(this.classes, resolved.method.className))
             this.error(node, `'drop()' runs by itself when a '${resolved.method.className}' is destroyed: use 'drop <value>' to destroy it early`);
         if (!resolved?.method)
             this.unknownReceiver(node);
@@ -784,7 +773,7 @@ class FunctionAnalysis
         const sources = returnSources(callee);
         const from = typeof sources === 'string' ? [] : sources.map(source => borrowed.get(source));
         const owners = union(from.map(value => value?.owners));
-        const className = this.classNameOf(callee['returnType']);
+        const className = classNameOf(this.classes, callee['returnType']);
         if (!className)
         {
             this.keep(node, owners);
@@ -901,8 +890,8 @@ class FunctionAnalysis
                 if (parameter?.borrow && owner)
                     this.error(argument, `'${argument['name']}' is borrowed by the parameter '${parameter.name}': pass 'borrow ${argument['name']}'`);
                 const followed = callee && this.followed(callee) && !callee['isAsync'] && parameter && !parameter.borrow;
-                const expected = followed ? this.classNameOf(parameter.declaredType) : undefined;
-                this.value(argument, false, this.isSole(expected) ? { expected } : undefined);
+                const expected = followed ? classNameOf(this.classes, parameter.declaredType) : undefined;
+                this.value(argument, false, isSole(this.classes, expected) ? { expected } : undefined);
                 return;
             }
             if (!callee || !this.followed(callee))
@@ -954,7 +943,7 @@ class FunctionAnalysis
 
     private isChecked(callee: Node, parameter: Node): boolean
     {
-        return !callee['isAsync'] && !!callee['body'] && !!this.classNameOf(parameter['declaredType']) && countDeclarations(callee).get(parameter['name']) === 1;
+        return !callee['isAsync'] && !!callee['body'] && !!classNameOf(this.classes, parameter['declaredType']) && countDeclarations(callee).get(parameter['name']) === 1;
     }
 
     // --- returns ---
@@ -1013,7 +1002,7 @@ class FunctionAnalysis
         const cloned = this.clonedClass(node);
         if (cloned)
         {
-            if (this.isSole(cloned) && !sink)
+            if (isSole(this.classes, cloned) && !sink)
                 this.shared(node, cloned, 'this clone would have no owner here: bind it to a local first');
             return this.clone(node, cloned);
         }
@@ -1058,7 +1047,7 @@ class FunctionAnalysis
                 this.error(node, `A '${className}' holds borrows: it can only be kept in a local, not passed, returned or stored yet`);
                 this.keep(node, dependencies.owners);
             }
-            if (this.isSole(className) && !sink)
+            if (isSole(this.classes, className) && !sink)
                 this.shared(node, className!, 'this new one would have no owner here: bind it to a local first');
             return className ? { from: 'new', className, dependencies } : undefined;
         }
@@ -1080,7 +1069,7 @@ class FunctionAnalysis
         if (lend)
         {
             this.call(node);
-            if (this.isSole(lend.result) && !sink)
+            if (isSole(this.classes, lend.result) && !sink)
                 this.shared(node, lend.result, 'this result would have no owner here: bind it to a local first');
             return this.classes.has(lend.result) ? { from: 'new', className: lend.result } : undefined;
         }
@@ -1088,8 +1077,8 @@ class FunctionAnalysis
         if (node['type'] === 'call')
         {
             const callee = this.calleeOf(node)?.fn;
-            const className = callee && this.followed(callee) && !callee['isAsync'] ? this.classNameOf(callee['returnType']) : undefined;
-            if (this.isSole(className))
+            const className = callee && this.followed(callee) && !callee['isAsync'] ? classNameOf(this.classes, callee['returnType']) : undefined;
+            if (isSole(this.classes, className))
             {
                 this.call(node);
                 if (!sink)
@@ -1118,7 +1107,7 @@ class FunctionAnalysis
             const source = value['type'] === 'unary' && value['operator'] === 'move' ? value['operand'] : value;
             const method = source['callExpression']?.method;
             const className = this.localOf(source)?.className ?? (source['type'] === 'instantiate' ? method?.name ?? method?.value : undefined);
-            if (element === undefined && this.isSole(className) && this.classes.has(`${className}[]`))
+            if (element === undefined && isSole(this.classes, className) && this.classes.has(`${className}[]`))
                 element = className;
         }
         if (element === undefined)
@@ -1134,7 +1123,7 @@ class FunctionAnalysis
     private eitherOrigin(first: Origin, second: Origin): Origin
     {
         const className = (origin: Origin) => origin?.from === 'new' ? origin.className : origin?.from === 'local' ? this.locals.get(origin.name)!.className : undefined;
-        const sole = [className(first), className(second)].find(name => this.isSole(name));
+        const sole = [className(first), className(second)].find(name => isSole(this.classes, name));
         return sole === undefined ? undefined : { from: 'new', className: sole };
     }
 
@@ -1164,7 +1153,7 @@ class FunctionAnalysis
         if (lend)
             return this.classes.has(lend.result) ? lend.result : undefined;
         const callee = this.calleeOf(node)?.fn;
-        return callee && !callee['returnBorrow'] ? this.classNameOf(callee['returnType']) : undefined;
+        return callee && !callee['returnBorrow'] ? classNameOf(this.classes, callee['returnType']) : undefined;
     }
 
     private evaluate(node: Node | undefined): void
@@ -1691,14 +1680,14 @@ class FunctionAnalysis
         const name = statement['name'];
         if (typeof name === 'string' && this.bindReference(name, statement, initializer))
             return;
-        const declared = this.classNameOf(statement['declaredType']);
-        if (!initializer && this.isSole(declared))
+        const declared = classNameOf(this.classes, statement['declaredType']);
+        if (!initializer && isSole(this.classes, declared))
             this.shared(statement, declared!, `'${name}' needs a value where it is declared (null will do)`);
         const origin = this.value(initializer, true, this.sinkFor(statement['declaredType']));
         const dependencies = this.dependenciesOf(origin);
         const className = origin?.from === 'new' ? origin.className
             : origin?.from === 'local' ? this.locals.get(origin.name)!.className
-                : this.classNameOf(statement['declaredType']);
+                : classNameOf(this.classes, statement['declaredType']);
         if (!className)
             return;
         const local = this.declare(name, className);
@@ -1706,7 +1695,7 @@ class FunctionAnalysis
         {
             if (dependencies)
                 this.keep(statement, dependencies.owners);
-            if (this.isSole(className))
+            if (isSole(this.classes, className))
                 this.shared(statement, className, `'${String(name)}' is declared twice, and cannot be tracked under a reused name`);
             return;
         }

@@ -71,3 +71,16 @@ export function classInfo(node: Node): ClassInfo
         storedParameters: new Set(),
     };
 }
+
+/** the class a declared type names, when the checks know it */
+export function classNameOf(classes: Map<string, ClassInfo>, type: Node | undefined): string | undefined
+{
+    const name = typeName(type);
+    return name !== undefined && classes.has(name) ? name : undefined;
+}
+
+/** whether instances of the class have exactly one owner */
+export function isSole(classes: Map<string, ClassInfo>, className: string | undefined): boolean
+{
+    return className !== undefined && !!classes.get(className)?.sole;
+}
