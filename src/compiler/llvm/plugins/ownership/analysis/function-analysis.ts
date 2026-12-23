@@ -19,6 +19,7 @@ import { Places } from './places.js';
 import { Uses } from './uses.js';
 import { sinkFor, type Evaluation, type Origin, type Reference, type Sink } from './evaluation.js';
 import { Lending } from './lending.js';
+import { References } from './references.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -44,6 +45,7 @@ class FunctionAnalysis implements Evaluation
     private readonly places: Places;
     private readonly uses: Uses;
     private readonly lending: Lending;
+    private readonly references: References;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly classes: Map<string, ClassInfo>, private readonly functions: Map<string, Node | null>,
@@ -56,6 +58,12 @@ class FunctionAnalysis implements Evaluation
         this.places = new Places(classes, functions, this.locals, this.callbacks);
         this.uses = new Uses(this.locals, this.current, this.diagnostics, this.marks);
         this.lending = new Lending(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
+        this.references = new References(this.places, this.current, this.flow, this.lending, this);
+    }
+
+    borrowOf(node: Node): Reference | undefined
+    {
+        return this.references.borrowOf(node);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -199,47 +207,6 @@ class FunctionAnalysis implements Evaluation
             if (parameter && !parameter.borrow && isSole(this.classes, classNameOf(this.classes, parameter.declaredType)))
                 this.diagnostics.error(callback!, `'${fn['name']}' takes ownership of '${parameter.name}': as a callback of '${name}' it can only borrow it`);
         }
-    }
-
-    /**
-     * The reference an expression makes: `borrow x`, a reference handed on by name, the result of a function returning
-     * a borrow, or a choice between those. `undefined`, with nothing evaluated, when it is none of them.
-     */
-    borrowOf(node: Node): Reference | undefined
-    {
-        if (!this.places.isReference(node))
-            return undefined;
-        if (node['type'] === 'call')
-            return this.call(node);
-        const field = this.places.borrowField(node);
-        if (field)
-            return this.lending.readField(node, field);
-        if (node['type'] === 'ternary')
-        {
-            this.read(node['first']);
-            const branches: Reference[] = [];
-            const branch = (value: Node) =>
-            {
-                const reference = this.borrowOf(value);
-                if (reference)
-                    branches.push(reference);
-            };
-            this.flow.either(() => branch(node['second']), () => branch(node['third']));
-            if (!branches.length)
-                return undefined;
-            return {
-                owners: union(branches.map(reference => reference.owners)),
-                parents: union(branches.map(reference => reference.parents)),
-                exclusive: branches.every(reference => reference.exclusive),
-                className: branches[0]!.className,
-            };
-        }
-        if (isBorrow(node))
-            return this.lending.lend(node['operand'], node['operator'] === 'borrow');
-        // handed on by name: it stands for the same borrow, not for one taken through it
-        const current = this.current.loan(node['name']);
-        const reference = this.lending.lend(node, !!current?.exclusive);
-        return reference && { ...reference, parents: current?.parents, via: current?.via };
     }
 
     /** `let r = ...` or `r = ...` where the value is a reference; `false` when it is not one */
