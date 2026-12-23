@@ -3,7 +3,7 @@ import { declarationsOf } from '../../../../../parser/helpers/declaration-group.
 
 import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, type Node, type Report } from '../ast.js';
 import { elementClass, isArrayLiteral } from '../owned-array.js';
-import { lendCall, lentType, type LendCall } from '../lend.js';
+import { lendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
@@ -25,6 +25,8 @@ import { isFollowed } from '../followed-methods.js';
 import { CallbackCheck } from './callback-check.js';
 import { KeptOutside } from './kept-outside.js';
 import { UnknownReceiver } from './unknown-receiver.js';
+import { CallEvaluation } from './call-evaluation.js';
+import { Calls } from './calls.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -52,6 +54,8 @@ class FunctionAnalysis implements Evaluation
     private readonly callbackCheck: CallbackCheck;
     private readonly keptOutside: KeptOutside;
     private readonly unknownReceiver: UnknownReceiver;
+    private readonly callEvaluation: CallEvaluation;
+    private readonly calls: Calls;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -72,11 +76,18 @@ class FunctionAnalysis implements Evaluation
             callback => new FunctionAnalysis(callback, declarations, undefined, undefined, reportTo).run());
         this.keptOutside = new KeptOutside(declarations, this.places, this.locals, this.diagnostics);
         this.unknownReceiver = new UnknownReceiver(this.locals, this.current, this.uses, this.diagnostics, this);
+        this.callEvaluation = new CallEvaluation(classes, this.uses, this.diagnostics, this.callbackCheck, this.args);
+        this.calls = new Calls(classes, this.places, this.unknownReceiver, this.keptOutside, this.callEvaluation, this);
     }
 
     borrowOf(node: Node): Reference | undefined
     {
         return this.references.borrowOf(node);
+    }
+
+    call(node: Node): Reference | undefined
+    {
+        return this.calls.call(node);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -211,62 +222,6 @@ class FunctionAnalysis implements Evaluation
         this.current.markPresent(name);
         this.current.setLoan(name, { owners: loan.owners, exclusive: loan.exclusive, parents: loan.parents, via: loan.via, at: positionOf(value) });
         return true;
-    }
-
-    // --- calls ---
-
-    /** a `Lend` operation: the handle is only looked at, and `of` is given its value */
-    private lendOperation(node: Node, call: LendCall): void
-    {
-        if (call.handle)
-            this.read(call.handle);
-        else if (call.op === 'of')
-        {
-            const held = lentType(call.result);
-            this.value(node['arguments'][0], false, isSole(this.declarations.classes, held) ? { expected: held } : undefined);
-        }
-    }
-
-    call(node: Node): Reference | undefined
-    {
-        const lend = this.places.lendCall(node);
-        if (lend)
-        {
-            this.lendOperation(node, lend);
-            return undefined;
-        }
-        const resolved = this.places.calleeOf(node);
-        const callee = resolved?.fn;
-        if (resolved?.method && callee!['name'] === 'drop' && isSole(this.declarations.classes, resolved.method.className))
-            this.diagnostics.error(node, `'drop()' runs by itself when a '${resolved.method.className}' is destroyed: use 'drop <value>' to destroy it early`);
-        if (!resolved?.method)
-            this.unknownReceiver.evaluate(node);
-
-        const method = node['method'];
-        this.keptOutside.check(node, callee);
-
-        let list = node['arguments'] as Node[];
-        if (callee?.['ownershipCallback'])
-        {
-            this.callbackCheck.check(node, callee);
-            // (what follows the callback: the first value of `reduce`)
-            list = method?.['rewrittenFrom'] === 'find' ? [] : list.slice(1);
-        }
-        const borrowed = this.args.evaluate(list, callee, resolved?.method && { node: resolved.receiver!, method: resolved.method });
-
-        if (!callee?.['returnBorrow'])
-            return undefined;
-        // the result keeps borrowed whatever was borrowed for the parameters it may come from
-        const sources = returnSources(callee);
-        const from = typeof sources === 'string' ? [] : sources.map(source => borrowed.get(source));
-        const owners = union(from.map(value => value?.owners));
-        const className = classNameOf(this.declarations.classes, callee['returnType']);
-        if (!className)
-        {
-            this.uses.keep(node, owners);
-            return undefined;
-        }
-        return { owners, parents: union(from.map(value => value?.parents)), exclusive: callee['returnBorrow'].exclusive, className };
     }
 
     // --- returns ---
