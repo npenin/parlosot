@@ -34,6 +34,7 @@ import { ReferenceBindings } from './reference-bindings.js';
 import { ValueBindings } from './value-bindings.js';
 import { FieldValues } from './field-values.js';
 import { Writes } from './writes.js';
+import { Assignments } from './assignments.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -72,6 +73,7 @@ class FunctionAnalysis implements Evaluation
     private readonly valueBindings: ValueBindings;
     private readonly fieldValues: FieldValues;
     private readonly writes: Writes;
+    private readonly assignments: Assignments;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -104,6 +106,7 @@ class FunctionAnalysis implements Evaluation
         this.valueBindings = new ValueBindings(classes, this.locals, this.current, this.uses, this.diagnostics, this);
         this.fieldValues = new FieldValues(constructedClass, classes, this.places, this.diagnostics, this.marks, this);
         this.writes = new Writes(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
+        this.assignments = new Assignments(this.locals, this.referenceBindings, this.valueBindings, this.fieldValues, this.writes);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -241,10 +244,10 @@ class FunctionAnalysis implements Evaluation
                     this.value(entry['source']);
                 return;
             case 'assign':
-                return this.assign(node);
+                return this.assignments.assign(node);
             case 'binary': {
                 if (node['operator'] === '=')
-                    return this.assign(node);
+                    return this.assignments.assign(node);
                 if (comparisons.has(node['operator']))
                 {
                     this.read(node['left']);
@@ -277,20 +280,6 @@ class FunctionAnalysis implements Evaluation
         }
         for (const child of childrenOf(node))
             this.evaluate(child);
-    }
-
-    private assign(node: Node): void
-    {
-        const target = node['left'];
-        const local = this.locals.of(target);
-        if (isIdentifier(target) && this.referenceBindings.bind(target['name'], node, node['right']))
-            return;
-        if (local)
-            return this.valueBindings.assign(node, target, local);
-        if (this.fieldValues.storeBorrow(node))
-            return;
-        this.fieldValues.store(node);
-        this.writes.write(target);
     }
 
     // --- control flow ---
@@ -360,7 +349,7 @@ class FunctionAnalysis implements Evaluation
                 });
             }
             case 'variable-declaration':
-                return this.declaration(statement);
+                return this.assignments.declare(statement);
             case 'expression': {
                 const expression = statement['expression'];
                 if (expression.type === 'unary' && expression.operator === 'drop')
@@ -452,14 +441,6 @@ class FunctionAnalysis implements Evaluation
             default:
                 return this.evaluate(statement);
         }
-    }
-
-    private declaration(statement: Node): void
-    {
-        const name = statement['name'];
-        if (typeof name === 'string' && this.referenceBindings.bind(name, statement, statement['initializer']))
-            return;
-        this.valueBindings.declare(statement);
     }
 
 }
