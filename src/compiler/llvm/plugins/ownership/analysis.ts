@@ -49,6 +49,7 @@ import { checkCopyClass } from './copy-class.js';
 import { checkBorrowFields } from './borrow-fields.js';
 import { findDestructible } from './destructible.js';
 import { collectMethods } from './followed-methods.js';
+import { returnSources } from './return-sources.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -323,27 +324,6 @@ type Jumps = { breaks: State[], continues: State[], depth: number };
 
 /** how an owner is used, as far as references to it care: only an exclusive one minds a `read` */
 type Access = 'read' | 'changed' | 'moved' | 'dropped' | 'borrowed again' | 'released at the end of its scope';
-
-/**
- * The parameters a function's returned reference may point into: the `borrow(...)` list, or the only `borrow`
- * parameter. A string says why it cannot be told.
- */
-function returnSources(fn: Node): string[] | string
-{
-    const borrowed: string[] = (fn['parameters'] as Node[]).filter(parameter => parameter['borrow']).map(parameter => parameter['name']);
-    // a method borrows `this` as well
-    if ('visibility' in fn && !fn['static'])
-        borrowed.unshift('this');
-    const listed: string[] | undefined = fn['returnBorrow'].from;
-    if (!listed)
-        return borrowed.length === 1 ? borrowed : `Cannot tell what '${fn['name']}' returns a borrow of: write 'borrow(<parameters>)' (it has ${borrowed.length} candidates)`;
-    const unknown = listed.find(name => !borrowed.includes(name));
-    if (unknown !== undefined)
-        return unknown === 'static'
-            ? `'borrow(${unknown})' is not supported yet`
-            : `'borrow(${unknown})': '${unknown}' is not a borrow parameter of '${fn['name']}'`;
-    return listed.length ? listed : `'borrow()' needs at least one parameter`;
-}
 
 function countDeclarations(fn: Node): Map<string, number>
 {
