@@ -11,13 +11,13 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ClassType, FunctionType, Type, TypeReference } from './_types.js';
-import { unionOf } from './_type-match.js';
+import { restIsElement } from './_rest-parameter.js';
 import type { CompilationOptions } from '../../../types.js';
 import { parseTemplate } from '../../../llvm/generator-lowering.js';
 import { memberTypeOf, namespaceMember } from './member.js';
 import { UnaryExpression, ParameterExpression, ConstantExpression, BinaryExpression, TernaryExpression, MemberExpression, CallExpression } from '../../../../parser/expressions/index.js';
 import { TernaryOperator } from '../../../../parser/expressions/ternary-operator.js';
-import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTypeParams } from './_type-match.js';
+import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTypeParams, unionOf } from './_type-match.js';
 import { coerceBooleanResult, expectNumberResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
@@ -990,7 +990,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     const isArrayReference = restType?.kind === 'typeRef' && restType.typeArgs?.length === 1
                         && (restType.name === 'Array' || !!restType.name?.endsWith('[]') || restType.base?.kind === 'class' && restType.base.name === 'Array');
                     const expectedType = restType
-                        ? (isArrayReference ? (restType as { typeArgs: Type<any>[] }).typeArgs[0]
+                        ? (restIsElement(restType, expression.source, context) ? arrayLayoutOf(restType, context) && restType : isArrayReference ? (restType as { typeArgs: Type<any>[] }).typeArgs[0]
                             : restType.kind === 'class' && restType.name === 'Array' ? restType.appliedTypeArgs?.[0] : undefined)
                         : callableParameters[i]?.type;
                     expression.arguments[i] = insertImplicitCast(

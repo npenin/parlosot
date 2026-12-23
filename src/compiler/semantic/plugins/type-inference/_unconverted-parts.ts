@@ -3,6 +3,7 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 import type { TypeInferenceContext } from '../type-inference.js';
 import { arrayLayoutOf, resolveTypeReference } from './_implicit-casts.js';
 import { isObjectConstraint, lookupObjectConstraint } from './_inheritance.js';
+import { restIsElement } from './_rest-parameter.js';
 import { formatType, substituteTypeParams } from './_type-match.js';
 import { nullType, undefinedType, type ClassType, type FunctionType, type Type } from './_types.js';
 
@@ -75,10 +76,13 @@ function memberOf(type: Type<any> | undefined, name: string | number | Symbol, c
 const isObjectLike = (type: Type<any>): boolean => 'properties' in type || type.kind === 'class' && type.native === false;
 
 /** what one argument at `index` is stored as: `...operands: Shape[]` takes one element for each */
-export function parameterAt(type: FunctionType<any>, index: number, context: TypeInferenceContext<any>): Type<any> | undefined
+export function parameterAt(type: FunctionType<any>, index: number, context: TypeInferenceContext<any>, receiver?: unknown): Type<any> | undefined
 {
     const rest = type.parameters.findIndex(parameter => parameter.rest);
-    return rest >= 0 && index >= rest ? arrayLayoutOf(type.parameters[rest]!.type, context)?.element : type.parameters[index]?.type;
+    if (rest < 0 || index < rest)
+        return type.parameters[index]?.type;
+    const declared = type.parameters[rest]!.type;
+    return restIsElement(declared, receiver, context) ? declared : arrayLayoutOf(declared, context)?.element;
 }
 
 /** a type parameter as a signature declares it */

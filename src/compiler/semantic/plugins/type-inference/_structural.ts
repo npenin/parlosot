@@ -84,11 +84,11 @@ export function markElementArgument<Kind>(argument: ExpressionLite, parameter: T
     const name = (call.method as { name?: string } | undefined)?.name;
     const callee = resolveTypeReference((receiver || !name ? undefined : context.lookupVariable(name)?.type) ?? context.getType(call.method as never) as Type<Kind> | undefined, context);
     if (callee?.kind === 'function')
-        recordParts(argument, context.getType(argument as never) as Type<Kind> | undefined, parameterAt(callee, call.arguments.indexOf(argument), context), context, false, callee.typeParams);
+        recordParts(argument, context.getType(argument as never) as Type<Kind> | undefined, parameterAt(callee, call.arguments.indexOf(argument), context, receiver), context, false, callee.typeParams);
     if (receiver && parameter?.kind === 'typeParam')
         markHeldStructurally(argument, arrayLayoutOf(context.getType(receiver as never) as never, context)?.element as Type<Kind> | undefined, context);
     else if (!parameter)
-        markHeldStructurally(argument, rest, context);
+        markStored(argument, rest, context);
     return parameter;
 }
 

@@ -456,7 +456,8 @@ drop it here if it already passes.
     - [ ] Older, wrong output without an error: a class with a constrained parameter renames the `T` of the next class too. After `class Box<T extends Shape> { .. }`,
       `class Holder<T> { value: T; .. }` reads its values as objects: `new Holder<number>(5).value` prints `NaN`. Another parameter name, or `Holder` first,
       is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
-    - [ ] Older: `if ('items' in t) for (const [k, v] of t.items)`, with `t` a union, does not compile ("for-of over this value is not supported"); `t.items.size` does.
+    - [ ] Older, SILENT WRONG RESULT: an array variable stored in an `any[][]` keeps the element kind it was built with. `const b = [true, false]; const g: any[][] = [];
+      g.push(b); g[0].push("a"); g[0][0] = "b"; const x: any = g;`: `typeof x[0][0]` and `typeof x[0][2]` are `boolean`, `string` in Node. (A literal pushed there is right.)
     - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
       So do `0` and `false`, held as absent. Node throws a `TypeError`.
     - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.

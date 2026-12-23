@@ -21,6 +21,7 @@ const refused: [string, string, string][] = [
     ['a branch of a ternary', '', 'const s = sets(); const t: Shape[] = s.length ? s : [];'],
     ['elements spread into a literal', '', 'const t: Shape[] = [...sets()];'],
     ['elements spread into a rest parameter', 'function f(...t: Shape[]): void {}', 'f(...sets());'],
+    ['an array of sets pushed onto an array of arrays', '', 'const all: Shape[][] = []; all.push(sets());'],
     ['the values of a map', '', "const m = new Map<string, Set<string>>(); const t: Map<string, Shape> = m;"],
     ['the result of a function', 'function f(g: () => Shape): void {}', 'f(make);'],
     ['the result of a lambda', 'function f(g: () => Shape): void {}', 'f(() => new Set<string>());'],
@@ -73,6 +74,11 @@ export function main(): i32
     show([new Own()]);
     show([make()]);
     show(sets().map((s): Shape => s));
+    const all: Shape[][] = [];
+    const owns: Own[] = [new Own()];
+    all.push(owns);
+    all.push([make()]);
+    console.log(all.length, all[0]![0]!.has('a'), all[1]![0]!.has('a'));
     same(sets());
     console.log(first(sets()).has('a'));
     constrained(new Own());
