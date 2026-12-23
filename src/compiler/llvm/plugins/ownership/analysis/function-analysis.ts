@@ -28,6 +28,7 @@ import { Calls } from './calls.js';
 import { Clones } from './clones.js';
 import { Choices, isChoice } from './choices.js';
 import { NewValues } from './new-values.js';
+import { Values } from './values.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -59,6 +60,7 @@ class FunctionAnalysis implements Evaluation
     private readonly clones: Clones;
     private readonly choices: Choices;
     private readonly newValues: NewValues;
+    private readonly values: Values;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -84,6 +86,12 @@ class FunctionAnalysis implements Evaluation
         this.clones = new Clones(classes, this.lending, this.marks, this.diagnostics);
         this.choices = new Choices(classes, this.locals, this.flow, this);
         this.newValues = new NewValues(declarations, this.places, this.uses, this.diagnostics, this.clones, this.args, this);
+        this.values = new Values(this.places, this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this);
+    }
+
+    value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
+    {
+        return this.values.value(node, intoLocal, sink);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -225,69 +233,6 @@ class FunctionAnalysis implements Evaluation
     }
 
     // --- expressions ---
-
-    /** an expression whose value is taken (initializer, argument, returned value, ...) */
-    value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
-    {
-        if (!node)
-            return undefined;
-        const local = this.locals.of(node);
-        if (local)
-        {
-            if (local.info.sole && !local.ref && !sink)
-                this.diagnostics.shared(node, local.className, `'${node['name']}' cannot be given away here, only to a local, an owned field, an owned parameter or the caller`);
-            if (this.uses.holdsBorrows(local) && !intoLocal)
-            {
-                // first, as only one error is reported per node and this one says what to change
-                this.diagnostics.error(node, `'${node['name']}' holds borrows: it can only be kept in a local or lent, not passed, returned or stored yet`);
-                this.uses.escape(node, local);
-                return undefined;
-            }
-            return this.uses.take(node, local, 'move');
-        }
-        if (this.places.borrowField(node))
-        {
-            this.borrowOf(node);
-            this.diagnostics.error(node, 'Cannot move out of a borrow field');
-            return undefined;
-        }
-        const owning = this.places.owningField(node);
-        if (owning)
-        {
-            this.look(node);
-            this.diagnostics.shared(node, owning, `it cannot be taken out of the field '${memberName(node['member'])}': borrow it`);
-            return undefined;
-        }
-        if (node['type'] === 'unary' && node['operator'] === 'move')
-        {
-            const moved = this.locals.of(node['operand']);
-            if (!moved || this.uses.holdsBorrows(moved))
-                return this.value(node['operand'], intoLocal, sink);
-            if (moved.info.sole && !moved.ref && !sink)
-                this.diagnostics.shared(node['operand'], moved.className, `'${node['operand']['name']}' cannot be given away here, only to a local, an owned field, an owned parameter or the caller`);
-            return this.uses.take(node['operand'], moved, 'move', true);
-        }
-        if (this.places.returnsBorrow(node))
-        {
-            this.call(node);
-            this.diagnostics.error(node, `Cannot move out of a borrow: '${this.places.calleeOf(node)!.fn['name']}' returns one`);
-            return undefined;
-        }
-        if (isBorrow(node) && this.places.placeClass(node['operand']) !== undefined)
-        {
-            this.diagnostics.error(node, 'A borrow cannot be stored or returned yet');
-            return undefined;
-        }
-        if (isChoice(node))
-            return this.choices.value(node, sink);
-        const made = this.newValues.value(node, intoLocal, sink);
-        if (made)
-            return made.origin;
-        this.evaluate(node);
-        if (sink?.expected && node['value'] !== null && !(isIdentifier(node) && (node['name'] === 'null' || node['name'] === 'undefined')))
-            this.diagnostics.shared(node, sink.expected, 'this value may be shared (it does not come from `new`, a local or an owned function of this module)');
-        return undefined;
-    }
 
     /** an expression that only looks at the object: a condition, a comparison */
     read(node: Node | undefined): void
