@@ -1,8 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, type Node, type Report } from '../ast.js';
-import { elementClass } from '../owned-array.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, rootOf, type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals } from './locals.js';
@@ -33,6 +32,7 @@ import { Looks } from './looks.js';
 import { Members } from './members.js';
 import { ReferenceBindings } from './reference-bindings.js';
 import { ValueBindings } from './value-bindings.js';
+import { FieldValues } from './field-values.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -69,6 +69,7 @@ class FunctionAnalysis implements Evaluation
     private readonly members: Members;
     private readonly referenceBindings: ReferenceBindings;
     private readonly valueBindings: ValueBindings;
+    private readonly fieldValues: FieldValues;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -99,6 +100,7 @@ class FunctionAnalysis implements Evaluation
         this.members = new Members(classes, this.places, this.locals, this.uses, this.diagnostics, this.looks, this);
         this.referenceBindings = new ReferenceBindings(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
         this.valueBindings = new ValueBindings(classes, this.locals, this.current, this.uses, this.diagnostics, this);
+        this.fieldValues = new FieldValues(constructedClass, classes, this.places, this.diagnostics, this.marks, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -282,35 +284,9 @@ class FunctionAnalysis implements Evaluation
             return;
         if (local)
             return this.valueBindings.assign(node, target, local);
-        const field = thisField(target);
-        const stored = field === undefined ? undefined : this.constructedClass?.borrowFields.get(field);
-        if (stored)
-            return this.storeBorrow(node, field!, stored.exclusive);
-        if (target?.type === 'member' && this.places.borrowField(target))
-            this.diagnostics.error(target, 'A borrow field is only set by the constructor');
-        const array = target?.type === 'member' ? this.declarations.classes.get(this.places.placeClass(target['source']) ?? '') : undefined;
-        if (array?.element !== undefined)
-        {
-            if (elementClass(array, target['member']) === undefined)
-                this.diagnostics.error(node, `'${memberName(target['member'])}' of an array that owns its elements cannot be set`);
-            // the index is evaluated again to destroy the element it replaces
-            else if (target['member']['type'] !== 'const' && target['member']['type'] !== 'param')
-                this.diagnostics.error(node, 'Index an array that owns its elements with a number or a variable to assign to it');
-        }
-        // the value first: it may read what is written
-        const field_ = this.places.owningField(target);
-        this.value(node['right'], false, field_ ? { expected: field_ } : undefined);
-        if (field_)
-        {
-            // the previous object of the field is destroyed, which needs the path to it a second time
-            for (let step: Node = target; step['type'] !== 'param'; step = step['source'])
-                if (step['type'] !== 'member')
-                {
-                    this.diagnostics.error(node, 'Assign an owned field through a local, not through a call');
-                    break;
-                }
-            this.marks.fieldAssigned(node, field_);
-        }
+        if (this.fieldValues.storeBorrow(node))
+            return;
+        this.fieldValues.store(node);
         // `a.x = v` writes through `a`, which must still be there
         const root = target?.type === 'member' ? rootOf(target) : undefined;
         const written = root && this.locals.of(root);
@@ -342,23 +318,6 @@ class FunctionAnalysis implements Evaluation
             this.diagnostics.error(root!, `Cannot write through the readonly borrow '${root!['name']}'${this.uses.describe(root!['name'])}`);
         }
         this.uses.touch(root!, 'changed');
-    }
-
-    /** `this.field = parameter` in a constructor: the new value may keep what its borrow parameters point to */
-    private storeBorrow(node: Node, field: string, exclusive: boolean): void
-    {
-        const reference = this.borrowOf(node['right']);
-        if (!reference)
-        {
-            this.value(node['right']);
-            this.diagnostics.error(node, `The borrow field '${field}' needs a borrow`);
-            return;
-        }
-        if (exclusive && !reference.exclusive)
-            this.diagnostics.error(node, `The borrow field '${field}' needs an exclusive borrow, not a readonly one`);
-        for (const owner of reference.owners)
-            if (!owner.startsWith('@'))
-                this.diagnostics.error(node, `The borrow field '${field}' would borrow the local '${owner}'`);
     }
 
     // --- control flow ---
