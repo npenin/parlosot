@@ -5,7 +5,7 @@ import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thi
 import { elementClass } from '../owned-array.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
-import { Locals, type Local } from './locals.js';
+import { Locals } from './locals.js';
 import { Marks } from './marks.js';
 import { note, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
@@ -32,6 +32,7 @@ import { Values } from './values.js';
 import { Looks } from './looks.js';
 import { Members } from './members.js';
 import { ReferenceBindings } from './reference-bindings.js';
+import { ValueBindings } from './value-bindings.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -67,6 +68,7 @@ class FunctionAnalysis implements Evaluation
     private readonly looks: Looks;
     private readonly members: Members;
     private readonly referenceBindings: ReferenceBindings;
+    private readonly valueBindings: ValueBindings;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -96,6 +98,7 @@ class FunctionAnalysis implements Evaluation
         this.looks = new Looks(this.places, this.locals, this.uses, this.diagnostics, this);
         this.members = new Members(classes, this.places, this.locals, this.uses, this.diagnostics, this.looks, this);
         this.referenceBindings = new ReferenceBindings(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
+        this.valueBindings = new ValueBindings(classes, this.locals, this.current, this.uses, this.diagnostics, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -278,17 +281,7 @@ class FunctionAnalysis implements Evaluation
         if (isIdentifier(target) && this.referenceBindings.bind(target['name'], node, node['right']))
             return;
         if (local)
-        {
-            if (local.ref)
-                this.diagnostics.error(node, `'${target['name']}' is a borrow: it can only be assigned another borrow`);
-            const origin = this.value(node['right'], !local.ref, local.ref ? undefined : local.info.sole ? { expected: local.className } : {});
-            const dependencies = this.uses.dependenciesOf(origin);
-            this.addOrigin(local, origin);
-            this.uses.replace(node, target);
-            if (dependencies)
-                this.current.setLoan(target['name'], { ...dependencies, at: positionOf(node) });
-            return;
-        }
+            return this.valueBindings.assign(node, target, local);
         const field = thisField(target);
         const stored = field === undefined ? undefined : this.constructedClass?.borrowFields.get(field);
         if (stored)
@@ -366,14 +359,6 @@ class FunctionAnalysis implements Evaluation
         for (const owner of reference.owners)
             if (!owner.startsWith('@'))
                 this.diagnostics.error(node, `The borrow field '${field}' would borrow the local '${owner}'`);
-    }
-
-    private addOrigin(local: Local, origin: Origin): void
-    {
-        if (origin?.from === 'local')
-            local.origins.add(origin.name);
-        else if (origin?.from !== 'new')
-            local.unknownOrigin = true;
     }
 
     // --- control flow ---
@@ -539,33 +524,10 @@ class FunctionAnalysis implements Evaluation
 
     private declaration(statement: Node): void
     {
-        const initializer = statement['initializer'];
         const name = statement['name'];
-        if (typeof name === 'string' && this.referenceBindings.bind(name, statement, initializer))
+        if (typeof name === 'string' && this.referenceBindings.bind(name, statement, statement['initializer']))
             return;
-        const declared = classNameOf(this.declarations.classes, statement['declaredType']);
-        if (!initializer && isSole(this.declarations.classes, declared))
-            this.diagnostics.shared(statement, declared!, `'${name}' needs a value where it is declared (null will do)`);
-        const origin = this.value(initializer, true, sinkFor(this.declarations.classes, statement['declaredType']));
-        const dependencies = this.uses.dependenciesOf(origin);
-        const className = origin?.from === 'new' ? origin.className
-            : origin?.from === 'local' ? this.locals.get(origin.name)!.className
-                : classNameOf(this.declarations.classes, statement['declaredType']);
-        if (!className)
-            return;
-        const local = this.locals.declare(name, className);
-        if (!local)
-        {
-            if (dependencies)
-                this.uses.keep(statement, dependencies.owners);
-            if (isSole(this.declarations.classes, className))
-                this.diagnostics.shared(statement, className, `'${String(name)}' is declared twice, and cannot be tracked under a reused name`);
-            return;
-        }
-        if (dependencies)
-            this.current.setLoan(name, { ...dependencies, at: positionOf(statement) });
-        local.declaration = statement;
-        this.addOrigin(local, origin);
+        this.valueBindings.declare(statement);
     }
 
 }
