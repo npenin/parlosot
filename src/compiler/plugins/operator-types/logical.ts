@@ -5,7 +5,7 @@
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
 import type { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
-import type { Type } from '../../semantic/plugins/type-inference/_types.js';
+import { undefinedType, voidType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { unionOf } from '../../semantic/plugins/type-inference/_type-match.js';
 
@@ -32,10 +32,16 @@ function base(type: Type<any> | undefined): Type<any> | undefined
         : type?.kind === 'union' ? unionOf(type.members.map(member => base(member)!)) : type;
 }
 
+/** (a call that gives nothing gives `undefined`) */
+function given(type: Type<any> | undefined): Type<any> | undefined
+{
+    return type?.kind === 'primitive' && type.name === voidType.name ? undefinedType : type;
+}
+
 /** the operand types as they are held, undefined when both are booleans */
 function valueOperands(context: TypeInferenceContext<any>, expression: BinaryExpression<ExpressionLite>): { left: Type<any>; right: Type<any> } | undefined
 {
-    const left = base(widen(context.getType(expression.left))), right = base(widen(context.getType(expression.right)));
+    const left = given(base(widen(context.getType(expression.left)))), right = given(base(widen(context.getType(expression.right))));
     if (!left || !right || isBooleanish(left) && isBooleanish(right))
         return undefined;
     return { left, right };
@@ -49,8 +55,9 @@ export function logicalAndType(context: TypeInferenceContext<any>, expression: B
         return undefined;
     if ((expression as { assigns?: boolean }).assigns)
         return unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]);
-    const absent = { kind: 'primitive', name: 'undefined', tokenType: 'constant' } as Type<any>;
-    return unionOf([operands.right, absent]);
+    // (nothing but `undefined` after a truthy `a`: what there is to hold is the falsy one)
+    const { left, right } = operands;
+    return unionOf([right.kind === 'primitive' && right.name === undefinedType.name ? left : right, undefinedType]);
 }
 
 /** `a || b` is a truthy `a`, or `b` */

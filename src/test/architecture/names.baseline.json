@@ -221,7 +221,7 @@
  "src/compiler/plugins/operator-types/logical.ts 'boolean' (type)": 1,
  "src/compiler/plugins/operator-types/logical.ts 'i1' (native type)": 1,
  "src/compiler/plugins/operator-types/logical.ts 'null' (type)": 1,
- "src/compiler/plugins/operator-types/logical.ts 'undefined' (type)": 2,
+ "src/compiler/plugins/operator-types/logical.ts 'undefined' (type)": 1,
  "src/compiler/plugins/statements/class-declaration.ts '<' (operator)": 1,
  "src/compiler/plugins/statements/class-declaration.ts '>' (operator)": 1,
  "src/compiler/plugins/statements/class-member-utils.ts '+' (operator)": 1,

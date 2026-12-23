@@ -458,8 +458,8 @@ drop it here if it already passes.
       is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
     - [x] A member found by `in` can be iterated: `'k' in value` narrows a union (`_property-fact.ts`), as a fact of the operator's own `narrow` hook.
     - [ ] Older: `'a' in new C()`, with `class C { a?: number }`, is false for a field that was given no value; in Node it is true.
-    - [ ] Older: `return a && f(a);` in a `void` function, where `f` gives nothing, does not compile ("Right operand of '&&' did not produce a value"):
-      `function note(n: number): void {} function g(n: number | undefined): void { return n && note(n); }`.
+    - [x] A call that gives nothing is `undefined` as an operand of `&&`, `||`, `??` or a branch of `?:` (`void-value.ts`), as in `return n && note(n);`.
+    - [ ] Older: `const r = note();`, with `note(): void`, does not compile ("Variable initializer of 'r' did not produce a value"); in Node `r` is `undefined`.
     - [ ] Older: an indexed type with a number is read as an array of that fixed length, as `u8[33]` is (`array-plugin.ts`): `typeof (x as Parameters<typeof f>[1])`,
       with `function f(a: string, b: number)` and `x: unknown = 3`, is `object`. A cast to such a type is therefore not checked for native values (`isUnresolvedIndex`).
     - [ ] Older, SILENT WRONG RESULT: `[2, 3].reduce((a, b) => a + b, 0)` is 2 in a program that declares its own `interface U`: `reduce<U>` takes it for its parameter.

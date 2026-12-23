@@ -4,6 +4,7 @@
  * Emits LLVM select instruction
  */
 
+import { valueOrUndefined } from '../../void-value.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { type CompilerResult, LLVMEmitPlugin, type LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
@@ -202,7 +203,7 @@ export class TernaryEmitPlugin extends LLVMEmitPlugin<Located & TernaryExpressio
         {
             const branch = branches[branchIndex]!;
             const label = nextLabels[branchIndex]!;
-            const emitted = branchIndex === 0 && present ? context.pass(present) : walker.emit(branch, context, walker);
+            const emitted = branchIndex === 0 && present ? context.pass(present) : valueOrUndefined(walker.emit(branch, context, walker), branch, context);
             if (!emitted.success)
                 return emitted;
             if (!isValue(emitted.output))
