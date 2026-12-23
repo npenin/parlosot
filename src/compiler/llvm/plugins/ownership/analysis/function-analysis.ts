@@ -1,7 +1,7 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { childrenOf, isBorrow, isFunction, isIdentifier, type Node, type Report } from '../ast.js';
+import { isBorrow, isIdentifier, type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals } from './locals.js';
@@ -25,7 +25,7 @@ import { UnknownReceiver } from './unknown-receiver.js';
 import { CallEvaluation } from './call-evaluation.js';
 import { Calls } from './calls.js';
 import { Clones } from './clones.js';
-import { Choices, isChoice } from './choices.js';
+import { Choices } from './choices.js';
 import { NewValues } from './new-values.js';
 import { Values } from './values.js';
 import { Looks } from './looks.js';
@@ -35,11 +35,8 @@ import { ValueBindings } from './value-bindings.js';
 import { FieldValues } from './field-values.js';
 import { Writes } from './writes.js';
 import { Assignments } from './assignments.js';
+import { Expressions } from './expressions.js';
 import type { Declarations } from '../declarations.js';
-
-/** the ownership operators that hand the object on without giving it up */
-const lendingOperators = new Set(['borrow', 'borrow readonly', 'clone']);
-const comparisons = new Set(['==', '===', '!=', '!==', 'instanceof']);
 
 class FunctionAnalysis implements Evaluation
 {
@@ -74,6 +71,7 @@ class FunctionAnalysis implements Evaluation
     private readonly fieldValues: FieldValues;
     private readonly writes: Writes;
     private readonly assignments: Assignments;
+    private readonly expressions: Expressions;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -107,6 +105,7 @@ class FunctionAnalysis implements Evaluation
         this.fieldValues = new FieldValues(constructedClass, classes, this.places, this.diagnostics, this.marks, this);
         this.writes = new Writes(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
         this.assignments = new Assignments(this.locals, this.referenceBindings, this.valueBindings, this.fieldValues, this.writes);
+        this.expressions = new Expressions(this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this.members, this.assignments, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -117,6 +116,11 @@ class FunctionAnalysis implements Evaluation
     read(node: Node | undefined): void
     {
         this.looks.read(node);
+    }
+
+    evaluate(node: Node | undefined): void
+    {
+        this.expressions.evaluate(node);
     }
 
     borrowOf(node: Node): Reference | undefined
@@ -212,74 +216,6 @@ class FunctionAnalysis implements Evaluation
                 this.diagnostics.error(returned, `Returns a borrow of the local '${owner}'${through}, which is released when '${this.fn['name']}' returns`);
             else if (this.sources.length && !this.sources.includes(owner.substring(1)))
                 this.diagnostics.error(returned, `Returns a borrow of '${owner.substring(1)}', which is not in the 'borrow(${this.sources.join(', ')})' of the return type${through && ` (returned${through})`}`);
-    }
-
-    // --- expressions ---
-
-    evaluate(node: Node | undefined): void
-    {
-        if (!node)
-            return;
-        const local = this.locals.of(node);
-        // a use this analysis does not know: the pointer may be kept
-        if (local)
-            return this.uses.escape(node, local);
-
-        if (isFunction(node))
-            return this.uses.capture(node);
-
-        if (isChoice(node))
-            return this.choices.evaluate(node);
-
-        switch (node['type'])
-        {
-            case 'member':
-                return this.members.evaluate(node);
-            case 'call':
-            case 'instantiate':
-                return this.newValues.discard(node);
-            case 'new':
-                // an array or object literal: each entry is `{ source: value, member: index or key }`
-                for (const entry of node['init'] as Node[])
-                    this.value(entry['source']);
-                return;
-            case 'assign':
-                return this.assignments.assign(node);
-            case 'binary': {
-                if (node['operator'] === '=')
-                    return this.assignments.assign(node);
-                if (comparisons.has(node['operator']))
-                {
-                    this.read(node['left']);
-                    this.read(node['right']);
-                    return;
-                }
-                break;
-            }
-            case 'held':
-                // the target is the node the body reads and writes: seen there
-                this.evaluate(node['body']);
-                return;
-            case 'unary': {
-                const operator = node['operator'];
-                if (operator === 'move')
-                {
-                    this.value(node['operand']);
-                    return;
-                }
-                if (this.newValues.discardClone(node))
-                    return;
-                if (operator === '!' || operator === 'typeof')
-                    return this.read(node['operand']);
-                if (operator === 'drop' && this.locals.of(node['operand']))
-                    this.diagnostics.report(`'drop ${node['operand'].name}' has no value: it must be a statement of its own`, node['loc']);
-                if (lendingOperators.has(operator))
-                    return this.evaluate(node['operand']);
-                break;
-            }
-        }
-        for (const child of childrenOf(node))
-            this.evaluate(child);
     }
 
     // --- control flow ---
