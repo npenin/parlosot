@@ -1,5 +1,6 @@
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
+import { calleeTypeParams, withOwnNames } from './_callee-type-params.js';
 import { arrayLayoutOf, resolveTypeReference } from './_implicit-casts.js';
 import { findClassDeclaration } from './_inheritance.js';
 import { formatType, substituteTypeParams } from './_type-match.js';
@@ -84,7 +85,10 @@ export function markElementArgument<Kind>(argument: ExpressionLite, parameter: T
     const name = (call.method as { name?: string } | undefined)?.name;
     const callee = resolveTypeReference((receiver || !name ? undefined : context.lookupVariable(name)?.type) ?? context.getType(call.method as never) as Type<Kind> | undefined, context);
     if (callee?.kind === 'function')
-        recordParts(argument, context.getType(argument as never) as Type<Kind> | undefined, parameterAt(callee, call.arguments.indexOf(argument), context, receiver), context, false, callee.typeParams);
+    {
+        const declared = withOwnNames(parameterAt(callee, call.arguments.indexOf(argument), context, receiver), calleeTypeParams(callee, receiver, context));
+        recordParts(argument, context.getType(argument as never) as Type<Kind> | undefined, declared.type, context, false, declared.typeParams);
+    }
     if (receiver && parameter?.kind === 'typeParam')
         markHeldStructurally(argument, arrayLayoutOf(context.getType(receiver as never) as never, context)?.element as Type<Kind> | undefined, context);
     else if (!parameter)

@@ -32,6 +32,7 @@ const refused: [string, string, string][] = [
     ['an array in a generic class', 'class Holder<T> { list: T[] = []; } function f(h: Holder<Shape>): void {}', 'const h = new Holder<Set<string>>(); f(h);'],
     ['a constrained type parameter', 'function f<T extends Shape>(t: T): void {}', 'f(make());'],
     ['a constrained type parameter, given', 'function f<T extends Shape>(t: T): void {}', 'f<Set<string>>(make());'],
+    ['a constrained type parameter with the name of a type', 'type T = Set<string>; function f<T extends Shape>(t: T): void {}', 'const s: T = make(); f(s);'],
     ['an array of a constrained type parameter', 'function f<T extends Shape>(t: T[]): void {}', 'f(sets());'],
     ['a literal of a constrained type parameter', 'function f<T extends Shape>(t: T[]): void {}', 'f([make()]);'],
     ['a constrained method', 'class U { f<T extends Shape>(t: T): void {} }', 'const u = new U(); u.f(make());'],
@@ -48,7 +49,7 @@ describe('a native value where nothing converts it to the object type', () =>
         const logs = compileAll(refused.map(([, before, body]) => program(before, body)));
         refused.forEach(([name], index) =>
         {
-            assert.match(logs[index]!, /'Set<\w+>' cannot stand for .* Convert them one by one/, name);
+            assert.match(logs[index]!, /'(Set<\w+>|T)' cannot stand for .* Convert them one by one/, name);
             assert.match(logs[index]!, /program\d+\.tsn:6:\d+/, name);
             assert.doesNotMatch(logs[index]!, /Compilation successful/, name);
         });
@@ -69,6 +70,9 @@ function holder(h: Holder<Shape>): void { console.log(h.value.has('a'), h.get().
 async function later(): Promise<Set<string>> { return make(); }
 async function wait(p: Promise<Shape>): Promise<void> { console.log((await p).has('a')); }
 function indexed(own: unknown): void { constrained(own as Parameters<typeof constrained>[0]); }
+interface T { n: number }
+interface U { k: string }
+function named(numbers: number[]): void { console.log(numbers.map(n => n + 1).length, numbers.includes(1)); }
 function dynamic(list: any): void { console.log(list[0].has('a')); }
 export function main(): i32
 {
@@ -90,6 +94,7 @@ export function main(): i32
     result((): Shape => make());
     dynamic(sets());
     indexed(new Own());
+    named([1, 2]);
     const h = new Holder<Set<string>>(make());
     holder(h);
     const p: Promise<Set<string>> = later();

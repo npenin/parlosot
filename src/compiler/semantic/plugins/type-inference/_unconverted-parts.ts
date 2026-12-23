@@ -1,6 +1,7 @@
 /** Finds what a stored value holds or gives that nothing converts to the object type declared there, by walking both types. */
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
+import type { DeclaredParameter } from './_callee-type-params.js';
 import { arrayLayoutOf, resolveTypeReference } from './_implicit-casts.js';
 import { isObjectConstraint, lookupObjectConstraint } from './_inheritance.js';
 import { restIsElement } from './_rest-parameter.js';
@@ -84,9 +85,6 @@ export function parameterAt(type: FunctionType<any>, index: number, context: Typ
     const declared = type.parameters[rest]!.type;
     return restIsElement(declared, receiver, context) ? declared : arrayLayoutOf(declared, context)?.element;
 }
-
-/** a type parameter as a signature declares it */
-type DeclaredParameter = { name: string; constraint?: Type<any> };
 
 /** the object type the type parameter `name` extends. One not inferred yet (a call before the declaration) is not registered: its signature says it */
 function objectConstraintOf(name: string | undefined, typeParams: DeclaredParameter[] | undefined, context: TypeInferenceContext<any>): Type<any> | undefined
