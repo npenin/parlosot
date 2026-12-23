@@ -7,6 +7,7 @@ import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
+import { Marks } from './marks.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
@@ -38,10 +39,7 @@ class FunctionAnalysis
     private readonly current = new CurrentState();
     private readonly locals: Locals;
     private readonly flow: Flow;
-    private readonly uses: { node: Node, name: string, use: 'move' | 'copy' | 'drop' }[] = [];
-    private readonly assignments: { node: Node, name: string }[] = [];
-    private readonly fieldAssignments: { node: Node, className: string }[] = [];
-    private readonly clones: { node: Node, className: string, how: 'glue' | 'method' | 'shallow' }[] = [];
+    private readonly marks = new Marks();
     private readonly callbackMethods = new WeakMap<Node, Method>();
     private readonly checkedCallbacks = new WeakSet<Node>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
@@ -69,7 +67,7 @@ class FunctionAnalysis
     run(): void
     {
         this.analyse();
-        this.mark();
+        this.marks.write(this.locals);
     }
 
     private analyse(): void
@@ -143,7 +141,7 @@ class FunctionAnalysis
         const method = info.copy ? undefined : info.cloneMethod;
         // reading the original, unless its clone() changes it
         this.lend(node['operand'], !!method && !!info.methods.get('clone')?.exclusive);
-        this.clones.push({ node, className, how: info.sole ? 'glue' : method ? 'method' : 'shallow' });
+        this.marks.cloned(node, className, info.sole ? 'glue' : method ? 'method' : 'shallow');
         return { from: 'new', className };
     }
 
@@ -276,7 +274,7 @@ class FunctionAnalysis
         }
         const how = use === 'drop' ? 'dropped' : 'moved';
         this.touch(node, copied ? 'read' : how);
-        this.uses.push({ node, name: node['name'], use: copied ? 'copy' : use });
+        this.marks.taken(node, node['name'], copied ? 'copy' : use);
         if (!copied)
             this.current.markMoved(node['name'], { how, at: positionOf(node) });
         return { from: 'local', name: node['name'] };
@@ -1224,7 +1222,7 @@ class FunctionAnalysis
             const dependencies = this.dependenciesOf(origin);
             this.addOrigin(local, origin);
             this.current.access(target['name'], 'changed', target);
-            this.assignments.push({ node, name: target['name'] });
+            this.marks.assigned(node, target['name']);
             this.current.markPresent(target['name']);
             if (dependencies)
                 this.current.setLoan(target['name'], { ...dependencies, at: positionOf(node) });
@@ -1257,7 +1255,7 @@ class FunctionAnalysis
                     this.diagnostics.error(node, 'Assign an owned field through a local, not through a call');
                     break;
                 }
-            this.fieldAssignments.push({ node, className: field_ });
+            this.marks.fieldAssigned(node, field_);
         }
         // `a.x = v` writes through `a`, which must still be there
         const root = target?.type === 'member' ? rootOf(target) : undefined;
@@ -1518,69 +1516,6 @@ class FunctionAnalysis
         this.addOrigin(local, origin);
     }
 
-    // --- result ---
-
-    /** the locals this function may release */
-    private releasable(): Set<string>
-    {
-        // a destructible one is always released: everything that would have made that unsafe is an error
-        const result = new Set([...this.locals.all()].filter(([, local]) => local.declaration && !local.ref && !isLend(local.className) && (local.info.sole || !local.escapes && !local.unknownOrigin)).map(([name]) => name));
-        // moved from a local that may be shared: shared as well. A copy is a new instance whatever it was copied from.
-        let changed = true;
-        while (changed)
-        {
-            changed = false;
-            for (const name of result)
-            {
-                const local = this.locals.get(name)!;
-                if (local.info.sole)
-                    continue;
-                for (const origin of local.origins)
-                    if (!this.locals.get(origin)!.info.copy && !result.has(origin))
-                        changed = result.delete(name) || changed;
-            }
-        }
-        return result;
-    }
-
-    private mark(): void
-    {
-        const releasable = this.releasable();
-        const glue = (name: string) =>
-        {
-            const { info, className } = this.locals.get(name)!;
-            return info.sole || info.plain ? className : undefined;
-        };
-        for (const name of releasable)
-            {
-                // (stored apart: a string and `true` share no slot in the self-compiled compiler)
-                const declaration: any = this.locals.get(name)!.declaration;
-                const dropper = glue(name);
-                if (dropper)
-                    declaration['ownershipDrop'] = dropper;
-                else
-                    declaration['ownershipDrop'] = true;
-            }
-        for (const { node, name, use } of this.uses)
-            // a copy is part of the meaning; the others only matter for a local that gets released
-            if (use === 'copy' || releasable.has(name))
-            {
-                node['ownershipUse'] = use;
-                if (glue(name))
-                    node['ownershipGlue'] = glue(name);
-            }
-        for (const { node, name } of this.assignments)
-            if (releasable.has(name))
-            {
-                node['ownershipRelease'] = name;
-                if (glue(name))
-                    node['ownershipGlue'] = glue(name);
-            }
-        for (const { node, className, how } of this.clones)
-            node['ownershipClone'] = { className, how };
-        for (const { node, className } of this.fieldAssignments)
-            node['ownershipReleaseField'] = className;
-    }
 }
 
 export function analysis(declarations: Declarations, fn: Node, report: Report): FunctionAnalysis
