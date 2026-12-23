@@ -46,6 +46,7 @@ import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './le
 import { classInfo, type ClassInfo, type Method } from './class-info.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { checkCopyClass } from './copy-class.js';
+import { checkBorrowFields } from './borrow-fields.js';
 import { checkBoundary, type ImportedBoundary } from './boundary.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -429,37 +430,6 @@ type Jumps = { breaks: State[], continues: State[], depth: number };
 
 /** how an owner is used, as far as references to it care: only an exclusive one minds a `read` */
 type Access = 'read' | 'changed' | 'moved' | 'dropped' | 'borrowed again' | 'released at the end of its scope';
-
-/**
- * Every borrow field must be set, from a parameter, by a statement of the constructor itself: that is what tells which
- * arguments a new instance borrows.
- */
-function checkBorrowFields(node: Node, classes: Map<string, ClassInfo>, report: Report): void
-{
-    const info = classes.get(node['name']);
-    const borrowed = (node['properties'] as Node[]).filter(property => property['borrow']);
-    if (!borrowed.length)
-        return;
-    if (!info || info.plain)
-        return report(`A borrow field requires a native class: '${node['name']}' is not native`, node['loc']);
-
-    const unset = new Set(info.borrowFields.keys());
-    for (const statement of (info.constructorNode?.['body']?.statements ?? []) as Node[])
-    {
-        const expression = statement.expression;
-        const field = thisField(expression?.left);
-        if (field === undefined || !info.borrowFields.has(field))
-            continue;
-        const value = isBorrow(expression.right) ? expression.right.operand : expression.right;
-        if (isIdentifier(value))
-        {
-            unset.delete(field);
-            info.storedParameters.add(value.name);
-        }
-    }
-    for (const field of unset)
-        report(`The borrow field '${field}' of '${node['name']}' must be set from a borrow parameter by the constructor (this.${field} = <parameter>)`, node['loc']);
-}
 
 /**
  * The parameters a function's returned reference may point into: the `borrow(...)` list, or the only `borrow`
