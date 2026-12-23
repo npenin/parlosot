@@ -26,6 +26,9 @@ const refused: [string, string, string][] = [
     ['the result of a lambda', 'function f(g: () => Shape): void {}', 'f(() => new Set<string>());'],
     ['the result of a method', 'class Maker { make(): Set<string> { return make(); } } function f(m: { make(): Shape }): void {}', 'f(new Maker());'],
     ['the parameter of a callback', 'function each(cb: (s: Set<string>) => void): void {} function show(s: Shape): void {}', 'each(show);'],
+    ['the entries of an iterable', 'function f(t: Iterable<Shape>): void {}', 'f(new Set<Set<string>>(sets()));'],
+    ['an element of a tuple', '', "const t: [string, Set<string>] = ['k', make()]; const u: [string, Shape] = t;"],
+    ['an array in a generic class', 'class Holder<T> { list: T[] = []; } function f(h: Holder<Shape>): void {}', 'const h = new Holder<Set<string>>(); f(h);'],
     ['a constrained type parameter', 'function f<T extends Shape>(t: T): void {}', 'f(make());'],
     ['a constrained type parameter, given', 'function f<T extends Shape>(t: T): void {}', 'f<Set<string>>(make());'],
     ['an array of a constrained type parameter', 'function f<T extends Shape>(t: T[]): void {}', 'f(sets());'],
@@ -57,9 +60,13 @@ function show(list: Shape[]): void { console.log(list[0]!.has('a')); }
 function same(list: Set<string>[]): void { console.log(list[0]!.has('a')); }
 function first<T>(list: T[]): T { return list[0]!; }
 function constrained<T extends Shape>(t: T): void { console.log(t.has('a')); }
-class Box<T extends Shape> { t: T; constructor(t: T) { this.t = t; } go(): void { console.log(this.t.has('a')); } }
+class Box<B extends Shape> { t: B; constructor(t: B) { this.t = t; } go(): void { console.log(this.t.has('a')); } }
 function property(held: { s: Shape }): void { console.log(held.s.has('a')); }
 function result(give: () => Shape): void { console.log(give().has('a')); }
+class Holder<T> { value: T; constructor(value: T) { this.value = value; } get(): T { return this.value; } }
+function holder(h: Holder<Shape>): void { console.log(h.value.has('a'), h.get().has('a')); }
+async function later(): Promise<Set<string>> { return make(); }
+async function wait(p: Promise<Shape>): Promise<void> { console.log((await p).has('a')); }
 function dynamic(list: any): void { console.log(list[0].has('a')); }
 export function main(): i32
 {
@@ -75,6 +82,10 @@ export function main(): i32
     property(held);
     result((): Shape => make());
     dynamic(sets());
+    const h = new Holder<Set<string>>(make());
+    holder(h);
+    const p: Promise<Set<string>> = later();
+    wait(p);
     return 0 as i32;
 }
 `;

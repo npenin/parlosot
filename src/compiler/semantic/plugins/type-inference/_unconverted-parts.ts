@@ -142,13 +142,19 @@ interface Walk
     numbers: Map<Type<any>, number>;
 }
 
+/** the name and the type arguments a type is written with; a specialized class keeps its own */
+function writtenAs(type: Type<any>): { name: string | undefined; typeArgs: Type<any>[] }
+{
+    const { name, base, typeArgs, appliedTypeArgs, cloneTypeArgs } = type as { name?: string; base?: { name?: string }; typeArgs?: Type<any>[]; appliedTypeArgs?: Type<any>[]; cloneTypeArgs?: Type<any>[] };
+    return { name: name ?? base?.name, typeArgs: typeArgs ?? appliedTypeArgs ?? cloneTypeArgs ?? [] };
+}
+
 /** `type` as it is written, `Map<string, #1>` with a number for what has no name: writing recursive types out takes gigabytes */
 function shortName(type: Type<any>, walk: Walk, depth = 0): string
 {
-    const { name, base, typeArgs } = type as { name?: string; base?: { name?: string }; typeArgs?: Type<any>[] };
-    const known = name ?? base?.name;
-    if (known && depth < 4)
-        return typeArgs?.length ? `${known}<${typeArgs.map(argument => shortName(argument, walk, depth + 1)).join()}>` : known;
+    const { name, typeArgs } = writtenAs(type);
+    if (name && depth < 4)
+        return typeArgs.length ? `${name}<${typeArgs.map(argument => shortName(argument, walk, depth + 1)).join()}>` : name;
     if (!walk.numbers.has(type))
         walk.numbers.set(type, walk.numbers.size);
     return `#${walk.numbers.get(type)}`;
@@ -176,14 +182,12 @@ function visited(walk: Walk, from: Type<any>, to: Type<any>, given: Type<any>[],
  */
 function sameButForArguments(source: Type<any>, target: Type<any>, walk: Walk, depth: number): boolean
 {
-    const written = (type: Type<any>) => type as { name?: string; base?: { name?: string }; typeArgs?: Type<any>[] };
-    const from = written(source), to = written(target);
-    const name = from.name ?? from.base?.name;
-    if (!name || name !== (to.name ?? to.base?.name) || !from.typeArgs?.length || from.typeArgs.length !== to.typeArgs?.length)
+    const from = writtenAs(source), to = writtenAs(target);
+    if (!from.name || from.name !== to.name || !from.typeArgs.length || from.typeArgs.length !== to.typeArgs.length)
         return false;
     const found: HeldPart[] = [];
     const probe: Walk = { context: walk.context, parts: found, typeParams: walk.typeParams, visited: new Map(), numbers: walk.numbers };
-    from.typeArgs.forEach((argument, index) => partsReadAsObjects(argument, to.typeArgs![index], probe, true, depth + 1));
+    from.typeArgs.forEach((argument, index) => partsReadAsObjects(argument, to.typeArgs[index], probe, true, depth + 1));
     return !found.length;
 }
 
