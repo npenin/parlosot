@@ -450,10 +450,9 @@ drop it here if it already passes.
     array or a string is held as a value that says what it is, and its members are found as those of an `any` are. A regular expression, a typed
     array, an instance of a `native class` and a number are refused, with their place; through `any` they are a `TypeError`. A method an object does
     not have is a `TypeError` too, not a crash. `structural.tsn`, `_structural.ts`, `structural-emit.ts`; tests: `src/test/selfhost/structural-*.test.ts`.
-    - [ ] What holds or gives such values is not converted, so reading them is wrong (seen as "has is not a function", a crash before), with
-      `type Has = { has(n: string): boolean }` and `s` a `Set<string>`: an array (`const sets: Set<string>[] = [s]; const l: Has[] = sets`), a function
-      (`const f: () => Has = g`, where `g` gives a `Set<string>`), a method (`const c: { get(): Has } = new C()`, where `C.get` gives one), a callback
-      (`[s].map((x: Has) => x.has('z'))`), a constrained parameter (`function id<T extends Has>(x: T) { return x.has('z'); } id(s)`).
+    - [ ] What holds or gives such values is refused with its place, as nothing converts it there (`src/test/selfhost/structural-indirect.test.ts`): with
+      `type Has = { has(n: string): boolean }`, a `Set<string>[]` as a `Has[]`, a function or method giving a set as one giving a `Has`, a callback
+      `(x: Has) => ..` where sets are passed, a set as the `T` of `<T extends Has>`. Making them work is open: conversion on read, or one copy per class.
     - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
       So do `0` and `false`, held as absent. Node throws a `TypeError`.
     - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.

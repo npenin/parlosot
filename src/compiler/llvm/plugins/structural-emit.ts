@@ -1,4 +1,8 @@
 import type { HeldStructurally } from '../../semantic/plugins/type-inference/_structural.js';
+import { describeMisread, unconvertedParts } from '../../semantic/plugins/type-inference/_unconverted-parts.js';
+import type { Type } from '../../semantic/plugins/type-inference/_types.js';
+import type { LLVMTypeInferenceContext } from '../emit-plugin.js';
+import { lowerSemanticType } from './type-inference/inferred-type.js';
 import type { LLVMIRType, LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { arrayStructName, boxTagOfStruct, templateOf } from '../../runtime-classes.js';
@@ -19,14 +23,30 @@ const structNameOf = (type: LLVMIRType): string | undefined => type.kind === 'pt
 /** what is an object already, or says what it is */
 const describesItself = new Set(['class.JSObject', 'class.Value', 'class.Closure']);
 
+/** whether the values of `type` are no objects: numbers, strings, arrays, native objects */
+function isForeign(type: Type<any>, context: LLVMTypeInferenceContext): boolean
+{
+    const lowered = lowerSemanticType(type, context);
+    if (lowered?.kind !== 'native')
+        return false;
+    const struct = structNameOf(lowered.native);
+    return struct ? !describesItself.has(struct) : isScalar(lowered.native);
+}
+
+const isScalar = (type: LLVMIRType): boolean => /^([iuf]\d+|double|float)$/.test(type.kind);
+
 /** the value `node` emitted, as the object type it is stored as holds it; a message when that type cannot hold it */
 export function heldStructurally(context: LLVMCodeGenContext, value: LLVMIRValue, node: unknown): LLVMIRValue | { refused: string }
 {
+    const types = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
+    const misread = types && unconvertedParts.get(node as object)?.find(({ from }) => isForeign(from, types));
+    if (misread && dynamicMembersEnabled(context))
+        return { refused: describeMisread(misread) };
     const target = (node as HeldStructurally).heldAs;
     const struct = structNameOf(value.type);
     // (a number or a boolean is no pointer at all; `undefined` may be written as an integer)
     const literal = value as { undefinedLiteral?: boolean; nullLiteral?: boolean };
-    if (target && /^([iuf]\d+|double|float)$/.test(value.type.kind) && !literal.undefinedLiteral && !literal.nullLiteral && dynamicMembersEnabled(context))
+    if (target && isScalar(value.type) && !literal.undefinedLiteral && !literal.nullLiteral && dynamicMembersEnabled(context))
         return { refused: `A primitive value cannot be used as '${target}': it has no members at run time` };
     if (!target || !struct || value.kind === 'const-null' || describesItself.has(struct) || !dynamicMembersEnabled(context))
         return value;

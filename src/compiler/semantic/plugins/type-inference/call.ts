@@ -996,7 +996,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     expression.arguments[i] = insertImplicitCast(
                         argument,
                         context.getType(argument),
-                        markElementArgument(argument, expectedType, restType, expression.source, context),
+                        markElementArgument(argument, expectedType, restType, expression, context),
                         context,
                     ) as never;
                 }

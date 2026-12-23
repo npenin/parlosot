@@ -1,5 +1,5 @@
 import { arrayClassName, arrayStructName, templateOf } from '../../../runtime-classes.js';
-import { markHeldStructurally } from './_structural.js';
+import { markHeldStructurally, markIterated } from './_structural.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { anyType, ArrayClassType, isNativeElementType, unknownType } from './_types.js';
 import { bindAliasParam, lookupRegisteredClass, lookupTypeAliasParams } from './_inheritance.js';
@@ -93,7 +93,7 @@ export function convertToIterable<Kind>(
     const arrayTarget = target?.kind === 'typeRef' && target.name === 'Array' && collectionNameOf(withoutAbsent(sourceType)) === 'CollectionIterator';
     if (!iterableTarget && !arrayTarget)
         return undefined;
-    return collectionAsArray(expression, sourceType, context, infer);
+    return markIterated(collectionAsArray(expression, sourceType, context, infer), sourceType, target, context);
 }
 
 /** `Map`, `Set` or `CollectionIterator`, as a type names it */
@@ -585,11 +585,11 @@ export function insertImplicitCast<Kind>(
     context: TypeInferenceContext<Kind>,
 ): ExpressionLite
 {
+    markHeldStructurally(expression, targetType, context);
     // `...xs` is the array itself: never converted to the element type of the rest parameter it goes to
     if ((expression as { type?: string }).type === 'spread')
         return expression;
     expectBuiltinValue(expression, targetType, context);
-    markHeldStructurally(expression, targetType, context);
     const iterable = convertToIterable(expression, sourceType, targetType, context);
     if (iterable)
         return iterable;
