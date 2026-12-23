@@ -5,20 +5,24 @@
 
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
-import { isContinuation, codePoint } from './utf8.js';
+import { isContinuation, nextCharacter, codePoint } from './utf8.js';
 import { ProgramBuilder } from './regexp-builder.js';
 import { CharacterClasses } from './regexp-classes.js';
-import { CompiledPattern, OP_CHAR, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_SPLIT, OP_SAVE, OP_MATCH, OP_LOOK, OP_JMP, OP_LOOKEND } from './regexp-program.js';
+import { CompiledPattern, OP_CHAR, OP_LETTER, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_REPEAT, OP_REPEAT_LAZY, OP_SPLIT, OP_JMP, OP_SAVE, OP_RESET, OP_MARK, OP_PROGRESS, OP_LOOK, OP_LOOKEND, OP_MATCH } from './regexp-program.js';
 
 // Compiles the text of a pattern to a program (regexp-program.tsn). Supported: literals, `.`, classes
 // `[a-z^]`, escapes `\d \w \s \b \B \n \t ...`, `^ $`, groups `( )`, `(?: )`, lookahead `(?= )` `(?! )`,
 // alternation, `* + ? {n,m}` with lazy `?` suffix.
-// Not done: back-references, named groups, lookbehind, unicode classes, guard against `(a*)*`.
+// Not done: back-references, named groups, lookbehind, unicode classes.
 export class PatternParser
 {
     program: ProgramBuilder;
     classes: CharacterClasses;
     groupCount: number;
+    // the repetitions whose rounds are checked for progress
+    markCount: number;
+    // whether what was parsed last can match without consuming anything
+    mayBeEmpty: boolean;
     ignoreCase: boolean;
     pattern: ECMAScriptString;
     patternLength: number;
@@ -33,21 +37,19 @@ export class PatternParser
         this.program = new ProgramBuilder();
         this.classes = new CharacterClasses(ignoreCase);
         this.groupCount = 0;
+        this.markCount = 0;
+        this.mayBeEmpty = true;
     }
 
     /** the program of the whole pattern; `hash` is that of the pattern and its flags (regexp-cache.tsn) */
     static compile(source: ECMAScriptString, flags: ECMAScriptString, hash: number): CompiledPattern
     {
         const parser = new PatternParser(source, flags.includes("i"));
-        parser.program.emit(OP_SAVE, 0, 0);
         parser.parseAlternation();
-        parser.program.emit(OP_SAVE, 1, 0);
         parser.program.emit(OP_MATCH, 0, 0);
-        const caps: number[] = [];
-        const slots = (parser.groupCount + 1) * 2;
-        for (let i = 0; i < slots; i++)
-            caps.push(0 - 1);
-        return new CompiledPattern(source, flags, parser.program.ops, parser.program.argA, parser.program.argB, parser.classes, parser.groupCount, hash, flags.includes("g"), flags.includes("y"), parser.ignoreCase, flags.includes("m"), caps);
+        parser.classes.seal();
+        const groupSlots = (parser.groupCount + 1) * 2;
+        return new CompiledPattern(source, flags, hash, parser.program.assemble(groupSlots), parser.classes, parser.groupCount, groupSlots + parser.markCount);
     }
 
     private peek(): number
@@ -57,17 +59,22 @@ export class PatternParser
         return this.pattern.data[this.cursor as u32] as number;
     }
 
-    private fold(c: number): number
+    /** one character of the text itself, below 128 */
+    private emitLiteral(c: number): void
     {
         if (this.ignoreCase && c >= 65 && c <= 90)
-            return c + 32;
-        return c;
+            this.program.emit(OP_LETTER, c, c + 32);
+        else if (this.ignoreCase && c >= 97 && c <= 122)
+            this.program.emit(OP_LETTER, c, c - 32);
+        else
+            this.program.emit(OP_CHAR, c, 0);
     }
 
     private parseAlternation(): void
     {
         const start = this.program.ops.length;
         this.parseSequence();
+        let mayBeEmpty = this.mayBeEmpty;
         while (this.peek() === 124)
         {
             this.cursor++;
@@ -77,24 +84,30 @@ export class PatternParser
             this.program.argB[start] = this.program.ops.length;
             this.parseSequence();
             this.program.argA[jump] = this.program.ops.length;
+            mayBeEmpty = mayBeEmpty || this.mayBeEmpty;
         }
+        this.mayBeEmpty = mayBeEmpty;
     }
 
     private parseSequence(): void
     {
+        let mayBeEmpty = true;
         while (this.cursor < this.patternLength)
         {
             const c = this.peek();
             if (c === 124 || c === 41)
-                return;
+                break;
             const atomStart = this.program.ops.length;
+            const groupsBefore = this.groupCount;
             this.parseAtom();
             // the other bytes of a non-ASCII character: a quantifier applies to all of them
             if (c >= 192)
-                while (isContinuation(this.cursor, this.pattern))
+                while (isContinuation(this.pattern, this.cursor as u32))
                     this.parseAtom();
-            this.parseQuantifier(atomStart);
+            this.parseQuantifier(atomStart, groupsBefore);
+            mayBeEmpty = mayBeEmpty && this.mayBeEmpty;
         }
+        this.mayBeEmpty = mayBeEmpty;
     }
 
     private parseNumber(): number
@@ -109,7 +122,7 @@ export class PatternParser
         return n;
     }
 
-    private parseQuantifier(s: number): void
+    private parseQuantifier(start: number, groupsBefore: number): void
     {
         const c = this.peek();
         let min = 0;
@@ -149,85 +162,97 @@ export class PatternParser
             lazy = true;
             this.cursor++;
         }
-        const e = this.program.ops.length;
-        if (min === 0 && max === 1)
-        {
-            this.program.insertAt(s, OP_SPLIT, s + 1, e + 1);
-            if (lazy) { this.program.argA[s] = e + 1; this.program.argB[s] = s + 1; }
-            return;
-        }
-        if (min === 0 && max < 0)
-        {
-            this.program.insertAt(s, OP_SPLIT, s + 1, e + 2);
-            this.program.emit(OP_JMP, s, 0);
-            if (lazy) { this.program.argA[s] = e + 2; this.program.argB[s] = s + 1; }
-            return;
-        }
-        if (min === 1 && max < 0)
-        {
-            const split = this.program.emit(OP_SPLIT, s, e + 1);
-            if (lazy) { this.program.argA[split] = e + 1; this.program.argB[split] = s; }
-            return;
-        }
-        // general {n,m}: n copies, then optional copies / a star
-        if (min === 0)
-        {
-            // drop the atom: turn it into the first optional copy below
-            this.program.insertAt(s, OP_SPLIT, s + 1, 0);
-            const first = this.program.ops.length;
-            this.program.argB[s] = first;
-            if (max < 0)
-            {
-                this.program.emit(OP_JMP, s, 0);
-                this.program.argB[s] = this.program.ops.length;
-            }
-            else
-            {
-                const exits: number[] = [s];
-                for (let k = 1; k < max; k++)
-                {
-                    const at = this.program.ops.length;
-                    this.program.emit(OP_SPLIT, at + 1, 0);
-                    exits.push(at);
-                    this.program.copyRange(s + 1, first);
-                }
-                for (let k = 0; k < exits.length; k++)
-                    this.program.argB[exits[k]] = this.program.ops.length;
-            }
-            return;
-        }
-        for (let k = 1; k < min; k++)
-            this.program.copyRange(s, e);
-        if (max < 0)
-        {
-            const at = this.program.ops.length;
-            this.program.emit(OP_SPLIT, at + 1, 0);
-            this.program.copyRange(s, e);
-            this.program.emit(OP_JMP, at, 0);
-            this.program.argB[at] = this.program.ops.length;
-        }
-        else
-        {
-            const exits: number[] = [];
-            for (let k = min; k < max; k++)
-            {
-                const at = this.program.ops.length;
-                this.program.emit(OP_SPLIT, at + 1, 0);
-                exits.push(at);
-                this.program.copyRange(s, e);
-            }
-            for (let k = 0; k < exits.length; k++)
-                this.program.argB[exits[k]] = this.program.ops.length;
-        }
+        this.repeat(start, groupsBefore, min, max, lazy);
     }
 
-    // the character at the cursor of the pattern, consumed
+    /** the part from instruction `start` on, `min` to `max` times (`max` below 0: any number); its groups are those after `groupsBefore` */
+    private repeat(start: number, groupsBefore: number, min: number, max: number, lazy: boolean): void
+    {
+        const program = this.program;
+        const single = program.ops.length - start === 1 && (program.ops[start] as u32) <= OP_CLASS;
+        if (max === 0)
+            program.insertAt(start, OP_JMP, program.ops.length + 1, 0);
+        else if (single)
+            program.insertAt(start, lazy ? OP_REPEAT_LAZY : OP_REPEAT, min, max);
+        else
+        {
+            if (this.groupCount > groupsBefore)
+                program.insertAt(start, OP_RESET, (groupsBefore + 1) * 2, (this.groupCount + 1) * 2);
+            const end = program.ops.length;
+            if (min === 1 && max < 0 && !this.mayBeEmpty)
+            {
+                const split = program.emit(OP_SPLIT, 0, 0);
+                this.choose(split, start, split + 1, lazy);
+            }
+            else
+                this.repeatCopies(start, end, min, max, lazy);
+        }
+        if (min === 0)
+            this.mayBeEmpty = true;
+    }
+
+    /** the split at `at` tries `body` first, `exit` first when lazy */
+    private choose(at: number, body: number, exit: number, lazy: boolean): void
+    {
+        this.program.argA[at] = lazy ? exit : body;
+        this.program.argB[at] = lazy ? body : exit;
+    }
+
+    /**
+     * `{min,max}` of the instructions from `start` to `end`, in place: `min` copies, then a loop or `max - min` optional copies. A round
+     * past `min` must consume something when the part may match nothing: it is put between a mark and a check.
+     */
+    private repeatCopies(start: number, end: number, min: number, max: number, lazy: boolean): void
+    {
+        const program = this.program;
+        const checked = this.mayBeEmpty;
+        const mark = this.markCount;
+        if (checked)
+            this.markCount++;
+        const exits: number[] = [];
+        let from = start;
+        const size = end - start;
+        let made = min;
+        if (min === 0)
+        {
+            // the part itself is the first optional copy
+            if (checked)
+            {
+                program.insertAt(start, OP_MARK, mark, 0);
+                program.emit(OP_PROGRESS, mark, 0);
+                from++;
+            }
+            program.insertAt(start, OP_SPLIT, 0, 0);
+            from++;
+            exits.push(start);
+            made = 1;
+            if (max < 0)
+                program.emit(OP_JMP, start, 0);
+        }
+        for (let k = 1; k < min; k++)
+            program.copyRange(from, from + size);
+        // (a loop is one optional copy that jumps back)
+        const copies = max >= 0 ? max : min === 0 ? 1 : min + 1;
+        for (let k = made; k < copies; k++)
+        {
+            const at = program.emit(OP_SPLIT, 0, 0);
+            exits.push(at);
+            if (checked)
+                program.emit(OP_MARK, mark, 0);
+            program.copyRange(from, from + size);
+            if (checked)
+                program.emit(OP_PROGRESS, mark, 0);
+            if (max < 0)
+                program.emit(OP_JMP, at, 0);
+        }
+        for (let k = 0; k < exits.length; k++)
+            this.choose(exits[k], exits[k] + 1, program.ops.length, lazy);
+    }
+
     private readCharacter(): number
     {
-        const value = codePoint(this.pattern, this.cursor);
-        this.cursor++;
-        while (isContinuation(this.cursor, this.pattern))
-            this.cursor++;
+        const value = codePoint(this.pattern, this.cursor as u32) as number;
+        this.cursor = nextCharacter(this.pattern, this.cursor as u32) as number;
         return value;
     }
 
@@ -236,7 +261,7 @@ export class PatternParser
     {
         if (c < 128)
         {
-            this.program.emit(OP_CHAR, this.fold(c), 0);
+            this.emitLiteral(c);
             return;
         }
         if (c < 2048)
@@ -368,9 +393,11 @@ export class PatternParser
     {
         const c = this.peek();
         this.cursor++;
+        // (said again by what consumes nothing and by the groups)
+        this.mayBeEmpty = false;
         if (c === 46) { this.program.emit(OP_ANY, 0, 0); return; }
-        if (c === 94) { this.program.emit(OP_BOL, 0, 0); return; }
-        if (c === 36) { this.program.emit(OP_EOL, 0, 0); return; }
+        if (c === 94) { this.program.emit(OP_BOL, 0, 0); this.mayBeEmpty = true; return; }
+        if (c === 36) { this.program.emit(OP_EOL, 0, 0); this.mayBeEmpty = true; return; }
         if (c === 91) { this.parseClass(); return; }
         if (c === 40)
         {
@@ -391,6 +418,7 @@ export class PatternParser
                 this.cursor++;
                 this.program.emit(OP_LOOKEND, 0, 0);
                 this.program.argA[look] = this.program.ops.length;
+                this.mayBeEmpty = true;
                 return;
             }
             this.groupCount++;
@@ -417,8 +445,8 @@ export class PatternParser
                 this.program.emit(OP_CLASS, base, 0);
                 return;
             }
-            if (e === 98) { this.program.emit(OP_WORDB, 0, 0); return; }
-            if (e === 66) { this.program.emit(OP_NWORDB, 0, 0); return; }
+            if (e === 98) { this.program.emit(OP_WORDB, 0, 0); this.mayBeEmpty = true; return; }
+            if (e === 66) { this.program.emit(OP_NWORDB, 0, 0); this.mayBeEmpty = true; return; }
             if (e === 120)
             {
                 const h = this.readHex(2);
@@ -431,9 +459,9 @@ export class PatternParser
                 this.emitCharacter(h < 0 ? 117 : h);
                 return;
             }
-            this.program.emit(OP_CHAR, this.fold(this.escapeValue(e)), 0);
+            this.emitLiteral(this.escapeValue(e));
             return;
         }
-        this.program.emit(OP_CHAR, this.fold(c), 0);
+        this.emitLiteral(c);
     }
 }

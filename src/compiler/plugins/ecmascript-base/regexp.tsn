@@ -4,8 +4,9 @@
 
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { patternOf } from './regexp-cache.js';
-import { Matcher, NONE } from './regexp-matcher.js';
+import { matcherOf } from './regexp-cache.js';
+import { NONE } from './regexp-program.js';
+import { Matcher } from './regexp-matcher.js';
 
 // Runtime behind `RegExp` (literals `/x/g` become `new RegExp("x", "g")`): what a program sees of it. The pattern is compiled by
 // regexp-parser.tsn and run by regexp-matcher.tsn.
@@ -40,12 +41,13 @@ export class RegExp
         this.props = undefined as ptr;
         this.lastIndex = 0;
         this.matchIndex = 0;
-        const program = patternOf(source, flags);
-        this.global = program.global;
-        this.sticky = program.sticky;
-        this.ignoreCase = program.ignoreCase;
-        this.multiline = program.multiline;
-        this.matcher = new Matcher(program);
+        const matcher = matcherOf(source, flags);
+        const pattern = matcher.pattern;
+        this.global = pattern.global;
+        this.sticky = pattern.sticky;
+        this.ignoreCase = pattern.ignoreCase;
+        this.multiline = pattern.multiline;
+        this.matcher = matcher;
     }
 
     toString(): ECMAScriptString
@@ -61,17 +63,17 @@ export class RegExp
         // `lastIndex` counts characters, the matcher counts bytes
         const found = start <= (input.length as number) && this.matcher.find(input, input.byteOffset((start < 0 ? 0 : start) as u32), this.sticky);
         if (found)
-            this.matchIndex = input.charIndex(this.matcher.slot(0)) as number;
+            this.matchIndex = input.charIndex(this.matcher.slot(0 as u32)) as number;
         if (moves)
-            this.lastIndex = found ? input.charIndex(this.matcher.slot(1)) as number : 0;
+            this.lastIndex = found ? input.charIndex(this.matcher.slot(1 as u32)) as number : 0;
         return found;
     }
 
     /** group `index` of the match just found (0: the whole match), undefined when it took no part in it */
     private group(input: ECMAScriptString, index: number): ECMAScriptString
     {
-        const from = this.matcher.slot(index * 2);
-        const to = this.matcher.slot(index * 2 + 1);
+        const from = this.matcher.slot((index * 2) as u32);
+        const to = this.matcher.slot((index * 2 + 1) as u32);
         if (from === NONE || to === NONE)
             return undefined;
         return input.byteRange(from, to);
@@ -84,7 +86,7 @@ export class RegExp
         // (built as a class instance, not by the compiler's array code: it says itself that it is an array)
         (result as ECMAScriptArray<ECMAScriptString>).header = 8 as u32;
         result.index = this.matchIndex;
-        const last = this.matcher.program.groupCount;
+        const last = this.matcher.pattern.groupCount;
         for (let g = 0; g <= last; g++)
             result.push(this.group(input, g));
         return result;
@@ -160,7 +162,7 @@ export class RegExp
         input = ECMAScriptString.text(input);
         if (!this.matcher.find(input, 0 as u32, false))
             return 0 - 1;
-        this.matchIndex = input.charIndex(this.matcher.slot(0)) as number;
+        this.matchIndex = input.charIndex(this.matcher.slot(0 as u32)) as number;
         return this.matchIndex;
     }
 
@@ -168,7 +170,7 @@ export class RegExp
     private expand(replacement: ECMAScriptString, input: ECMAScriptString): ECMAScriptString
     {
         const length = replacement.byteLength as number;
-        const groupCount = this.matcher.program.groupCount;
+        const groupCount = this.matcher.pattern.groupCount;
         let out: ECMAScriptString = "";
         let literalStart = 0;
         let i = 0;
@@ -227,9 +229,9 @@ export class RegExp
         let copied = 0 as u32;
         while (this.find(input))
         {
-            out = ECMAScriptString.concat(out, input.byteRange(copied, this.matcher.slot(0)));
+            out = ECMAScriptString.concat(out, input.byteRange(copied, this.matcher.slot(0 as u32)));
             out = ECMAScriptString.concat(out, this.expand(replacement, input));
-            copied = this.matcher.slot(1);
+            copied = this.matcher.slot(1 as u32);
             if (!wasGlobal)
                 break;
             this.stepOverEmpty();
@@ -251,10 +253,10 @@ export class RegExp
         let copied = 0 as u32;
         while (this.find(input))
         {
-            if (this.matcher.slot(0) !== this.matcher.slot(1))
+            if (this.matcher.slot(0 as u32) !== this.matcher.slot(1 as u32))
             {
-                out.push(input.byteRange(copied, this.matcher.slot(0)));
-                copied = this.matcher.slot(1);
+                out.push(input.byteRange(copied, this.matcher.slot(0 as u32)));
+                copied = this.matcher.slot(1 as u32);
             }
             this.stepOverEmpty();
         }

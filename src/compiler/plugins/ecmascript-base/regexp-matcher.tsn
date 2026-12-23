@@ -3,26 +3,38 @@
 // uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 'use native';
 
-import { Uint8Array } from './uint8array.js';
+import { Uint8Array, Uint32Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
-import { isContinuation, codePoint } from './utf8.js';
-import { CompiledPattern, OP_CHAR, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_SPLIT, OP_SAVE, OP_LOOK, OP_JMP, OP_LOOKEND } from './regexp-program.js';
+import { isContinuation, nextCharacter, previousCharacter, codePoint } from './utf8.js';
+import { CharacterClasses } from './regexp-classes.js';
+import { BacktrackStack, AGAIN, ENTRY, UNDO } from './regexp-stack.js';
+import { CompiledPattern, INSTRUCTION, NONE, OP_CHAR, OP_LETTER, OP_ANY, OP_CLASS, OP_BOL, OP_EOL, OP_WORDB, OP_NWORDB, OP_REPEAT, OP_REPEAT_LAZY, OP_SPLIT, OP_JMP, OP_SAVE, OP_RESET, OP_MARK, OP_PROGRESS, OP_LOOK } from './regexp-program.js';
 
-/** a slot nothing was written to */
-export const NONE: u32 = 4294967295 as u32;
+// one for all patterns: a search is over before another starts (created on first use: a regex may run before this module's statements)
+let sharedStack: BacktrackStack | undefined;
 
-// Runs a program (regexp-program.tsn): a backtracking VM over the UTF-8 BYTES of the subject. `.` and classes consume a whole character
-// (a code point). Case is ignored for ASCII letters only.
+function backtrackStack(): BacktrackStack
+{
+    if (!sharedStack)
+        sharedStack = new BacktrackStack();
+    return sharedStack as BacktrackStack;
+}
+
+// Runs the program of a pattern (regexp-program.tsn): a backtracking VM over the UTF-8 BYTES of the subject. `.` and classes consume a whole
+// character (a code point). Case is ignored for ASCII letters only.
 export class Matcher
 {
-    program: CompiledPattern;
-    subject: ECMAScriptString;
-    subjectLength: number;
+    pattern: CompiledPattern;
+    code: Uint32Array;
+    slots: Uint32Array;
+    classes: CharacterClasses;
 
-    constructor(program: CompiledPattern)
+    constructor(pattern: CompiledPattern)
     {
-        this.program = program;
-        this.subjectLength = 0;
+        this.pattern = pattern;
+        this.code = pattern.code;
+        this.slots = pattern.slots;
+        this.classes = pattern.classes;
     }
 
     /**
@@ -31,17 +43,23 @@ export class Matcher
      */
     find(subject: ECMAScriptString, from: u32, onlyThere: boolean): boolean
     {
-        this.subject = subject;
-        this.subjectLength = subject.byteLength as number;
-        const startOnly = onlyThere || (!this.program.multiline && this.program.ops[1] === OP_BOL);
-        for (let s = from as number; s <= this.subjectLength; s++)
+        const startOnly = onlyThere || (!this.pattern.multiline && this.code[0] === OP_BOL);
+        const stack = backtrackStack();
+        for (let i = 0 as u32; i < this.slots.length; i++)
+            this.slots[i] = NONE;
+        for (let start = from; start <= subject.byteLength; start++)
         {
             // no match starts inside a character
-            if (isContinuation(s, subject))
+            if (isContinuation(subject, start))
                 continue;
-            this.resetCaps();
-            if (this.run(0, s) >= 0)
+            stack.size = 0 as u32;
+            const end = this.run(stack, subject, 0 as u32, start);
+            if (end !== NONE)
+            {
+                this.slots[0] = start;
+                this.slots[1] = end;
                 return true;
+            }
             if (startOnly)
                 break;
         }
@@ -49,130 +67,228 @@ export class Matcher
     }
 
     /** slot `index` of the match just found: the byte where group `index / 2` starts (even index) or ends (odd), `NONE` when it took no part */
-    slot(index: number): u32
+    slot(index: u32): u32
     {
-        const at = this.program.caps[index];
-        return at < 0 ? NONE : at as u32;
+        return this.slots[index];
     }
 
-    // the position after the character that starts at byte `pos`
-    private nextCharacter(pos: number): number
+    private isWord(subject: ECMAScriptString, at: u32): boolean
     {
-        let next = pos + 1;
-        while (isContinuation(next, this.subject))
-            next++;
-        return next;
-    }
-
-    private fold(c: number): number
-    {
-        if (this.program.ignoreCase && c >= 65 && c <= 90)
-            return c + 32;
-        return c;
-    }
-
-    private isWord(pos: number): boolean
-    {
-        if (pos < 0 || pos >= this.subjectLength)
+        if (at >= subject.byteLength)
             return false;
-        const c = this.subject.data[pos as u32] as number;
+        const c = subject.data[at] as u32;
         return (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
     }
 
-    // Returns the end position of a match of the program from `pc` at `pos`, or -1.
-    private run(pcStart: number, posStart: number): number
+    /** the byte after the character at `at` when the one-character instruction at `pc` accepts it, else `NONE` */
+    private step(subject: ECMAScriptString, pc: u32, at: u32): u32
     {
+        if (at >= subject.byteLength)
+            return NONE;
+        const op = this.code[pc];
+        const c = subject.data[at] as u32;
+        if (op === OP_CLASS)
+        {
+            const base = this.code[pc + (1 as u32)];
+            const wanted = this.code[pc + (2 as u32)] === (0 as u32);
+            if (c < 128)
+                return (this.classes.table[base + c] === (1 as u8)) === wanted ? at + (1 as u32) : NONE;
+            return this.classes.hasAbove(base, codePoint(subject, at)) === wanted ? nextCharacter(subject, at) : NONE;
+        }
+        if (op === OP_CHAR)
+            return c === this.code[pc + (1 as u32)] ? at + (1 as u32) : NONE;
+        if (op === OP_ANY)
+        {
+            if (c === 10 || c === 13)
+                return NONE;
+            return c < 128 ? at + (1 as u32) : nextCharacter(subject, at);
+        }
+        return c === this.code[pc + (1 as u32)] || c === this.code[pc + (2 as u32)] ? at + (1 as u32) : NONE;
+    }
+
+    /** whether byte `at` may follow a repetition: it is the literal that must come next (`NONE`: anything) */
+    private mayFollow(subject: ECMAScriptString, literal: u32, at: u32): boolean
+    {
+        return literal === NONE || (at < subject.byteLength && (subject.data[at] as u32) === literal);
+    }
+
+    /**
+     * the repetition at `pc`, from byte `from`: the byte it ends at, or `NONE`. Its other ends are left on the stack as one choice: when it is
+     * greedy, any character boundary down to where the fewest rounds end; when lazy, further on, with the rounds left.
+     */
+    private repeat(stack: BacktrackStack, subject: ECMAScriptString, pc: u32, from: u32): u32
+    {
+        const atom = pc + INSTRUCTION;
+        let left = this.code[pc + (2 as u32)];
+        let at = from;
+        for (let k = this.code[pc + (1 as u32)]; k > 0; k--)
+        {
+            at = this.step(subject, atom, at);
+            if (at === NONE)
+                return NONE;
+            if (left !== NONE)
+                left--;
+        }
+        if (this.code[pc] === OP_REPEAT_LAZY)
+        {
+            if (left > 0)
+                stack.push(pc + AGAIN, at, left);
+            return at;
+        }
+        const fewest = at;
+        while (left > 0)
+        {
+            const next = this.step(subject, atom, at);
+            if (next === NONE)
+                break;
+            at = next;
+            if (left !== NONE)
+                left--;
+        }
+        if (at > fewest)
+            stack.push(pc + AGAIN, at, fewest);
+        return at;
+    }
+
+    /** the next end of the repetition at `pc`, which ended at `at` and failed there (`extra`: what `repeat` left on the stack), or `NONE` */
+    private repeatAgain(stack: BacktrackStack, subject: ECMAScriptString, pc: u32, at: u32, extra: u32): u32
+    {
+        const literal = this.code[pc + (3 as u32)];
+        let end = at;
+        if (this.code[pc] === OP_REPEAT_LAZY)
+        {
+            let left = extra;
+            do
+            {
+                end = this.step(subject, pc + INSTRUCTION, end);
+                if (end === NONE)
+                    return NONE;
+                if (left !== NONE)
+                    left--;
+            }
+            while (left > 0 && !this.mayFollow(subject, literal, end));
+            if (left > 0)
+                stack.push(pc + AGAIN, end, left);
+            return end;
+        }
+        do
+            end = previousCharacter(subject, end);
+        while (end > extra && !this.mayFollow(subject, literal, end));
+        if (end > extra)
+            stack.push(pc + AGAIN, end, extra);
+        return end;
+    }
+
+    // Returns the end position of a match of the program from `pcStart` at `start`, or `NONE`; what it put on the stack is left there on success.
+    private run(stack: BacktrackStack, subject: ECMAScriptString, pcStart: u32, start: u32): u32
+    {
+        const code = this.code;
+        const slots = this.slots;
+        const base = stack.size;
         let pc = pcStart;
-        let pos = posStart;
+        let at = start;
         while (true)
         {
-            const op = this.program.ops[pc];
-            if (op === OP_CHAR)
+            // where the instruction leaves the subject: `NONE` when it fails
+            let next = at;
+            const op = code[pc];
+            if (op <= OP_CLASS)
+                next = this.step(subject, pc, at);
+            else if (op === OP_REPEAT || op === OP_REPEAT_LAZY)
             {
-                if (pos >= this.subjectLength)
-                    return 0 - 1;
-                if (this.fold(this.subject.data[pos as u32] as number) !== this.program.argA[pc])
-                    return 0 - 1;
-                pos++;
-                pc++;
-            }
-            else if (op === OP_ANY)
-            {
-                if (pos >= this.subjectLength)
-                    return 0 - 1;
-                const c = this.subject.data[pos as u32] as number;
-                if (c === 10 || c === 13)
-                    return 0 - 1;
-                pos = this.nextCharacter(pos);
-                pc++;
-            }
-            else if (op === OP_CLASS)
-            {
-                if (pos >= this.subjectLength)
-                    return 0 - 1;
-                if (this.program.classes.has(this.program.argA[pc], codePoint(this.subject, pos)) === (this.program.argB[pc] === 1))
-                    return 0 - 1;
-                pos = this.nextCharacter(pos);
-                pc++;
-            }
-            else if (op === OP_BOL)
-            {
-                if (pos !== 0 && !(this.program.multiline && this.subject.data[(pos - 1) as u32] === 10))
-                    return 0 - 1;
-                pc++;
-            }
-            else if (op === OP_EOL)
-            {
-                if (pos !== this.subjectLength && !(this.program.multiline && this.subject.data[pos as u32] === 10))
-                    return 0 - 1;
-                pc++;
-            }
-            else if (op === OP_WORDB || op === OP_NWORDB)
-            {
-                const at = this.isWord(pos - 1) !== this.isWord(pos);
-                if (at !== (op === OP_WORDB))
-                    return 0 - 1;
-                pc++;
+                next = this.repeat(stack, subject, pc, at);
+                pc = pc + INSTRUCTION;
             }
             else if (op === OP_SPLIT)
             {
-                const r = this.run(this.program.argA[pc], pos);
-                if (r >= 0)
-                    return r;
-                pc = this.program.argB[pc];
+                stack.push(code[pc + (2 as u32)], at, 0 as u32);
+                pc = code[pc + (1 as u32)];
+                continue;
             }
             else if (op === OP_JMP)
-                pc = this.program.argA[pc];
-            else if (op === OP_SAVE)
             {
-                const slot = this.program.argA[pc];
-                const old = this.program.caps[slot];
-                this.program.caps[slot] = pos;
-                const r = this.run(pc + 1, pos);
-                if (r < 0)
-                    this.program.caps[slot] = old;
-                return r;
+                pc = code[pc + (1 as u32)];
+                continue;
+            }
+            else if (op === OP_SAVE || op === OP_MARK)
+                stack.save(slots, code[pc + (1 as u32)], at);
+            else if (op === OP_RESET)
+            {
+                for (let slot = code[pc + (1 as u32)]; slot < code[pc + (2 as u32)]; slot++)
+                    if (slots[slot] !== NONE)
+                        stack.save(slots, slot, NONE);
+            }
+            else if (op === OP_PROGRESS)
+            {
+                if (slots[code[pc + (1 as u32)]] === at)
+                    next = NONE;
+            }
+            else if (op === OP_BOL)
+            {
+                if (at !== (0 as u32) && !(this.pattern.multiline && (subject.data[at - (1 as u32)] as u32) === 10))
+                    next = NONE;
+            }
+            else if (op === OP_EOL)
+            {
+                if (at !== subject.byteLength && !(this.pattern.multiline && (subject.data[at] as u32) === 10))
+                    next = NONE;
+            }
+            else if (op === OP_WORDB || op === OP_NWORDB)
+            {
+                const boundary = (at > 0 && this.isWord(subject, at - (1 as u32))) !== this.isWord(subject, at);
+                if (boundary !== (op === OP_WORDB))
+                    next = NONE;
             }
             else if (op === OP_LOOK)
             {
-                // sub-program is pc+1 .. LOOKEND (returns pos), continuation is argA
-                const r = this.run(pc + 1, pos);
-                const matched = r >= 0;
-                if (matched === (this.program.argB[pc] === 1))
-                    return 0 - 1;
-                pc = this.program.argA[pc];
+                const inside = stack.size;
+                const matched = this.run(stack, subject, pc + INSTRUCTION, at) !== NONE;
+                const negated = code[pc + (2 as u32)] === (1 as u32);
+                if (negated)
+                    stack.unwind(inside, slots);
+                else
+                    stack.commit(inside);
+                if (matched !== negated)
+                {
+                    pc = code[pc + (1 as u32)];
+                    continue;
+                }
+                next = NONE;
             }
-            else if (op === OP_LOOKEND)
-                return pos;
             else
-                return pos; // OP_MATCH
+                return at; // OP_MATCH, OP_LOOKEND
+            if (next !== NONE)
+            {
+                at = next;
+                pc = pc + INSTRUCTION;
+                continue;
+            }
+            // this path failed: back to the latest choice, its slots as they were
+            let resumed = false;
+            while (!resumed)
+            {
+                if (stack.size === base)
+                    return NONE;
+                stack.size = stack.size - ENTRY;
+                const where = stack.words[stack.size];
+                const value = stack.words[stack.size + (1 as u32)];
+                if (where >= UNDO)
+                    slots[where - UNDO] = value;
+                else if (where >= AGAIN)
+                {
+                    pc = where - AGAIN;
+                    at = this.repeatAgain(stack, subject, pc, value, stack.words[stack.size + (2 as u32)]);
+                    pc = pc + INSTRUCTION + INSTRUCTION;
+                    resumed = at !== NONE;
+                }
+                else
+                {
+                    at = value;
+                    pc = where;
+                    resumed = true;
+                }
+            }
         }
-        return 0 - 1;
-    }
-
-    private resetCaps(): void
-    {
-        for (let i = 0; i < this.program.caps.length; i++)
-            this.program.caps[i] = 0 - 1;
+        return NONE;
     }
 }

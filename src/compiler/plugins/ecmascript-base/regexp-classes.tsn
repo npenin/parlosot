@@ -2,6 +2,8 @@
 
 'use native';
 
+import { Uint8Array } from './uint8array.js';
+
 // The character classes of a pattern (`[a-z]`, `\d`), each named by the `base` of its 256 entries in `classes`: 1 where the character belongs
 // to it (the entries from 128 on: every character above 127), and the ranges it has above 127.
 export class CharacterClasses
@@ -13,6 +15,8 @@ export class CharacterClasses
     rangeClass: number[];
     rangeLow: number[];
     rangeHigh: number[];
+    // `classes` as the matcher reads it, once all of them are known
+    table: Uint8Array;
 
     constructor(ignoreCase: boolean)
     {
@@ -81,16 +85,25 @@ export class CharacterClasses
         }
     }
 
-    // whether the class at `base` names code point `c`, before negation
-    has(base: number, c: number): boolean
+    /** the classes are all known: makes their table */
+    seal(): void
     {
-        if (c < 128)
-            return this.classes[base + c] === 1;
+        const size = this.classes.length;
+        this.table = new Uint8Array(size as u32);
+        for (let i = 0; i < size; i++)
+            this.table[i as u32] = this.classes[i] as u8;
+    }
+
+    /** whether the class at `base` names code point `c`, which is above 127 */
+    hasAbove(base: u32, c: u32): boolean
+    {
         // `\D`, `\W`, `\S`: every character above 127
-        if (this.classes[base + 128] === 1)
+        if (this.table[base + (128 as u32)] === (1 as u8))
             return true;
+        const from = base as number;
+        const value = c as number;
         for (let i = 0; i < this.rangeClass.length; i++)
-            if (this.rangeClass[i] === base && c >= this.rangeLow[i] && c <= this.rangeHigh[i])
+            if (this.rangeClass[i] === from && value >= this.rangeLow[i] && value <= this.rangeHigh[i])
                 return true;
         return false;
     }

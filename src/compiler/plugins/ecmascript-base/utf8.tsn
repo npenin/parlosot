@@ -6,26 +6,44 @@ import { ECMAScriptString } from './string.js';
 
 // Reads the characters of a string out of its UTF-8 bytes.
 
-// whether byte `pos` continues a UTF-8 character
-export function isContinuation(pos: number, text: ECMAScriptString): boolean
+/** whether byte `at` continues a UTF-8 character (false at the end of the text) */
+export function isContinuation(text: ECMAScriptString, at: u32): boolean
 {
-    if (pos >= (text.byteLength as number))
+    if (at >= text.byteLength)
         return false;
-    const c = text.data[pos as u32] as number;
-    return c >= 128 && c < 192;
+    const byte = text.data[at] as u32;
+    return byte >= 128 && byte < 192;
 }
 
-// the code point of the UTF-8 character starting at byte `pos`
-export function codePoint(text: ECMAScriptString, pos: number): number
+/** the byte after the character that starts at byte `at` */
+export function nextCharacter(text: ECMAScriptString, at: u32): u32
 {
-    const lead = text.data[pos as u32] as number;
+    let next = at + (1 as u32);
+    while (isContinuation(text, next))
+        next++;
+    return next;
+}
+
+/** the byte where the character before byte `at` starts */
+export function previousCharacter(text: ECMAScriptString, at: u32): u32
+{
+    let previous = at - (1 as u32);
+    while (previous > 0 && isContinuation(text, previous))
+        previous--;
+    return previous;
+}
+
+/** the code point of the character that starts at byte `at` */
+export function codePoint(text: ECMAScriptString, at: u32): u32
+{
+    const lead = text.data[at] as u32;
     if (lead < 192)
         return lead;
-    let value = lead >= 240 ? lead - 240 : lead >= 224 ? lead - 224 : lead - 192;
-    let next = pos + 1;
-    while (isContinuation(next, text))
+    let value = lead - (lead >= 240 ? 240 as u32 : lead >= 224 ? 224 as u32 : 192 as u32);
+    let next = at + (1 as u32);
+    while (isContinuation(text, next))
     {
-        value = value * 64 + (text.data[next as u32] as number) - 128;
+        value = value * (64 as u32) + (text.data[next] as u32) - (128 as u32);
         next++;
     }
     return value;
