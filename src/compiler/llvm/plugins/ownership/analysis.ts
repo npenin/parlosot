@@ -39,7 +39,7 @@
 import { declarationsOf } from '../../../../parser/helpers/declaration-group.js';
 import type { SourcePosition } from '../../../../parser/types.js';
 
-import { childrenOf, isIdentifier, memberName, typeName, type Node, type Report } from './ast.js';
+import { childrenOf, isBorrow, isFunction, isIdentifier, memberName, rootOf, thisField, typeName, visit, type Node, type Report } from './ast.js';
 import { findOwnedMaps, isOwnedMap, mapMethods, mapValue } from './owned-map.js';
 import { addOwningArrays, elementClass, isArrayLiteral } from './owned-array.js';
 import { findLendClasses, isLend, lendCall, lentType, type LendCall } from './lend.js';
@@ -96,21 +96,6 @@ function isRawPointer(type: Node | undefined): boolean
     if (type?.['kind'] === 'native')
         return type['native']?.kind === 'jsvalue' || type['native']?.kind === 'ptr' && type['native'].to?.kind !== 'struct';
     return type?.['name'] === 'ptr';
-}
-
-function visit(node: Node, enter: (node: Node) => void, seen: Set<object> = new Set()): void
-{
-    if (seen.has(node))
-        return;
-    seen.add(node);
-    enter(node);
-    for (const child of childrenOf(node))
-        visit(child, enter, seen);
-}
-
-function isFunction(node: Node): boolean
-{
-    return !!node['parameters'] && !!node['body'];
 }
 
 /** the other modules of the program, as the pass sees them */
@@ -558,25 +543,6 @@ function note(at: SourcePosition | undefined, text: string, use?: SourcePosition
     // what does not come before the use in the source, but happened before it, is from an earlier turn of a loop
     const looped = use && at.offset >= use.offset ? ', in an earlier iteration of the loop' : '';
     return `\n  line ${at.line}:${at.column}: ${text}${looped}`;
-}
-
-function isBorrow(node: Node | undefined): boolean
-{
-    return node?.['type'] === 'unary' && (node['operator'] === 'borrow' || node['operator'] === 'borrow readonly');
-}
-
-/** `a.b.c` -> `a` */
-function rootOf(node: Node): Node
-{
-    while (node['type'] === 'member')
-        node = node['source'];
-    return node;
-}
-
-/** `this.name` */
-function thisField(node: Node | undefined): string | undefined
-{
-    return node?.['type'] === 'member' && node['source']?.name === 'this' ? node['member']?.value ?? node['member']?.name : undefined;
 }
 
 /**
