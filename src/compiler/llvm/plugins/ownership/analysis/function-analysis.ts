@@ -30,6 +30,7 @@ import { Choices, isChoice } from './choices.js';
 import { NewValues } from './new-values.js';
 import { Values } from './values.js';
 import { Looks } from './looks.js';
+import { Members } from './members.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -63,6 +64,7 @@ class FunctionAnalysis implements Evaluation
     private readonly newValues: NewValues;
     private readonly values: Values;
     private readonly looks: Looks;
+    private readonly members: Members;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -90,6 +92,7 @@ class FunctionAnalysis implements Evaluation
         this.newValues = new NewValues(declarations, this.places, this.uses, this.diagnostics, this.clones, this.args, this);
         this.values = new Values(this.places, this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this);
         this.looks = new Looks(this.places, this.locals, this.uses, this.diagnostics, this);
+        this.members = new Members(classes, this.places, this.locals, this.uses, this.diagnostics, this.looks, this);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -242,68 +245,13 @@ class FunctionAnalysis implements Evaluation
         if (isFunction(node))
             return this.uses.capture(node);
 
-        if (this.places.borrowField(node))
-        {
-            // an unknown use of what a field borrows
-            const reference = this.borrowOf(node);
-            if (reference)
-                this.uses.keep(node, reference.owners);
-            return;
-        }
-
-        const owning = this.places.owningField(node);
-        if (owning)
-        {
-            this.looks.look(node);
-            this.diagnostics.shared(node, owning, `it cannot be taken out of the field '${memberName(node['member'])}': borrow it`);
-            return;
-        }
-
         if (isChoice(node))
             return this.choices.evaluate(node);
 
         switch (node['type'])
         {
-            case 'member': {
-                const target = this.locals.of(node['source']);
-                const member = node['member'];
-                if (target)
-                {
-                    const field = member?.value ?? member?.name;
-                    this.uses.touch(node['source'], 'read');
-                    // an owner: anything but a scalar field can hand a pointer on. A reference: only a method can hand on the object
-                    if (!target.ref && !target.info.scalarFields.has(field))
-                    {
-                        // anything but a field, a method taken as a value for instance, keeps the object
-                        if (target.info.sole && !target.info.fields.has(field))
-                            this.diagnostics.shared(node, target.className, `'${node['source']['name']}.${field}' would keep it`);
-                        target.escapes = true;
-                    }
-                    if (target.ref && !target.info.fields.has(field))
-                        this.uses.keepBorrowed(node['source']);
-                }
-                else if (this.places.borrowField(node['source']))
-                    // reading through a borrow field: only a method could hand the object on
-                    {
-                        const reference = this.borrowOf(node['source']);
-                        if (reference && !this.declarations.classes.get(reference.className)!.fields.has(member?.value ?? member?.name))
-                            this.uses.keep(node, reference.owners);
-                    }
-                else if (this.places.owningField(node['source']))
-                    this.looks.look(node['source']);
-                else if (this.places.returnsBorrow(node['source']))
-                {
-                    const result = this.call(node['source']);
-                    // reading a field of the result is fine, a method of it may keep it
-                    if (result && !this.declarations.classes.get(result.className)!.fields.has(memberName(member)))
-                        this.uses.keep(node, result.owners);
-                }
-                else
-                    this.evaluate(node['source']);
-                if (member?.type !== 'const')
-                    this.evaluate(member);
-                return;
-            }
+            case 'member':
+                return this.members.evaluate(node);
             case 'call':
             case 'instantiate':
                 return this.newValues.discard(node);
