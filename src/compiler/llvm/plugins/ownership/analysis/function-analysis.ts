@@ -1,16 +1,14 @@
 /** Follows the objects through the body of one `owned` function: reports what is wrong, and marks what to release. */
 import { declarationsOf } from '../../../../../parser/helpers/declaration-group.js';
 
-import { isBorrow, isIdentifier, type Node, type Report } from '../ast.js';
+import { isIdentifier, type Node, type Report } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 import { Flow } from './flow.js';
 import { Locals } from './locals.js';
 import { Marks } from './marks.js';
-import { note, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
 import { Diagnostics } from './diagnostics.js';
-import { type State } from './state.js';
 import { CallbackSignatures } from './callback-signatures.js';
 import { Places } from './places.js';
 import { Uses } from './uses.js';
@@ -36,6 +34,7 @@ import { FieldValues } from './field-values.js';
 import { Writes } from './writes.js';
 import { Assignments } from './assignments.js';
 import { Expressions } from './expressions.js';
+import { ElementLoops } from './element-loops.js';
 import type { Declarations } from '../declarations.js';
 
 class FunctionAnalysis implements Evaluation
@@ -72,6 +71,7 @@ class FunctionAnalysis implements Evaluation
     private readonly writes: Writes;
     private readonly assignments: Assignments;
     private readonly expressions: Expressions;
+    private readonly elementLoops: ElementLoops;
 
     /** `method`: set when `fn` is one whose calls are followed. `constructedClass`: the class whose constructor `fn` is */
     constructor(private readonly fn: Node, private readonly declarations: Declarations, private readonly method: Method | undefined,
@@ -106,6 +106,7 @@ class FunctionAnalysis implements Evaluation
         this.writes = new Writes(this.places, this.locals, this.current, this.uses, this.diagnostics, this);
         this.assignments = new Assignments(this.locals, this.referenceBindings, this.valueBindings, this.fieldValues, this.writes);
         this.expressions = new Expressions(this.locals, this.uses, this.diagnostics, this.newValues, this.choices, this.members, this.assignments, this);
+        this.elementLoops = new ElementLoops(this.places, this.lending, this.locals, this.current, this.flow, this.diagnostics);
     }
 
     value(node: Node | undefined, intoLocal: boolean = false, sink?: Sink): Origin
@@ -220,53 +221,6 @@ class FunctionAnalysis implements Evaluation
 
     // --- control flow ---
 
-    /**
-     * `for (const x of xs)` over an owning array: `x` borrows from it (exclusively with `of borrow xs`), and the array
-     * cannot change until the loop is left, whether `x` is still used or not. `false` for any other loop
-     */
-    private elementsLoop(statement: Node): boolean
-    {
-        const iterable = statement['iterable'] as Node;
-        const array = isBorrow(iterable) ? iterable['operand'] as Node : iterable;
-        const element = this.places.elementsOf(array);
-        const name = statement['variable'] as string;
-        if (element === undefined)
-            return false;
-        const reference = this.lending.lend(array, isBorrow(iterable) && iterable['operator'] === 'borrow');
-        if (!reference)
-            return true;
-        const local = this.locals.declareElement(name, element);
-        if (!local)
-        {
-            this.diagnostics.error(statement, `'${name}' is declared twice: an element of an array that owns it cannot be tracked under a reused name`);
-            return true;
-        }
-        local.ref = true;
-
-        const held = this.current.hold({ owners: reference.owners, exclusive: false, parents: reference.parents, at: positionOf(iterable) });
-        const stillThere = (state: State | undefined) =>
-        {
-            const dead = state?.loans.get(held)?.dead;
-            if (dead)
-                this.diagnostics.error(statement['iterable'], `'${unmarked(dead.owner)}' is ${dead.what} while it is iterated over` + note(dead.at, `'${unmarked(dead.owner)}' is ${dead.what} here`));
-        };
-        this.flow.loop(jumps =>
-        {
-            const exit = this.flow.here();
-            this.current.markPresent(name);
-            this.current.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
-            this.statement(statement['body']);
-            this.flow.resume(jumps.continues);
-            stillThere(this.current.save());
-            for (const state of jumps.breaks)
-                stillThere(state);
-            return exit;
-        });
-        this.current.forget(held);
-        this.current.forget(name);
-        return true;
-    }
-
     private statement(statement: Node | undefined): void
     {
         if (!statement || !this.flow.reachable)
@@ -326,7 +280,7 @@ class FunctionAnalysis implements Evaluation
                         this.statement(declaration as never);
                 else
                     this.read(initializer);
-                if (statement['loopType'] === 'for-of' && this.elementsLoop(statement))
+                if (statement['loopType'] === 'for-of' && this.elementLoops.follow(statement, () => this.statement(statement['body'])))
                     return;
                 this.read(statement['object'] ?? statement['iterable']);
                 return this.flow.loop(jumps =>
