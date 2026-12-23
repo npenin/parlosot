@@ -52,7 +52,7 @@
     "package": "node scripts/bundle.mjs && vsce package --no-dependencies --allow-missing-repository --skip-license -o compiler-language.vsix"
   },
   "dependencies": {
-    "vscode-languageclient": "^9.0.1"
+    "vscode-languageclient": "^12.0.0"
   },
   "devDependencies": {
     "@types/node": "^26",
