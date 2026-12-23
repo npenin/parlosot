@@ -5,13 +5,14 @@ import { childrenOf, createdClass, isBorrow, isFunction, isIdentifier, memberNam
 import { elementClass, isArrayLiteral } from '../owned-array.js';
 import { isLend, lendCall, lentType, type LendCall } from '../lend.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
+import { Flow } from './flow.js';
 import { Locals, type Local } from './locals.js';
 import { note, onLine, positionOf, unmarked } from './messages.js';
 import { returnSources } from './return-sources.js';
 import { CurrentState } from './current-state.js';
 import { countDeclarations } from './declared-names.js';
 import { Diagnostics } from './diagnostics.js';
-import { fork, join, sameState, union, type Access, type Loan, type State } from './state.js';
+import { union, type Access, type Loan, type State } from './state.js';
 import type { Declarations } from '../declarations.js';
 
 /** the ownership operators that hand the object on without giving it up */
@@ -31,20 +32,16 @@ type Borrowed = { owners: Set<string>, parents: Set<string> };
 /** the value of an expression that is a reference; `from` names the reference it was handed on from */
 type Reference = Loan & { className: string, from?: string };
 
-type Jumps = { breaks: State[], continues: State[], depth: number };
-
 class FunctionAnalysis
 {
     private readonly diagnostics: Diagnostics;
     private readonly current = new CurrentState();
     private readonly locals: Locals;
+    private readonly flow: Flow;
     private readonly uses: { node: Node, name: string, use: 'move' | 'copy' | 'drop' }[] = [];
     private readonly assignments: { node: Node, name: string }[] = [];
     private readonly fieldAssignments: { node: Node, className: string }[] = [];
     private readonly clones: { node: Node, className: string, how: 'glue' | 'method' | 'shallow' }[] = [];
-    private jumps: Jumps[] = [];
-    /** the locals of each enclosing block, innermost last */
-    private scopes: string[][] = [];
     private readonly callbackMethods = new WeakMap<Node, Method>();
     private readonly checkedCallbacks = new WeakSet<Node>();
     /** what a returned reference may point into, for a function with a `borrow` return type */
@@ -59,6 +56,7 @@ class FunctionAnalysis
     {
         this.diagnostics = new Diagnostics(classes, reportTo);
         this.locals = new Locals(fn, classes, this.current);
+        this.flow = new Flow(this.current, this.locals);
     }
 
     /** a dry run: nothing is written on the AST */
@@ -573,7 +571,7 @@ class FunctionAnalysis
                 if (reference)
                     branches.push(reference);
             };
-            this.either(() => branch(node['second']), () => branch(node['third']));
+            this.flow.either(() => branch(node['second']), () => branch(node['third']));
             if (!branches.length)
                 return undefined;
             return {
@@ -958,14 +956,14 @@ class FunctionAnalysis
         {
             this.read(node['first']);
             let first: Origin, second: Origin;
-            this.either(() => first = this.value(node['second'], false, sink), () => second = this.value(node['third'], false, sink));
+            this.flow.either(() => first = this.value(node['second'], false, sink), () => second = this.value(node['third'], false, sink));
             return this.eitherOrigin(first, second);
         }
         if (node['type'] === 'binary' && logical.has(node['operator']))
         {
             const first = this.value(node['left'], false, sink);
             let second: Origin;
-            this.either(() => second = this.value(node['right'], false, sink), () => { });
+            this.flow.either(() => second = this.value(node['right'], false, sink), () => { });
             return this.eitherOrigin(first, second);
         }
         const lend = this.lendCall(node);
@@ -1166,7 +1164,7 @@ class FunctionAnalysis
                 if (logical.has(node['operator']))
                 {
                     this.read(node['left']);
-                    this.either(() => this.read(node['right']), () => { });
+                    this.flow.either(() => this.read(node['right']), () => { });
                     return;
                 }
                 if (comparisons.has(node['operator']))
@@ -1183,7 +1181,7 @@ class FunctionAnalysis
                 return;
             case 'ternary':
                 this.read(node['first']);
-                this.either(() => this.evaluate(node['second']), () => this.evaluate(node['third']));
+                this.flow.either(() => this.evaluate(node['second']), () => this.evaluate(node['third']));
                 return;
             case 'unary': {
                 const operator = node['operator'];
@@ -1321,39 +1319,6 @@ class FunctionAnalysis
 
     // --- control flow ---
 
-    private either(first: () => unknown, second: () => unknown): void
-    {
-        const before = fork(this.current.save());
-        first();
-        const afterFirst = this.current.save();
-        this.current.restore(before);
-        second();
-        this.current.restore(join(afterFirst, this.current.save()));
-    }
-
-    /** runs `iteration` until the state at the head of the loop is stable; it returns the state when the loop exits */
-    private loop(iteration: (jumps: Jumps) => State | undefined): void
-    {
-        let head = this.current.save();
-        while (true)
-        {
-            const jumps: Jumps = { breaks: [], continues: [], depth: this.scopes.length };
-            this.current.restore(fork(head));
-            this.jumps.push(jumps);
-            let exit = iteration(jumps);
-            this.jumps.pop();
-            const next = join(head, this.current.save());
-            if (sameState(head, next))
-            {
-                for (const state of jumps.breaks)
-                    exit = join(exit, state);
-                this.current.restore(exit);
-                return;
-            }
-            head = next;
-        }
-    }
-
     /**
      * `for (const x of xs)` over an owning array: `x` borrows from it (exclusively with `of borrow xs`), and the array
      * cannot change until the loop is left, whether `x` is still used or not. `false` for any other loop
@@ -1384,14 +1349,13 @@ class FunctionAnalysis
             if (dead)
                 this.diagnostics.error(statement['iterable'], `'${unmarked(dead.owner)}' is ${dead.what} while it is iterated over` + note(dead.at, `'${unmarked(dead.owner)}' is ${dead.what} here`));
         };
-        this.loop(jumps =>
+        this.flow.loop(jumps =>
         {
-            const exit = fork(this.current.save());
+            const exit = this.flow.here();
             this.current.markPresent(name);
             this.current.setLoan(name, { owners: reference.owners, exclusive: reference.exclusive, parents: new Set([held, ...reference.parents ?? []]), at: positionOf(iterable) });
             this.statement(statement['body']);
-            for (const state of jumps.continues)
-                this.current.restore(join(this.current.save(), state));
+            this.flow.resume(jumps.continues);
             stillThere(this.current.save());
             for (const state of jumps.breaks)
                 stillThere(state);
@@ -1402,32 +1366,22 @@ class FunctionAnalysis
         return true;
     }
 
-    private statements(statements: Node[]): void
-    {
-        for (const statement of statements)
-            this.statement(statement);
-    }
-
     private statement(statement: Node | undefined): void
     {
-        if (!statement || !this.current.save())
+        if (!statement || !this.flow.reachable)
             return;
         switch (statement['statementKind'])
         {
             case 'block': {
-                const declared: string[] = [];
-                this.scopes.push(declared);
-                for (const child of statement['statements'] as Node[])
+                return this.flow.block(statement, declared =>
                 {
-                    this.statement(child);
-                    if (child['statementKind'] === 'variable-declaration' && this.locals.get(child['name']))
-                        declared.push(child['name']);
-                }
-                this.leave(this.scopes.length - 1, statement);
-                this.scopes.pop();
-                for (const name of declared)
-                    this.current.forget(name);
-                return;
+                    for (const child of statement['statements'] as Node[])
+                    {
+                        this.statement(child);
+                        if (child['statementKind'] === 'variable-declaration' && this.locals.get(child['name']))
+                            declared.push(child['name']);
+                    }
+                });
             }
             case 'variable-declaration':
                 return this.declaration(statement);
@@ -1446,25 +1400,23 @@ class FunctionAnalysis
             }
             case 'if':
                 this.read(statement['condition']);
-                return this.either(() => this.statement(statement['thenBranch']), () => this.statement(statement['elseBranch']));
+                return this.flow.either(() => this.statement(statement['thenBranch']), () => this.statement(statement['elseBranch']));
             case 'while':
-                return this.loop(jumps =>
+                return this.flow.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = fork(this.current.save());
+                    const exit = this.flow.here();
                     this.statement(statement['body']);
-                    for (const state of jumps.continues)
-                        this.current.restore(join(this.current.save(), state));
+                    this.flow.resume(jumps.continues);
                     return exit;
                 });
             case 'do-while':
-                return this.loop(jumps =>
+                return this.flow.loop(jumps =>
                 {
                     this.statement(statement['body']);
-                    for (const state of jumps.continues)
-                        this.current.restore(join(this.current.save(), state));
+                    this.flow.resume(jumps.continues);
                     this.read(statement['condition']);
-                    return fork(this.current.save());
+                    return this.flow.here();
                 });
             case 'for': {
                 const initializer = statement['initializer'];
@@ -1476,53 +1428,33 @@ class FunctionAnalysis
                 if (statement['loopType'] === 'for-of' && this.elementsLoop(statement))
                     return;
                 this.read(statement['object'] ?? statement['iterable']);
-                return this.loop(jumps =>
+                return this.flow.loop(jumps =>
                 {
                     this.read(statement['condition']);
-                    const exit = fork(this.current.save());
+                    const exit = this.flow.here();
                     this.statement(statement['body']);
-                    for (const state of jumps.continues)
-                        this.current.restore(join(this.current.save(), state));
-                    if (this.current.save())
+                    this.flow.resume(jumps.continues);
+                    if (this.flow.reachable)
                         this.read(statement['increment']);
                     return exit;
                 });
             }
             case 'switch': {
                 this.read(statement['expression']);
-                const entry = this.current.save();
-                // `continue` belongs to the enclosing loop
-                const jumps: Jumps = { breaks: [], continues: this.jumps.at(-1)?.continues ?? [], depth: this.scopes.length };
-                this.jumps.push(jumps);
-                let fallThrough: State | undefined;
                 const clauses: Node[][] = (statement['cases'] as Node[]).map(clause => clause['body']);
                 if (statement['defaultCase'])
                     clauses.push(statement['defaultCase']);
-                for (const body of clauses)
+                return this.flow.clauses(clauses, !!statement['defaultCase'], body =>
                 {
-                    this.current.restore(join(fork(entry), fallThrough));
-                    this.statements(body);
-                    fallThrough = this.current.save();
-                }
-                this.jumps.pop();
-                let exit = join(fallThrough, statement['defaultCase'] ? undefined : entry);
-                for (const state of jumps.breaks)
-                    exit = join(exit, state);
-                this.current.restore(exit);
-                return;
+                    for (const child of body)
+                        this.statement(child);
+                });
             }
             case 'break':
             case 'continue': {
                 if (statement['label'])
                     this.diagnostics.error(statement, `Labelled 'break' / 'continue' is not supported in owned code`);
-                const jumps = this.jumps.at(-1);
-                if (jumps)
-                {
-                    this.leave(jumps.depth, statement);
-                    jumps[statement['statementKind'] === 'break' ? 'breaks' : 'continues'].push(this.current.save()!);
-                }
-                this.current.restore(undefined);
-                return;
+                return this.flow.jump(statement['statementKind'] === 'break' ? 'breaks' : 'continues', statement);
             }
             case 'return':
             case 'throw': {
@@ -1536,31 +1468,14 @@ class FunctionAnalysis
                     const sink = statement['statementKind'] === 'return' && !this.fn['isAsync'] ? this.sinkFor(this.fn['returnType']) : undefined;
                     this.value(returned ?? statement['expression'], false, sink?.expected ? sink : undefined);
                 }
-                this.current.restore(undefined);
-                return;
+                return this.flow.stop();
             }
-            case 'try': {
-                const before = fork(this.current.save());
-                this.statement(statement['body']);
-                const afterBody = this.current.save();
-                // the exception may come before or after any move of the body
-                this.current.restore(join(before, fork(afterBody)));
-                this.statement(statement['catchBody']);
-                this.current.restore(join(afterBody, this.current.save()));
+            case 'try':
+                this.flow.attempt(() => this.statement(statement['body']), () => this.statement(statement['catchBody']));
                 return this.statement(statement['finallyBody']);
-            }
             default:
                 return this.evaluate(statement);
         }
-    }
-
-    /** the locals of the blocks from `depth` inwards are released here: references to them end */
-    private leave(depth: number, statement: Node): void
-    {
-        for (const scope of this.scopes.slice(depth))
-            for (const name of scope)
-                if (!this.locals.get(name)!.ref)
-                    this.current.access(name, 'released at the end of its scope', statement);
     }
 
     /** what a value taken into a local borrows: from `new`, or moved along with another local */
