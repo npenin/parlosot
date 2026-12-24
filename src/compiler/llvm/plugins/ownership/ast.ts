@@ -37,3 +37,53 @@ export const typeName = (type: Node | undefined): string | undefined =>
         return undefined;
     return struct.replace(/^class\./, '');
 };
+
+export function visit(node: Node, enter: (node: Node) => void, seen: Set<object> = new Set()): void
+{
+    if (seen.has(node))
+        return;
+    seen.add(node);
+    enter(node);
+    for (const child of childrenOf(node))
+        visit(child, enter, seen);
+}
+
+export function isFunction(node: Node): boolean
+{
+    return !!node['parameters'] && !!node['body'];
+}
+
+export function isBorrow(node: Node | undefined): boolean
+{
+    return node?.['type'] === 'unary' && (node['operator'] === 'borrow' || node['operator'] === 'borrow readonly');
+}
+
+/** `a.b.c` -> `a` */
+export function rootOf(node: Node): Node
+{
+    while (node['type'] === 'member')
+        node = node['source'];
+    return node;
+}
+
+/** `this.name` */
+export function thisField(node: Node | undefined): string | undefined
+{
+    return node?.['type'] === 'member' && node['source']?.name === 'this' ? node['member']?.value ?? node['member']?.name : undefined;
+}
+
+/** the class `new C(...)` makes an instance of; `undefined` for any other expression */
+export function createdClass(node: Node | undefined): string | undefined
+{
+    if (node?.['type'] !== 'instantiate')
+        return undefined;
+    const method = node['callExpression']?.method;
+    return method?.name ?? method?.value;
+}
+
+/** `a` in the call `a.m(...)` */
+export function receiverOf(call: Node): Node | undefined
+{
+    const method = call['method'];
+    return call['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+}

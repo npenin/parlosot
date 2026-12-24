@@ -4,11 +4,11 @@
  * Only `owned` code may use `owned` code: other code can neither name an owned function, create an instance of an owned
  * class, nor call an owned method. `owned function main` is the way in, as the runtime calls it.
  *
- * The other direction (what owned code may hand to other code) is checked with the moves, in `analysis.ts`.
+ * The other direction (what owned code may hand to other code) is checked with the moves, in `analysis/kept-outside.ts`.
  *
  * Without types to go by here, the class of a receiver is taken from its declared type or from `new`.
  */
-import { childrenOf, isIdentifier, memberName, typeName, type Node, type Report } from './ast.js';
+import { childrenOf, createdClass, isIdentifier, memberName, receiverOf, typeName, type Node, type Report } from './ast.js';
 import { isOwnedMap, mapInternals, mapValue } from './owned-map.js';
 import { isLend, isLendCode, lendCall } from './lend.js';
 
@@ -52,14 +52,6 @@ export function checkBoundary(program: Node, report: Report, imported: ImportedB
     /** what a name stands for where it is used: the class of a variable when known, `undefined` otherwise */
     type Scope = Map<string, string | undefined>;
 
-    const classCreated = (node: Node | undefined): string | undefined =>
-    {
-        if (node?.['type'] !== 'instantiate')
-            return undefined;
-        const method = node['callExpression']?.method;
-        return method?.name ?? method?.value;
-    };
-
     /** the class of an expression, as far as it can be told without types */
     const classOf = (node: Node | undefined, scope: Scope): string | undefined =>
     {
@@ -67,7 +59,7 @@ export function checkBoundary(program: Node, report: Report, imported: ImportedB
             return undefined;
         if (isIdentifier(node))
             return scope.get(node['name']);
-        return classCreated(node) ?? lendCall(node, receiver => classOf(receiver, scope))?.result;
+        return createdClass(node) ?? lendCall(node, receiver => classOf(receiver, scope))?.result;
     };
 
     /** the callbacks given to a `Lend`: the one way other code names an owned function */
@@ -77,12 +69,12 @@ export function checkBoundary(program: Node, report: Report, imported: ImportedB
 
     const checkMap = (node: Node, scope: Scope) =>
     {
-        const created = classCreated(node);
+        const created = createdClass(node);
         const holds = created === undefined ? undefined : classes.get(created)?.holds;
         if (holds !== undefined && (!classes.get(holds)?.owned || classes.get(holds)!.copy))
             report(`An OwnedMap holds instances of an owned class that is not a copy one: '${holds}' is not one`, node['loc']);
         const method = node['type'] === 'call' ? node['method'] : node;
-        const receiver: Node | undefined = node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+        const receiver = receiverOf(node);
         const member = node['type'] === 'call' ? node['source'] ? method : method?.['member'] : node['member'];
         if (receiver && member && mapInternals.has(memberName(member)) && isOwnedMap(classOf(receiver, scope)))
             report(`'${memberName(member)}' is internal to OwnedMap`, node['loc']);
@@ -90,7 +82,7 @@ export function checkBoundary(program: Node, report: Report, imported: ImportedB
 
     const checkLend = (node: Node, owned: boolean, scope: Scope) =>
     {
-        if (isLend(classCreated(node)))
+        if (isLend(createdClass(node)))
             return report('A Lend is made by Lend.run or Lend.of', node['loc']);
         if (node['type'] === 'member' && ['value', 'full', 'check'].includes(memberName(node['member'])) && isLend(classOf(node['source'], scope)))
             return report('A Lend is opaque: reach its value through with() or take()', node['loc']);
@@ -129,20 +121,20 @@ export function checkBoundary(program: Node, report: Report, imported: ImportedB
                 report(`'${node['name']}' is owned: only owned code can use it`, node['loc']);
             return;
         }
-        const created = classCreated(node);
+        const created = createdClass(node);
         if (created !== undefined && classes.get(created)?.owned)
             return report(`'${created}' is an owned class: only owned code can create one`, node['loc']);
         if (node['type'] !== 'call')
             return;
 
         const method = node['method'];
-        const receiver: Node | undefined = node['source'] ?? (method?.type === 'member' ? method['source'] : undefined);
+        const receiver = receiverOf(node);
         if (!receiver)
             return;
         const name = memberName(node['source'] ? method : method['member']);
         const variable = isIdentifier(receiver) && scope.has(receiver['name']);
         // `C.m()` names the class itself
-        const className = classCreated(receiver) ?? (variable || receiver['name'] === 'this' ? scope.get(receiver['name']) : receiver['name']);
+        const className = createdClass(receiver) ?? (variable || receiver['name'] === 'this' ? scope.get(receiver['name']) : receiver['name']);
         const target = className === undefined ? undefined : classes.get(className)?.methods.get(name);
         if (target)
             report(`'${className}.${name}' is owned: only owned code can call it`, node['loc']);
