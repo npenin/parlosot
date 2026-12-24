@@ -278,4 +278,55 @@ var emptied = filled();
 emptied.push(undefined);
 emptied.sort(function (a, b) { while (emptied.length > 0) emptied.pop(); return a - b; });
 console.log(emptied.length, emptied.join());`));
+
+    it('survives a comparator that puts a value of another type in the array', () => sameInJavaScript(`
+function numbers() { var list = []; for (var i = 0; i < 30; i++) list.push((i * 13) % 30); return list; }
+function booleans() { var list = []; for (var i = 0; i < 30; i++) list.push(i % 3 === 0); return list; }
+function run(name, list, act) {
+    var done = false;
+    list.sort(function (a, b) { if (!done) { done = true; act(list); } return a - b; });
+    var text = '';
+    for (var i = 0; i < list.length; i++) text += typeof list[i] + ':' + String(list[i]) + ' ';
+    console.log(name, list.length, text);
+}
+function push(list) { list.push('x'); }
+function pushObject(list) { list.push({ a: 1 }); }
+function write(list) { list[0] = 'x'; }
+function refill(list) { while (list.length > 0) list.pop(); list.push('x'); }
+run('push', numbers(), push);
+run('object', numbers(), pushObject);
+run('write', numbers(), write);
+run('refill', numbers(), refill);
+run('booleans, push', booleans(), push);
+run('booleans, write', booleans(), write);`));
+
+    it('sorts an array built as boolean[], which refuses a value of another type from the comparator', () =>
+    {
+        // (its slots are no values: the array keeps its kind, or the slots written back would be read wrong. Node takes the string)
+        assert.deepStrictEqual(lines(runProgram(`
+export function main(): i32
+{
+    const flags: boolean[] = [];
+    for (let i = 0; i < 30; i++)
+        flags.push(i % 3 === 0);
+    const held: any = flags;
+    let refused = 0;
+    let done = false;
+    held.sort((a: any, b: any) =>
+    {
+        if (!done)
+        {
+            done = true;
+            try { held.push('x'); } catch (error) { refused++; }
+            try { held[0] = 'x'; } catch (error) { refused++; }
+        }
+        return a === b ? 0 : a ? 1 : -1;
+    });
+    let text = '';
+    for (const flag of flags)
+        text += flag ? '1' : '0';
+    console.log(refused, held.length, typeof held[0], text);
+    return 0 as i32;
+}`)), ['2 30 boolean ' + '0'.repeat(20) + '1'.repeat(10)]);
+    });
 });
