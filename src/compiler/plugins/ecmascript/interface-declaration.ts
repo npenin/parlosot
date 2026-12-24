@@ -12,6 +12,7 @@ import type { Located, MaybeLocated } from '../../../shared/extensions.js';
 import { augmentResults } from '../../../pipeline/runner.js';
 import type { GenericDeclarationType, Type, TypeParam, TypeReference } from '../../semantic/plugins/type-inference/_types.js';
 import { FunctionDeclarationPlugin } from '../statements/function-declaration.js';
+import { accessorProperties } from './interface-accessors.js';
 
 const interfaceToken = new Token('interface');
 
@@ -252,6 +253,7 @@ export class InterfaceDeclarationPlugin<TNative> implements ParserWalkerPlugin<L
                         statementKind: 'class-accessor',
                         static: false,
                         type: returnType!,
+                        parameters: params.output!,
                         visibility: 'public',
                         loc: { start: memberStart, end: source.getPosition() }
                     })
@@ -306,7 +308,7 @@ export class InterfaceDeclarationPlugin<TNative> implements ParserWalkerPlugin<L
         const statement: Located & InterfaceDeclaration<TNative> = {
             statementKind: 'interface-declaration',
             name: (nameResult.output as { name: string }).name,
-            properties,
+            properties: [...properties, ...accessorProperties(accessors)],
             extends: extensions,
             methods,
             constructors: [],
