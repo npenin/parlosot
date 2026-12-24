@@ -1,14 +1,14 @@
 import type { HeldStructurally } from '../../semantic/plugins/type-inference/_structural.js';
 import { ownTypeOf } from '../../semantic/plugins/type-inference/_own-types.js';
 import { describeMisread, unconvertedParts } from '../../semantic/plugins/type-inference/_unconverted-parts.js';
-import type { Type } from '../../semantic/plugins/type-inference/_types.js';
+import { anyType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../emit-plugin.js';
 import { lowerSemanticType } from './type-inference/inferred-type.js';
-import type { LLVMIRType, LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
+import { isBytePointer, type LLVMIRType, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { arrayStructName, boxTagOfStruct, templateOf } from '../../runtime-classes.js';
 import { isStructuralClass } from '../../structural-classes.js';
-import { boxValue, callBoxRuntime, dynamicMembersEnabled } from './value-emit.js';
+import { boxValue, callBoxRuntime, dynamicMembersEnabled, valuePointer } from './value-emit.js';
 import { cast, isStringPointer } from './slots.js';
 
 /**
@@ -36,6 +36,8 @@ function isForeign(type: Type<any>, context: LLVMTypeInferenceContext): boolean
 
 const isScalar = (type: LLVMIRType): boolean => /^([iuf]\d+|double|float)$/.test(type.kind);
 
+const isUntyped = (type: Type<any> | undefined): boolean => type?.kind === 'primitive' && (type.name === anyType.name || type.name === unknownType.name);
+
 /** the native type a value stored where an object type is declared has by itself: it is emitted as that, and converted after (`heldStructurally`) */
 export function nativeTypeHeld(node: object, context: LLVMTypeInferenceContext): Type<LLVMIRType> | undefined
 {
@@ -56,6 +58,9 @@ export function heldStructurally(context: LLVMCodeGenContext, value: LLVMIRValue
     const literal = value as { undefinedLiteral?: boolean; nullLiteral?: boolean };
     if (target && isScalar(value.type) && !literal.undefinedLiteral && !literal.nullLiteral && dynamicMembersEnabled(context))
         return { refused: `A primitive value cannot be used as '${target}': it has no members at run time` };
+    // `list[0] as Shape`: what was an `any` by itself comes as the bare word of its slot, only read as an object pointer
+    if (target && (isBytePointer(value.type) || isObjectPointer(value.type)) && value.kind !== 'const-null' && isUntyped(ownTypeOf(node as object)) && dynamicMembersEnabled(context))
+        return holdValue(context, cast(context, 'bitcast', value, valuePointer), objectPointer);
     if (!target || !struct || value.kind === 'const-null' || describesItself.has(struct) || !dynamicMembersEnabled(context))
         return value;
     const isArray = struct.startsWith(arrayStructName());
