@@ -62,7 +62,7 @@ function show(list: Shape[]): void { console.log(list[0]!.has('a')); }
 function same(list: Set<string>[]): void { console.log(list[0]!.has('a')); }
 function first<T>(list: T[]): T { return list[0]!; }
 function constrained<T extends Shape>(t: T): void { console.log(t.has('a')); }
-class Box<B extends Shape> { t: B; constructor(t: B) { this.t = t; } go(): void { console.log(this.t.has('a')); } }
+class Box<T extends Shape> { t: T; constructor(t: T) { this.t = t; } go(): void { console.log(this.t.has('a')); } }
 function property(held: { s: Shape }): void { console.log(held.s.has('a')); }
 function result(give: () => Shape): void { console.log(give().has('a')); }
 class Holder<T> { value: T; constructor(value: T) { this.value = value; } get(): T { return this.value; } }

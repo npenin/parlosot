@@ -87,9 +87,12 @@ export function parameterAt(type: FunctionType<any>, index: number, context: Typ
     return restIsElement(declared, receiver, context) ? declared : arrayLayoutOf(declared, context)?.element;
 }
 
-/** the object type the type parameter `name` extends. One not inferred yet (a call before the declaration) is not registered: its signature says it */
-function objectConstraintOf(name: string | undefined, typeParams: DeclaredParameter[] | undefined, context: TypeInferenceContext<any>): Type<any> | undefined
+/** the object type the type parameter `type` extends. One not inferred yet (a call before the declaration) is not registered: its signature says it */
+function objectConstraintOf(type: Type<any>, typeParams: DeclaredParameter[] | undefined, context: TypeInferenceContext<any>): Type<any> | undefined
 {
+    if (type.kind !== 'typeParam')
+        return undefined;
+    const { name } = type;
     const registered = lookupObjectConstraint(name) as Type<any> | undefined;
     const declared = registered ? undefined : typeParams?.find(parameter => parameter.name === name)?.constraint;
     return registered ?? (declared && isObjectConstraint(declared, other => lookupNamedType(other, context)) ? declared : undefined);
@@ -156,6 +159,9 @@ function writtenAs(type: Type<any>): { name: string | undefined; typeArgs: Type<
 function shortName(type: Type<any>, walk: Walk, depth = 0): string
 {
     const { name, typeArgs } = writtenAs(type);
+    // (the `T` of a called function is not the `type T` of the program that calls it)
+    if (name && type.kind === 'typeParam')
+        return `${name} the parameter`;
     if (name && depth < 4)
         return typeArgs.length ? `${name}<${typeArgs.map(argument => shortName(argument, walk, depth + 1)).join()}>` : name;
     if (!walk.numbers.has(type))
@@ -215,7 +221,7 @@ function partsReadAsObjects(source: Type<any> | undefined, target: Type<any> | u
         return;
     const from = resolveNamedType(source, context), to = resolveNamedType(target, context);
     // `<T extends Shape>`: one copy of the function reads every `T` as an object
-    const constraint = objectConstraintOf((target as { name?: string }).name, typeParams, context);
+    const constraint = objectConstraintOf(target, typeParams, context);
     if (from && (constraint || inside && declaresMembers(target, context)) && from.kind !== 'union' && from.kind !== 'typeParam' && !isObjectLike(from))
         parts.push({ from, given: source, readAs: constraint ?? target, constrained: !!constraint });
     const given = typeArgumentsOf(source, context), declared = typeArgumentsOf(target, context);

@@ -70,4 +70,19 @@ export function main(): i32
     return 0 as i32;
 }`), 'none0n x1y 4\n');
     });
+
+    it('is held as its own class says, after a class that constrains one of the same name', () =>
+    {
+        assert.equal(runProgram(`
+type Shape = { has(name: string): boolean };
+class Own { has(name: string): boolean { return name === 'a'; } }
+class Box<T extends Shape> { t: T; constructor(t: T) { this.t = t; } go(): boolean { return this.t.has('a'); } }
+class Holder<T> { value: T; constructor(value: T) { this.value = value; } get(): T { return this.value; } }
+export function main(): i32
+{
+    const set = new Holder<Set<string>>(new Set<string>(['a']));
+    console.log(new Holder<number>(5).value, new Holder<string>('s').get(), set.value.has('a'), set.get().has('b'), new Box(new Own()).go());
+    return 0 as i32;
+}`), '5 s true false true\n');
+    });
 });

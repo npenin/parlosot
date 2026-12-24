@@ -483,16 +483,15 @@ drop it here if it already passes.
     - [ ] What holds or gives such values is refused with its place, as nothing converts it there (`src/test/selfhost/structural-indirect.test.ts`): with
       `type Has = { has(n: string): boolean }`, a `Set<string>[]` as a `Has[]`, a function or method giving a set as one giving a `Has`, a callback
       `(x: Has) => ..` where sets are passed, a set as the `T` of `<T extends Has>`. Making them work is open: conversion on read, or one copy per class.
-    - [ ] Older, wrong output without an error: a class with a constrained parameter renames the `T` of the next class too. After `class Box<T extends Shape> { .. }`,
-      `class Holder<T> { value: T; .. }` reads its values as objects: `new Holder<number>(5).value` prints `NaN`. Another parameter name, or `Holder` first,
-      is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
+    - [x] After `class Box<T extends Shape> { .. }`, `class Holder<T> { value: T; .. }` read its values as objects: `new Holder<number>(5).value` was
+      `NaN` (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`; a `Holder<Set<string>>` works there too).
     - [x] A member found by `in` can be iterated: `'k' in value` narrows a union (`_property-fact.ts`), as a fact of the operator's own `narrow` hook.
     - [ ] Older: `'a' in new C()`, with `class C { a?: number }`, is false for a field that was given no value; in Node it is true.
     - [x] A call that gives nothing is `undefined` as an operand of `&&`, `||`, `??` or a branch of `?:` (`void-value.ts`), as in `return n && note(n);`.
     - [ ] Older: `const r = note();`, with `note(): void`, does not compile ("Variable initializer of 'r' did not produce a value"); in Node `r` is `undefined`.
     - [ ] Older: an indexed type with a number is read as an array of that fixed length, as `u8[33]` is (`array-plugin.ts`): `typeof (x as Parameters<typeof f>[1])`,
       with `function f(a: string, b: number)` and `x: unknown = 3`, is `object`. A cast to such a type is therefore not checked for native values (`isUnresolvedIndex`).
-    - [ ] Older, SILENT WRONG RESULT: `[2, 3].reduce((a, b) => a + b, 0)` is 2 in a program that declares its own `interface U`: `reduce<U>` takes it for its parameter.
+    - [x] `[2, 3].reduce((a, b) => a + b, 0)` was 2 in a program that declares its own `interface U` (2026-12-24, same test).
     - [ ] Older, SILENT WRONG RESULT: an array variable stored in an `any[][]` keeps the element kind it was built with. `const b = [true, false]; const g: any[][] = [];
       g.push(b); g[0].push("a"); g[0][0] = "b"; const x: any = g;`: `typeof x[0][0]` and `typeof x[0][2]` are `boolean`, `string` in Node. (A literal pushed there is right.)
     - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
