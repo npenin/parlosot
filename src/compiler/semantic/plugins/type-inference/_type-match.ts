@@ -1,3 +1,4 @@
+import { isConditionalOpen, isOpenConditionalAssignable, isParameterAssignable } from './_open-types.js';
 import { registerCompilationState, nestedMapState } from '../../../../pipeline/compilation-state.js';
 // ─── typecheck.ts ────────────────────────────────────────────────────────────
 
@@ -490,8 +491,11 @@ export function isAssignableTo<Kind>(
 
     // A conditional type that reached here hasn't been folded yet — resolve
     // it now (using whatever bindings `env` carries) before anything else.
-    if (source.kind === "conditional") return isAssignableTo(subst(source, env), target, env, seen);
-    if (target.kind === "conditional") return isAssignableTo(source, subst(target, env), env, seen);
+    if (source.kind === "conditional" || target.kind === "conditional")
+    {
+        const from = source.kind === "conditional" ? subst(source, env) : source, to = target.kind === "conditional" ? subst(target, env) : target;
+        return from.kind === "conditional" || to.kind === "conditional" ? isOpenConditionalAssignable(from, to, (a, b) => isAssignableTo(a, b, env, seen)) : isAssignableTo(from, to, env, seen);
+    }
 
     const key = pair(source, target);
     if (seen.has(key)) return true;
@@ -516,24 +520,8 @@ export function isAssignableTo<Kind>(
         return isPrim(target, "void") || isPrim(target, "unknown") || isPrim(target, "any");
 
     // ── Type parameter resolution ──────────────────────────────────
-    if (source.kind === "typeParam")
-    {
-        const resolved = env.get(source.name);
-        if (resolved) return isAssignableTo(resolved, target, env, seen);
-        // Without a concrete binding, the best we can say is the constraint flows
-        return source.constraint
-            ? isAssignableTo(source.constraint, target, env, seen)
-            : false;
-    }
-    if (target.kind === "typeParam")
-    {
-        const resolved = env.get(target.name);
-        if (resolved) return isAssignableTo(source, resolved, env, seen);
-        // Unconstrained type param accepts anything; constrained → source must fit constraint
-        return target.constraint
-            ? isAssignableTo(source, target.constraint, env, seen)
-            : true;
-    }
+    if (source.kind === "typeParam" || target.kind === "typeParam")
+        return isParameterAssignable(source, target, env, (from, to) => isAssignableTo(from, to, env, seen));
 
     // ── Literal → primitive widening ───────────────────────────────
     if (source.kind === "literal")
@@ -1677,7 +1665,7 @@ function evalConditionalBranch<Kind>(c: ConditionalType<Kind>, env: Map<string, 
     const checkType = subst(c.checkType, env);
     const extendsType = subst(c.extendsType, env);
 
-    if (containsTypeParam(checkType) || containsTypeParam(extendsType))
+    if (isConditionalOpen(checkType, extendsType, containsTypeParam, (source, bindings) => isAssignableTo(source, extendsType, bindings)))
     {
         return {
             ...c,
@@ -1862,9 +1850,8 @@ function inferMatch<Kind>(checkType: Type<Kind>, pattern: Type<Kind>, bindings: 
     }
 }
 
-
-/** True if `type` still has a free (unbound) type param anywhere inside it. */
-function containsTypeParam<Kind>(type: Type<Kind>, seen: Set<object> = new Set()): boolean
+/** whether a type parameter is written anywhere in `type`; with `found`, collects the names of all of them there instead */
+function containsTypeParam<Kind>(type: Type<Kind>, found?: Set<string>, seen: Set<object> = new Set()): boolean
 {
     // (a hole in a type tree, left by a reference that could not be resolved yet: nothing to substitute)
     if (!type || seen.has(type)) return false;
@@ -1872,37 +1859,38 @@ function containsTypeParam<Kind>(type: Type<Kind>, seen: Set<object> = new Set()
 
     switch (type.kind)
     {
-        case "typeParam": return true;
+        case "typeParam":
+            return !found?.add(type.name); // (collected: go on with the others)
         case "infer": return false; // a binder site, not a reference — doesn't need external substitution
         case "predicate":
-            return containsTypeParam(type.type, seen);
+            return containsTypeParam(type.type, found, seen);
         case "primitive":
         case "native":
         case "literal":
         case "enum":
             return false;
         case "generic":
-            return type.base && containsTypeParam(type.base, seen) || type.typeParams.some(a => containsTypeParam(a, seen));
+            return type.base && containsTypeParam(type.base, found, seen) || type.typeParams.some(a => containsTypeParam(a, found, seen));
         case "function":
             // a method whose return type is not inferred yet has none
-            return type.parameters.some(p => p.type && containsTypeParam(p.type, seen)) || (!!type.returnType && containsTypeParam(type.returnType, seen));
+            return type.parameters.some(p => p.type && containsTypeParam(p.type, found, seen)) || (!!type.returnType && containsTypeParam(type.returnType, found, seen));
         case "object":
-            return [...type.properties.values()].some(p => containsTypeParam(p.type, seen))
-                || type.callSignatures.some(s => containsTypeParam(s, seen))
-                || (!!type.indexSignature && (containsTypeParam(type.indexSignature.keyType, seen) || containsTypeParam(type.indexSignature.valueType, seen)));
+            return [...type.properties.values()].some(p => containsTypeParam(p.type, found, seen))
+                || type.callSignatures.some(s => containsTypeParam(s, found, seen))
+                || (!!type.indexSignature && (containsTypeParam(type.indexSignature.keyType, found, seen) || containsTypeParam(type.indexSignature.valueType, found, seen)));
         case "class":
-            return containsTypeParam(type.instanceType, seen) || containsTypeParam(type.staticType, seen)
-                || type.constructors.some(c => containsTypeParam(c, seen));
+            return containsTypeParam(type.instanceType, found, seen) || containsTypeParam(type.staticType, found, seen)
+                || type.constructors.some(c => containsTypeParam(c, found, seen));
         case "union":
         case "intersection":
-            return type.members.some(m => containsTypeParam(m, seen));
+            return type.members.some(m => containsTypeParam(m, found, seen));
         case "tuple":
-            return type.elements.some(e => containsTypeParam(e.type, seen));
+            return type.elements.some(e => containsTypeParam(e.type, found, seen));
         case "typeRef":
-            return !!type.typeArgs?.some(a => containsTypeParam(a, seen));
+            return !!type.typeArgs?.some(a => containsTypeParam(a, found, seen));
         case "conditional":
-            return containsTypeParam(type.checkType, seen) || containsTypeParam(type.extendsType, seen)
-                || containsTypeParam(type.trueType, seen) || containsTypeParam(type.falseType, seen);
+            return containsTypeParam(type.checkType, found, seen) || containsTypeParam(type.extendsType, found, seen)
+                || containsTypeParam(type.trueType, found, seen) || containsTypeParam(type.falseType, found, seen);
         default:
             return false;
     }

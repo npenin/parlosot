@@ -9,7 +9,8 @@ import { declareExport, declareExportWithImports, importedDeclarationResolver, s
  */
 
 import { registerClassModule } from '../type-inference/_inheritance.js';
-import { qualifyImportedClasses, qualifyOwnClasses } from './_qualify-classes.js';
+import { nameParsedModule } from './parsed-module.js';
+import { qualifyImportedClasses } from './_qualify-classes.js';
 import { runtimeDirectory, runtimeFile, runtimeUrl, fileUrlToPath } from '../../../../shared/source-root.js';
 import path from 'node:path';
 import { platform } from 'node:os';
@@ -537,8 +538,7 @@ setImportedDeclarationLoader((options, importerSource, from, exportedName) =>
     return loaded.output?.exports?.[exportedName];
 });
 
-// a class has a name of its own in the whole compilation (two modules may declare `Node`): the module is renamed right after it is parsed
-ModuleScheduler.registerParsedHook((modulePath, program, modules) => qualifyOwnClasses(program, modulePath, modules));
+ModuleScheduler.registerParsedHook(nameParsedModule);
 
 /**
  * `std:unsafe` (as Go's `unsafe` package): the `Pointer` C hands to a callback, and `slice(View, pointer, length)`, a typed array view of the

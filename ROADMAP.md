@@ -103,9 +103,12 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [x] A type parameter named like a class of the program broke it (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`): `class Holder<Item>`
   next to `class Item` did not compile, and `new Holder<number>(5).value` was `NaN` next to a `class Box<T extends Shape>`. Marking the parameters of a
   plain class (`markBoxedGenerics`) followed the inference context kept on the class out of it, and renamed the `T` of every module.
-- [ ] A plain generic class whose parameter is not named like a runtime one (`class Box<Elem>`), used from a module it imports itself, does not compile
-  when the class is reached first: until the class is inferred, its parameter is only an unknown name (2026-12-23). For the same reason the IR of a
-  runtime module in an import cycle can depend on what the process compiled before (`cli --batch`).
+- [x] A plain generic class whose parameter is not named like a runtime one (`class Box<Elem>`), used from a module it imports itself, did not compile
+  when the class was reached first: until the class was inferred, its parameter was only an unknown name (2026-12-23,
+  `src/test/selfhost/type-parameter-cycle.test.ts`). Every reference is now bound to the parameter it names right after parsing
+  (`_bind-type-params.ts`).
+- [ ] The language has no import for its side effects only (`import './x.js'`: "Expected 'from' keyword"), so the sources of the compiler cannot use
+  one (2026-12-23).
 - [ ] `[2, 3].reduce((a, b) => a + b, 0)` gives 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
   methods name their type parameters by reference, which finds the program's (2026-12-23).
 - [ ] An optional `number` in an array literal is no longer `undefined`: `function two(a: number, b?: number): string { return [a, b].map(x => x ===
