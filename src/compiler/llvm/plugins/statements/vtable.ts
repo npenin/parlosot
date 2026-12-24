@@ -1,3 +1,5 @@
+import { declareExportWithImports } from '../../../semantic/plugins/type-inference/_declare.js';
+import { undecidedParameters, type GenericDeclaration } from '../../../semantic/plugins/type-inference/_object-constraints.js';
 import { impurityOf, isInlineFunction } from '../../inline-check.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { i32Type, i8Type, llvmVoidType, type LLVMIRFunction, type LLVMIRModule, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -54,6 +56,9 @@ function declareFromClassDeclaration(context: LLVMCodeGenContext, name: string):
         };
         if (declaration.statementKind !== 'class-declaration' || declaration.name !== className)
             continue;
+        // (a module of an import cycle asks before the class is inferred: declaring it decides how its constrained type parameters are held)
+        if (undecidedParameters(declaration as GenericDeclaration).length)
+            declareExportWithImports(context.options as never, modulePath!, program, className);
         const getter = memberName.startsWith('__get_') ? declaration.accessors?.find(accessor => accessor.kind === 'get' && accessor.name === memberName.slice('__get_'.length)) : undefined;
         const member = (getter ? { parameters: [], returnType: getter.type, static: getter.static }
             : memberName === 'constructor' ? declaration.constructor : declaration.methods?.find(method => method.name === memberName)) as (FunctionLike & { static?: boolean }) | undefined;

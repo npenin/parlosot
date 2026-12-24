@@ -41,4 +41,36 @@ describe('a generic class used by a module it imports', () =>
     {
         assert.equal(run('use', 'use'), '5 text true 2 5 text true\n');
     });
+
+    it('reached first, with a parameter constrained to an object type', () =>
+    {
+        assert.equal(runProgram(`
+import { start } from './holder.js';
+export function main(): i32
+{
+    console.log(start());
+    return 0 as i32;
+}`, {
+            'shape.tsn': 'export interface Shape { size: number; }',
+            'holder.tsn': `
+import { Shape } from './shape.js';
+import { total } from './total.js';
+export class Holder<Held extends Shape>
+{
+    held: Held;
+    constructor(held: Held) { this.held = held; }
+    swap(next: Held): Held { const before = this.held; this.held = next; return before; }
+}
+export function start(): number { return total(); }`,
+            'total.tsn': `
+import { Holder } from './holder.js';
+import { Shape } from './shape.js';
+export function total(): number
+{
+    const h = new Holder<Shape>({ size: 3 });
+    const before = h.swap({ size: 40 });
+    return before.size + h.held.size;
+}`,
+        }), '43\n');
+    });
 });

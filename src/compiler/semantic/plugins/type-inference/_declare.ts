@@ -2,7 +2,8 @@ import { registerAliasParameters } from './_alias-arguments.js';
 import path from 'node:path';
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
 import { memberNamesWithVisibility, StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
-import { baseClassName, lookupRegisteredClass, registerClassModule, registerClassType, registerTypeAliasType, registerTypeAliasParams, markBoxedGenerics } from './_inheritance.js';
+import { baseClassName, lookupRegisteredClass, registerClassModule, registerClassType, registerTypeAliasType, registerTypeAliasParams } from './_inheritance.js';
+import { decideConstrainedParameters, type GenericDeclaration } from './_object-constraints.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
 /**
@@ -182,9 +183,6 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
     if (declaration.statementKind === 'interface-declaration')
     {
         const interfaceTypes = (declaration as unknown as { types?: { name: string }[] }).types;
-        // generic values of an interface are tagged boxes, like those of a plain class (see the inference of the interface)
-        if (interfaceTypes?.length)
-            markBoxedGenerics(declaration, interfaceTypes as { name?: unknown }[]);
         if (interfaceTypes?.length)
             registerTypeAliasParams(name, interfaceTypes.map(param => param.name));
         const interfaceDeclaration = declaration as unknown as { properties: { name: string; type: Type<any>; optional: boolean; readonly: boolean }[]; methods: { name: string; parameters: { name: unknown; declaredType?: Type<any>; optional?: boolean; rest?: boolean }[]; returnType?: Type<any> }[] };
@@ -216,10 +214,6 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
         const bind = (type: Type<any> | undefined): Type<any> | undefined => type && bindReferences(type, name, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName), 0);
         for (const property of interfaceDeclaration.properties)
             properties.set(property.name, { optional: property.optional, readonly: property.readonly, type: bind(property.type) });
-        // a generic method of an interface (`pass<T>(output: T)`) is implemented by plain classes: its values are tagged boxes there
-        for (const method of interfaceDeclaration.methods as unknown as { generic?: { name?: unknown }[] }[])
-            if (method.generic?.length)
-                markBoxedGenerics(method, method.generic);
         for (const method of interfaceDeclaration.methods)
         {
             const signature = functionSignature(method) as Type<any> & { parameters?: { type: Type<any> }[]; returnType?: Type<any> };
@@ -231,6 +225,7 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
         return { kind: 'object', properties, callSignatures: [], indexSignature } as ObjectType<any>;
     }
 
+    decideConstrainedParameters(declaration as GenericDeclaration, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName));
     return functionSignature(declaration as never);
 }
 
@@ -279,6 +274,7 @@ function writtenType(property: unknown): Type<any> | undefined
 
 function declareClass(program: Program, declaration: ClassDeclaration<any>, depth: number, imported?: ImportedDeclaration): ClassType<any>
 {
+    decideConstrainedParameters(declaration as unknown as GenericDeclaration, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName));
     const properties = new Map<string | number | Symbol, any>();
     const staticProperties = new Map<string | number | Symbol, any>();
     const self: ClassType<any> = {

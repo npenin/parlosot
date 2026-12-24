@@ -1,3 +1,4 @@
+import { BOXED_SUFFIX, isBoxedTypeParamName } from './_inheritance.js';
 import type { TypeParam } from './_types.js';
 
 /**
@@ -20,6 +21,9 @@ interface TypeNode
     statementKind?: unknown;
     source?: unknown;
     statements?: unknown;
+    type?: unknown;
+    methods?: unknown;
+    modifiers?: { isNative?: boolean } | undefined;
 }
 
 /** built-in declarations the parser refers to: shared by every module, and complete already */
@@ -31,41 +35,50 @@ const parameterKeys = ['types', 'generic', 'typeParams'];
 
 const bound = new WeakSet<object>();
 
+/** one walk over a module */
+interface Walk
+{
+    seen: Set<object>;
+    /** the methods of native classes and those of interfaces: how these have the values of their type parameters held */
+    held: Map<object, 'box' | 'raw'>;
+}
+
 export function bindTypeParams(program: object): void
 {
     // (the hook runs again on a module another compilation adopts: its nodes lead to other modules by then)
     if (bound.has(program))
         return;
     bound.add(program);
-    visit(program, new Map<string, TypeParam<unknown>>(), new Set<object>());
+    visit(program, new Map<string, TypeParam<unknown>>(), { seen: new Set<object>(), held: new Map<object, 'box' | 'raw'>() });
 }
 
-function visit(value: unknown, scope: Scope, seen: Set<object>): void
+function visit(value: unknown, scope: Scope, walk: Walk): void
 {
-    if (typeof value !== 'object' || value === null || seen.has(value))
+    if (typeof value !== 'object' || value === null || walk.seen.has(value))
         return;
-    seen.add(value);
+    walk.seen.add(value);
     if (Array.isArray(value))
     {
         for (const item of value)
-            visit(item, scope, seen);
+            visit(item, scope, walk);
         return;
     }
     if (value instanceof Map)
     {
         for (const item of value.values())
-            visit(item, scope, seen);
+            visit(item, scope, walk);
         return;
     }
     const node = value as TypeNode;
     if (sharedDeclarations.has(node.kind))
         return;
     const inner = scopeOf(node, scope);
+    markStorage(node, walk.held);
     if (bindReference(node, inner))
         return;
     for (const [key, child] of Object.entries(value))
         if (!skippedKeys.has(key))
-            visit(child, inner, seen);
+            visit(child, inner, walk);
 }
 
 /** makes `node` the type parameter it names, if it names one */
@@ -74,6 +87,8 @@ function bindReference(node: TypeNode, scope: Scope): boolean
     if (node.kind !== 'typeRef' || typeof node.name !== 'string' || node.base || node.modulePath || node.typeArgs?.length || !scope.has(node.name))
         return false;
     node.kind = 'typeParam';
+    // (the parameter says how its values are held: see `markStorage`)
+    node.name = scope.get(node.name)!.name;
     node.typeArgs = undefined;
     return true;
 }
@@ -91,6 +106,27 @@ function scopeOf(node: TypeNode, scope: Scope): Scope
     for (const parameter of own)
         inner.set(parameter.name, parameter);
     return inner;
+}
+
+/**
+ * Generic code holds the values of a parameter `T` of a plain class or function as tagged boxes, which its name says from now on (`T$box`); a native
+ * class, copied for its type arguments, holds them as they are. A constrained parameter is decided later (`_object-constraints.ts`), but for an
+ * interface: plain classes implement it, and an object literal may.
+ */
+function markStorage(node: TypeNode, held: Walk['held']): void
+{
+    const isInterface = node.statementKind === 'interface-declaration';
+    const isClass = node.statementKind === 'class-declaration';
+    const isNative = isClass && !!node.modifiers?.isNative;
+    if (isInterface || isNative)
+        for (const method of (node.methods ?? []) as object[])
+            held.set(method, isInterface ? 'box' : 'raw');
+    const asMethod = held.get(node);
+    if (isNative || asMethod === 'raw' || !isClass && !isInterface && !asMethod && node.type !== 'function-declaration')
+        return;
+    for (const parameter of declaredParameters(node))
+        if ((!parameter.constraint || isInterface || asMethod === 'box') && !isBoxedTypeParamName(parameter.name))
+            parameter.name += BOXED_SUFFIX;
 }
 
 function declaredParameters(node: TypeNode): TypeParam<unknown>[]

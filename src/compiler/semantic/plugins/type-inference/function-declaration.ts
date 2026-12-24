@@ -14,8 +14,8 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import { generatorName, yieldedType } from './generator.js';
 import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../../llvm/generator-lowering.js';
 import { typesEqual } from './_type-match.js';
-import { declareFromAnyModule } from './_declare.js';
-import { isObjectConstraint, markBoxedGenerics, OBJECT_SUFFIX, registerObjectConstraints, registerTypeParams } from './_inheritance.js';
+import { decideInScope } from './_inferred-constraints.js';
+import { registerTypeParams } from './_inheritance.js';
 import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { resolveTypeQuery } from './member.js';
@@ -35,21 +35,9 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
         )
         {
             const generic = (statement as { generic?: { name?: unknown; constraint?: unknown }[] }).generic;
-            // methods of a class are marked by the class (native ones keep raw slots)
+            // (the parameters of a method are decided with those of its class)
             if (!(statement as { genericOwnerIsClass?: boolean }).genericOwnerIsClass)
-            {
-                // a parameter constrained to an object type is a pointer already (see class.ts)
-                const resolveConstraint = (name: string): unknown =>
-                {
-                    const found = context.lookupVariable(name)?.type ?? declareFromAnyModule(context as never, name);
-                    // an imported name is a reference to the module that declares it
-                    return found?.kind === 'typeRef' && found.modulePath && found.name ? context.modules.get(found.modulePath)?.output?.exports[found.name] ?? found : found;
-                };
-                const objectParams = generic?.filter(param => isObjectConstraint(param.constraint, resolveConstraint)) ?? [];
-                markBoxedGenerics(statement, objectParams, '$' + statement.name.replace(/[^A-Za-z0-9_]/g, '_') + OBJECT_SUFFIX);
-                registerObjectConstraints(objectParams);
-                markBoxedGenerics(statement, generic);
-            }
+                decideInScope(statement, context);
             registerTypeParams(generic);
             // `function f(): Color` with `enum Color`: the enum itself, also in the signature calls read (the scopes that resolve the name are gone when the backend lowers it)
             if (statement.returnType?.kind === 'typeRef' && statement.returnType.name && !statement.returnType.base && !statement.returnType.modulePath)

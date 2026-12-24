@@ -20,9 +20,9 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { anyType, declaredLength, enclosingClassVariable, memberNamesWithVisibility, numberType, stringType, undefinedType, unknownType, voidType as semanticVoidType, type ClassType, type Type } from './_types.js';
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
-import { declareFromAnyModule } from './_declare.js';
+import { decideInScope } from './_inferred-constraints.js';
 import { isJavaScriptModule } from './_javascript.js';
-import { isBoxedTypeParamName, isObjectConstraint, OBJECT_SUFFIX, registerObjectConstraints, markBoxedGenerics, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
+import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
 
 export class TypeInferenceClassDeclarationPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & ClassDeclaration<Type<any>>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
@@ -53,21 +53,7 @@ export class TypeInferenceClassDeclarationPlugin
             for (const member of [...classDecl.methods, classDecl.constructor, ...classDecl.accessors])
                 if (member)
                     (member as { genericOwnerIsClass?: boolean }).genericOwnerIsClass = true;
-            if (!isNative)
-            {
-                // a parameter constrained to an object type (`T extends Record<..>`) is a pointer already: it needs no tagged box
-                const params = [...((classDecl.types ?? []) as { name?: string; constraint?: unknown }[]), ...classDecl.methods.flatMap(method => (method.generic ?? []) as { name?: string; constraint?: unknown }[])];
-                const resolveConstraint = (name: string): unknown =>
-                {
-                    const found = context.lookupVariable(name)?.type ?? declareFromAnyModule(context as never, name);
-                    // an imported name is a reference to the module that declares it
-                    return found?.kind === 'typeRef' && found.modulePath && found.name ? context.modules.get(found.modulePath)?.output?.exports[found.name] ?? found : found;
-                };
-                const objectParams = params.filter(param => isObjectConstraint(param.constraint, resolveConstraint));
-                markBoxedGenerics(classDecl, objectParams, '$' + classDecl.name + OBJECT_SUFFIX);
-                registerObjectConstraints(objectParams);
-                markBoxedGenerics(classDecl, params);
-            }
+            decideInScope(classDecl, context);
             registerTypeParams(classDecl.types);
             for (const method of classDecl.methods)
                 registerTypeParams(method.generic);
