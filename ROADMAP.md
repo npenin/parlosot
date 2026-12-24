@@ -472,6 +472,13 @@ drop it here if it already passes.
     - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
       So do `0` and `false`, held as absent. Node throws a `TypeError`.
     - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.
+    - [x] A native object held as `any` knows the names of its members (2026-12-24, `native-names.tsn`): with `native class Token { value: string }`,
+      `(token as any).absent` is `undefined` and `'value' in token` is true, as in Node; `(token as any).value` is a `TypeError`, as nothing can read it there.
+    - [ ] A native object, a `Map` or a `Set` stored in a `Map<.., any>` or a `Set<any>` is stored without what it is (`Value.toSlot`, so that keys keep their
+      identity). With `const m = new Map<string, any>(); m.set('k', new Set<string>(['a']))`, `(m.get('k') as Has).has('a')` is a `TypeError`; in Node it is true.
+    - [ ] An element of a `Token[]` read as `any` has no known names: `(tokens as any)[0].value` is `undefined`, not a `TypeError` (older).
+    - [ ] `Object.keys` and `JSON.stringify` find nothing in a native object (older).
+    - [x] A getter or a setter declared in an interface is a property of it: the parser left them out, so `in` took such an interface out of a union.
     - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.
     - [ ] `forEach` of a `Map` held as `any` or as an object type is not found (older for `any`): `const m: any = new Map([['z', 1]]); m.forEach(..)`.
     - [ ] The absent result of an optional call in an array literal is not `undefined` (older): `const r = [p.a?.(), p.b?.()]; r[1] === undefined` is
