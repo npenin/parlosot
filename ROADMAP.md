@@ -100,6 +100,18 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
   signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
+- [x] A type parameter named like a class of the program broke it (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`): `class Holder<Item>`
+  next to `class Item` did not compile, and `new Holder<number>(5).value` was `NaN` next to a `class Box<T extends Shape>`. Marking the parameters of a
+  plain class (`markBoxedGenerics`) followed the inference context kept on the class out of it, and renamed the `T` of every module.
+- [ ] A plain generic class whose parameter is not named like a runtime one (`class Box<Elem>`), used from a module it imports itself, does not compile
+  when the class is reached first: until the class is inferred, its parameter is only an unknown name (2026-12-23). For the same reason the IR of a
+  runtime module in an import cycle can depend on what the process compiled before (`cli --batch`).
+- [ ] `[2, 3].reduce((a, b) => a + b, 0)` gives 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
+  methods name their type parameters by reference, which finds the program's (2026-12-23).
+- [ ] An optional `number` in an array literal is no longer `undefined`: `function two(a: number, b?: number): string { return [a, b].map(x => x ===
+  undefined ? 'u' : 'v').join(''); }` gives `vv` for `two(1)`, Node gives `vu` (2026-12-23).
+- [ ] An exported `native class Box<T> { v: T; constructor(v: T); put(item: T): T }`, used in another module with `number`, `string`, `boolean` and
+  `number[]`, fails in `llc` ("base element of getelementptr must be sized"), without any import cycle (2026-12-23; which argument does it is not known).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [x] In a runtime module, the members of a class could become `any` with no error, depending on the order of the classes (2026-12-22): a class mentioned above its declaration is inferred early, and a class declared between the two was not known yet to the bodies that name it in a type (`cache as PropertyCache`). `declareFromAnyModule` (`_declare.ts`) skipped every runtime module, the one being inferred included; it now asks that one first. (In a program's own modules the class was found, but a name two modules declare could be read from the wrong one.) `src/test/selfhost/class-order-inference.test.ts`.
 - [x] `getMember` answered `any`, silently, for a named type it cannot resolve. It now warns, once per place (decided 2026-12-22; `warnUnknownMembers` in `member.ts`, `src/test/selfhost/unknown-member-warning.test.ts`), but not for a type parameter or in plain JavaScript. The CLI prints the warnings of imported modules too; it only printed those of the entry module.
@@ -415,7 +427,7 @@ drop it here if it already passes.
 - [ ] `add` / `set` with a number on a non-empty string-keyed `Map` / `Set` crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
 - [x] An `export const n = 8` imported inside a cycle is read as a double.
-- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
+- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export" when the module that exports it is reached first (checked 2026-12-23: right in the other order); annotate its type.
 - [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.

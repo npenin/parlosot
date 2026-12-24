@@ -221,7 +221,8 @@ export function markBoxedGenerics(root: unknown, params: { name?: unknown }[] | 
         if ((node.kind === 'typeRef' || node.kind === 'typeParam') && typeof node.name === 'string' && names.has(node.name) && !node.base)
             node.name = node.name + suffix;
         for (const [key, child] of Object.entries(value))
-            if (key !== 'base' && key !== 'loc' && key !== 'parent')
+            // (`inferenceContext`, which a class has once its inference started, leads to every other module)
+            if (key !== 'base' && key !== 'loc' && key !== 'parent' && key !== 'inferenceContext')
                 visit(child);
     };
     visit(root);
