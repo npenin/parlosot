@@ -49,6 +49,6 @@ export function main()
         writeFileSync(outDir + '/' + source.split('/').join('_') + '.ll', rendered.output);
     }
     console.log('written');
-    return 0;
+    return result.success ? 0 : 1;
 }
-main();
+process.exitCode = main();

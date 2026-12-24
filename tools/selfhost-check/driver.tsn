@@ -108,5 +108,5 @@ export function main(): i32
         writeFileSync(outDir + '/' + name + '.ll', text);
     }
     puts('written');
-    return 0 as i32;
+    return result.success ? 0 as i32 : 1 as i32;
 }
