@@ -114,7 +114,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
         precedence: 45,
         parameters: [{
             name: 'operand',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -178,7 +178,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -216,7 +216,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -244,7 +244,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -270,7 +270,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -296,7 +296,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -322,7 +322,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
             rest: false
         }, {
             name: 'right',
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
             optional: false,
             rest: false
         }],
@@ -331,7 +331,7 @@ export const narrowingOperators: Operator<any, ExpressionLite>[] = [
         associative: true,
         distributive: false,
         kind: 'function',
-        returnType: { kind: 'conditional', checkType: { kind: 'typeRef', name: 'T' }, extendsType: undefinedType, trueType: BuiltInTypes.true, falseType: BuiltInTypes.false },
+        returnType: { kind: 'conditional', checkType: { kind: 'typeParam', name: 'T' }, extendsType: undefinedType, trueType: BuiltInTypes.true, falseType: BuiltInTypes.false },
         // narrow: (leftType, _rightType, leftKey) => leftKey ? absenceFact(leftKey, leftType, false) : undefined,
     },
 ]

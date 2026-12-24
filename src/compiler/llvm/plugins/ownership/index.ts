@@ -89,8 +89,8 @@ function ownershipOperator(symbol: string, follow: string): Operator<any>
         tokenType: 'keyword',
         kind: 'function',
         typeParams: [{ kind: 'typeParam', name: 'T' }],
-        parameters: [{ name: 'value', type: { kind: 'typeRef', name: 'T' } }],
-        returnType: { kind: 'typeRef', name: 'T' },
+        parameters: [{ name: 'value', type: { kind: 'typeParam', name: 'T' } }],
+        returnType: { kind: 'typeParam', name: 'T' },
         // no ownership semantics yet: the value is the operand's
         emit: (_context: unknown, value: unknown) => value,
     } as unknown as Operator<any>;

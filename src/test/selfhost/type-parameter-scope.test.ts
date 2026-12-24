@@ -57,4 +57,17 @@ export function main(): i32
     return 0 as i32;
 }`), '5 1 4 a!b! b\n');
     });
+
+    it('does not stand in for the parameter of `===` and `==` with an absent value', () =>
+    {
+        assert.equal(runProgram(`
+interface T { size: number; }
+function absent(a?: string, n?: number): string { return (undefined === a ? 'none' : a) + (null == n ? 0 : 1) + (undefined !== a ? 'y' : 'n'); }
+export function main(): i32
+{
+    const t: T = { size: 4 };
+    console.log(absent(), absent('x', 3), t.size);
+    return 0 as i32;
+}`), 'none0n x1y 4\n');
+    });
 });
