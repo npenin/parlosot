@@ -107,11 +107,14 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   when the class was reached first: until the class was inferred, its parameter was only an unknown name (2026-12-23,
   `src/test/selfhost/type-parameter-cycle.test.ts`). Every reference is now bound to the parameter it names right after parsing
   (`_bind-type-params.ts`).
+  For a bisect: 05188f51 and f0de25f2, the first two commits of that change, do not compile the compiler itself; b70c7b14 does.
 - [ ] A parameter typed `X & any` is compiled as an object, where TypeScript reads `any`: a string passed there only survives because `tagStrings`
   (`string-tags.ts`) tags it. Two uses are left in the compiler's own sources, both in `checkMove` (2026-12-24). With `X & any` read as `any`, the
   `JSObject` case of `tagStrings` can go: nothing else reached it, in 10 programs and a self-compile.
 - [ ] `checkMove` (`ownership-utils.ts`) passes the error code as the location: `addOwnershipError(context, message, 'E0382')` where the third
   parameter is `loc` and the fourth `code`, so these two diagnostics have neither (2026-12-24; `any` in the type of `loc` hides it).
+- [ ] A string joined with an `&&` of two comparisons to `undefined` does not compile: `function f(a?: string): string { return 'r ' + (a !== undefined
+  && undefined !== a); }`, "could not determine type of toString on narrow". Two plain booleans work. Older: also on main 68adebd2 (2026-12-24).
 - [ ] The language has no import for its side effects only (`import './x.js'`: "Expected 'from' keyword"), so the sources of the compiler cannot use
   one (2026-12-23).
 - [x] `[2, 3].reduce((a, b) => a + b, 0)` gave 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
