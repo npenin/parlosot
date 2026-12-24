@@ -1,0 +1,137 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { Value } from './value.js';
+
+// `Array.sort`: one stable merge sort, for typed arrays (`ECMAScriptArray.sort`) and for arrays held as `any` (any-sort.tsn).
+// It works on a copy, as JavaScript does: what the comparator does to the array changes nothing, and when it throws the array is as it was.
+// Every program loads this file: what works on `any` stays out, as it brings the object runtime with it.
+
+/** how many elements are sorted by insertion, which is faster for a few, before runs are merged */
+const run = 12;
+
+export class ArraySort
+{
+    static byComparator<T>(items: ECMAScriptArray<T>, compare: (a: T, b: T) => number): void
+    {
+        const array = items as ptr as ECMAScriptArray<JSValue>;
+        const held = ArraySort.copyOf(array);
+        const count = ArraySort.absentLast(held);
+        ArraySort.putBack(array, ArraySort.merged(held as ptr as JSValue[], count, compare));
+    }
+
+    /**
+     * Moves `undefined` (and what holes hold) to the end: it is never given to the comparator.
+     * The others keep their order; the result is how many there are.
+     */
+    static absentLast(items: ECMAScriptArray<JSValue>): number
+    {
+        const slots = items as ptr as JSValue[];
+        const length = slots.length;
+        // (most arrays hold none: nothing to move, no array to make)
+        let count = 0;
+        // (kinds 0 and 1: a slot is a value already, see `Value.element`)
+        if (items.kinds() % 16 <= 1)
+            while (count < length && (slots[count] as Value) !== undefined)
+                count++;
+        while (count < length && Value.element(items, count) !== undefined)
+            count++;
+        if (count === length)
+            return count;
+        const absent: JSValue[] = [];
+        for (let i = count; i < length; i++)
+        {
+            if (Value.element(items, i) === undefined)
+                absent.push(slots[i]);
+            else
+                slots[count++] = slots[i];
+        }
+        for (let i = 0; i < absent.length; i++)
+            slots[count + i] = absent[i];
+        return count;
+    }
+
+    static copyOf(items: ECMAScriptArray<JSValue>): ECMAScriptArray<JSValue>
+    {
+        const slots = items as ptr as JSValue[];
+        const length = slots.length;
+        const copied: JSValue[] = ECMAScriptArray.withRoom(length);
+        for (let i = 0 as u32; i < length; i++)
+            copied[i] = slots[i];
+        const held = copied as ptr as ECMAScriptArray<JSValue>;
+        held.length = length as u32;
+        held.kind = items.kind;
+        return held;
+    }
+
+    /** writes the elements back, also into an array that the comparator made shorter */
+    static putBack(items: ECMAScriptArray<JSValue>, sorted: JSValue[]): void
+    {
+        const slots = items as ptr as JSValue[];
+        for (let i = 0; i < sorted.length; i++)
+        {
+            if (i < slots.length)
+                slots[i] = sorted[i];
+            else
+                slots.push(sorted[i]);
+        }
+    }
+
+    /** the elements of `held` with the first `count` in order: `held` itself or a new array, `held` holding anything then */
+    static merged<T>(held: JSValue[], count: number, compare: (a: T, b: T) => number): JSValue[]
+    {
+        let from = held;
+        for (let start = 0; start < count; start += run)
+        {
+            const end = start + run < count ? start + run : count;
+            for (let i = start + 1; i < end; i++)
+            {
+                const key = from[i];
+                let j = i - 1;
+                while (j >= start && compare(from[j] as T, key as T) > 0)
+                {
+                    from[j + 1] = from[j];
+                    j--;
+                }
+                from[j + 1] = key;
+            }
+        }
+        if (count <= run)
+            return from;
+        // (a copy, so that what lies behind `count` is in both)
+        let to = ArraySort.copyOf(held as ptr as ECMAScriptArray<JSValue>) as ptr as JSValue[];
+        for (let width = run; width < count; width = width * 2)
+        {
+            for (let start = 0; start < count; start += width * 2)
+            {
+                const middle = start + width < count ? start + width : count;
+                const end = middle + width < count ? middle + width : count;
+                let left = start;
+                let right = middle;
+                let at = start;
+                // two runs already in order are only copied: a sorted array takes about n comparisons
+                if (right < end && compare(from[middle - 1] as T, from[middle] as T) > 0)
+                {
+                    while (left < middle && right < end)
+                    {
+                        // (the left one goes first when they are equal: the sort is stable)
+                        if (compare(from[left] as T, from[right] as T) > 0)
+                            to[at++] = from[right++];
+                        else
+                            to[at++] = from[left++];
+                    }
+                }
+                while (left < middle)
+                    to[at++] = from[left++];
+                while (right < end)
+                    to[at++] = from[right++];
+            }
+            const merged = to;
+            to = from;
+            from = merged;
+        }
+        return from;
+    }
+}

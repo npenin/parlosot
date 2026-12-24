@@ -1,0 +1,47 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ArraySort } from './array-sort.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+/** `sort` of an array held as `any`, with the merge sort of typed arrays */
+export class AnySort
+{
+    /**
+     * By `compare` when it is a function, else by the text of the elements, each converted once. What is sorted is the positions of the
+     * elements: the slots of `items` may hold anything, and are only moved.
+     */
+    static sort(items: ECMAScriptArray<JSValue>, compare: any): void
+    {
+        const held = ArraySort.copyOf(items);
+        const count = ArraySort.absentLast(held);
+        const positions = ECMAScriptArray.withRoom(count) as ptr as number[];
+        for (let i = 0; i < count; i++)
+            positions.push(i);
+        const from = positions as ptr as JSValue[];
+        let order = from;
+        if (Value.tagOf(compare as Value) === 5)
+        {
+            const values = ECMAScriptArray.withRoom(count) as ptr as any[];
+            for (let i = 0; i < count; i++)
+                values.push(Value.element(held, i));
+            order = ArraySort.merged(from, count, (a: number, b: number): number => Value.toNumber(compare(values[a], values[b]) as Value));
+        }
+        else
+        {
+            const texts = ECMAScriptArray.withRoom(count) as ptr as string[];
+            for (let i = 0; i < count; i++)
+                texts.push(Value.toString(Value.element(held, i)));
+            order = ArraySort.merged(from, count, (a: number, b: number): number => ECMAScriptString.compare(texts[a] as unknown as ECMAScriptString, texts[b] as unknown as ECMAScriptString));
+        }
+        const slots = held as ptr as JSValue[];
+        const positioned = order as ptr as number[];
+        const sorted = ArraySort.copyOf(held) as ptr as JSValue[];
+        for (let i = 0; i < count; i++)
+            sorted[i] = slots[positioned[i]];
+        ArraySort.putBack(items, sorted);
+    }
+}

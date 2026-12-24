@@ -7,6 +7,7 @@ import { ECMAScriptString } from './string.js';
 import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnySort } from './any-sort.js';
 import { FunctionObject, JSObject, PropertyAccessor } from './js-object.js';
 import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -721,7 +722,7 @@ export class AnyMembers
         }
         if (method === "sort")
         {
-            AnyMembers.sort(items, argument(args, 0));
+            AnySort.sort(items, argument(args, 0));
             return Value.fromPointer(8, items as ptr);
         }
         if (method === "valueOf")
@@ -762,33 +763,6 @@ export class AnyMembers
         if (method === "findIndex")
             return Value.fromNumber(0 - 1);
         return undefined;
-    }
-
-    /** a stable (insertion) sort of the slots: by `compare`, else by the text of the elements */
-    private static sort(items: ECMAScriptArray<JSValue>, compare: any): void
-    {
-        const slots = items as ptr as JSValue[];
-        const count = ECMAScriptArray.absentLast(items);
-        for (let i = 1; i < count; i++)
-        {
-            const slot = slots[i];
-            const value = Value.element(items, i);
-            let at = i;
-            while (at > 0)
-            {
-                const before = Value.element(items, at - 1);
-                let order: number = 0;
-                if (Value.tagOf(compare as Value) === 5)
-                    order = Value.toNumber(compare(before, value) as Value);
-                else
-                    order = ECMAScriptString.compare(Value.toString(before) as unknown as ECMAScriptString, Value.toString(value) as unknown as ECMAScriptString);
-                if (!(order > 0))
-                    break;
-                slots[at] = slots[at - 1];
-                at--;
-            }
-            slots[at] = slot;
-        }
     }
 
     private static onString(value: ECMAScriptString, method: string, args: any[]): any

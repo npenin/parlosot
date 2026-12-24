@@ -99,6 +99,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
   signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
+- [x] `sort` was an insertion sort, twice: about n²/4 comparisons (2026-12-23, `src/test/selfhost/array-sort.test.ts`). Now one stable merge sort
+  (`array-sort.tsn`, runs of 12 elements), for typed arrays and for arrays held as `any` (`any-sort.tsn`): 20,000 mixed numbers took 100,511,604
+  comparisons, now 286,286. It sorts a copy, so a comparator that throws leaves the array as it was and one that changes its length loses nothing.
+  The default order converts each element to text once.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
 - [x] A type parameter named like a class of the program broke it (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`): `class Holder<Item>`
   next to `class Item` did not compile, and `new Holder<number>(5).value` was `NaN` next to a `class Box<T extends Shape>`. Marking the parameters of a
@@ -607,7 +611,7 @@ Stages 0 to 6 are done.
   - [ ] Document `inline` and `bitcast` in `agent-guide/`.
 - [ ] More performance work. Property reads and writes are cached inline (4 inline slots per object).
   - [x] A benchmark baseline, native psot against Node (2026-12-15, `samples/bench/`, `pnpm bench`, `src/test/bench-runner.test.ts`): 11 workloads with the names of J8's `benchv8` (fib, loop, objects, array, sort, string, closures, classes, collections, json, regexp), one checksum on every engine, shortest of N runs. First numbers (macOS arm64, start-up taken off, tsn / tsn-O against Node): fib 1.1x / 1.1x, array 1.7x / 1.1x, collections 2.3x / 1.5x, string 2.8x / 1.8x, closures 3.0x / 2.3x, json 5.3x / 3.7x, regexp 7.1x / 4.2x, objects 14x / 12x, loop 15x / 9.4x, classes 15x / 9.7x, sort 83x / 32x.
-  - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
+  - [x] `Array.prototype.sort` with a comparison function was quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s. Fixed 2026-12-24: see "`sort` was an insertion sort" above.
   - [ ] `RegExp` speed (queued 2026-12-23). The `regexp` workload with 2M tests and `-O`: 1.19 s of CPU, Node 0.29 s with its start-up; building the
     strings alone takes 0.34 s. In a profile `RegExp.run` has about 30 % of the samples and memory (collector, clearing, constructors) about 40 %.
     - [x] Step 1, allocations (2026-12-23): the matcher reads the bytes of the string, `test` makes no result, `replace`, `split` and `match` work on
