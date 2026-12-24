@@ -136,12 +136,13 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
         // the members of `type K = A | B` that are bare names refer to declarations of THIS module (an importer cannot see them): bind them here
         const aliased = (declaration as unknown as { type: Type<any> }).type;
         // `type Can<N, T> = (n: N) => T`: the parameter names, so a use with type arguments (`Can<A, B>`) can be expanded
-        registerAliasParameters(name, (declaration as unknown as { source?: { typeParams?: { name?: string }[] } }).source?.typeParams ?? []);
+        const resolveTarget = (targetName: string): Type<any> | undefined => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName);
+        registerAliasParameters(name, (declaration as unknown as { source?: { typeParams?: { name?: string }[] } }).source?.typeParams ?? [], type => bindAliasTarget(type, name, resolveTarget));
         if (aliased?.kind !== 'union' && aliased?.kind !== 'intersection')
         {
             // `type A = B<X>` where `B` is declared here or imported by THIS module: bind it, the user of `A` cannot see this module's names
             const bound: Type<any> | undefined = aliased?.kind === 'typeRef'
-                ? bindAliasTarget(aliased, name, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName))
+                ? bindAliasTarget(aliased, name, resolveTarget)
                 : aliased as Type<any> | undefined;
             if (bound)
                 registerTypeAliasType(name, bound);
@@ -151,7 +152,7 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
         const queried = (aliased as { keyOf?: { name?: string } }).keyOf?.name;
         if (queried && declaresObjectLiteral(program, queried))
             return stringType;
-        return bindUnionMembers(aliased, name, targetName => declareExport(program, targetName, depth + 1, imported) ?? imported?.(targetName));
+        return bindUnionMembers(aliased, name, resolveTarget);
     }
     // `export enum E { .. }`
     if (declaration.statementKind === 'enum-declaration')
@@ -432,7 +433,6 @@ export function bindAliasTarget(type: Type<any>, selfName: string, resolve: (nam
         return type;
     return inner === type ? { ...type, base: target } as Type<any> : { ...type, base: { ...inner, base: target } } as Type<any>;
 }
-
 
 /**
  * Loads the module a name is imported from (parsing it if nobody did) and returns its declaration of `name`. Set by the import resolver (which owns

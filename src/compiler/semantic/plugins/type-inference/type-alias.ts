@@ -36,7 +36,7 @@ export class TypeInferenceTypeAliasDeclarationPlugin
                     noteWrittenAlias(source, name);
                 const params = (statement.source as { typeParams?: { name?: string }[] }).typeParams;
                 if (params?.length)
-                    registerAliasParameters(name, params);
+                    registerAliasParameters(name, params, type => bindMemberReferences(type, name, context));
             }
             return context;
         })

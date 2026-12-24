@@ -7,15 +7,17 @@ import type { Type } from './_types.js';
 const aliasDefaults = new Map<string, Map<string, Type<any>>>();
 registerCompilationState(mapState(aliasDefaults));
 
-/** notes the type parameters `alias` is declared with */
-export function registerAliasParameters(alias: string, params: readonly { name?: string; default?: unknown }[]): void
+/** notes the type parameters `alias` is declared with; `bind` gives the names of a default their meaning in the module of the alias, which its users cannot see */
+export function registerAliasParameters(alias: string, params: readonly { name?: string; default?: unknown }[], bind: (type: Type<any>) => Type<any>): void
 {
     if (!params.length)
         return;
     registerTypeAliasParams(alias, params.map(param => param.name ?? ''));
-    const written = params.filter(param => param.default).map((param): [string, Type<any>] => [param.name ?? '', param.default as Type<any>]);
+    const written = params.filter(param => param.default).map((param): [string, Type<any>] => [param.name ?? '', bind(param.default as Type<any>)]);
     if (written.length)
         aliasDefaults.set(alias, new Map(written));
+    else
+        aliasDefaults.delete(alias);
 }
 
 /** What the alias `name`, which stands for `target`, stands for when it is applied to `typeArgs`: `Either<X, Y>` where `type Either<A, B> = A | B` is `X | Y`. A parameter left out is its default. */

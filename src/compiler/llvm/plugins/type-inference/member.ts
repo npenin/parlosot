@@ -1,3 +1,4 @@
+import { applyAliasArguments } from '../../../semantic/plugins/type-inference/_alias-arguments.js';
 import { boxedTypeOf } from '../builtin-values.js';
 import { chainHasOptional } from '../parser/optional-chain.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -48,6 +49,8 @@ function findMemberAcrossModules(context: LLVMTypeInferenceContext, type: Type<L
                             break;
                     }
             }
+            if (resolved && !type.typeArgs?.length)
+                resolved = applyAliasArguments(type.name, resolved, undefined);
             return resolved && resolved !== type ? findMemberAcrossModules(context, resolved, name, depth + 1, explicitOnly) : undefined;
         }
         case 'intersection':

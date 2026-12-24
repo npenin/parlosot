@@ -28,7 +28,7 @@
  "src/compiler/semantic/plugins/type-inference/_types.ts": 1139,
  "src/compiler/semantic/plugins/type-inference/call.ts": 1327,
  "src/compiler/semantic/plugins/type-inference/class.ts": 828,
- "src/compiler/semantic/plugins/type-inference/member.ts": 1020,
+ "src/compiler/semantic/plugins/type-inference/member.ts": 1015,
  "src/extensions/rust/check.ts": 861,
  "src/extensions/rust/emit.ts": 904,
  "src/extensions/rust/mir.ts": 974,

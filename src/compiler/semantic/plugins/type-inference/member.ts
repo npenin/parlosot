@@ -528,8 +528,10 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 let resolved: Type<any> | undefined = type.base ?? (type.modulePath
                     ? context.modules.get(type.modulePath)?.output?.exports[type.name!]
                     : type.name ? context.lookupVariable(type.name)?.type : undefined);
+                if (resolved && !type.typeArgs?.length)
+                    resolved = applyAliasArguments(type.name, resolved, undefined);
                 // `Result<Node>`: a generic interface applied to its arguments has its members with the parameters bound
-                if (resolved && type.typeArgs?.length)
+                else if (resolved && type.typeArgs?.length)
                 {
                     const ownerName = type.name ?? (type.base?.kind === 'typeRef' ? type.base.name : undefined);
                     const params = ownerName ? lookupTypeAliasParams(ownerName) : undefined;
@@ -862,14 +864,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                                 context.reportUnrecoverableError(`${classType.modulePath} does not export ${classType.name}`);
                                 return unknownType;
                             }
-                            if (classType2)
-                            {
-                                if (classType.typeArgs?.length)
-                                    classType = context.resolveGenericOf!(classType2, classType.typeArgs!);
-                                else
-                                    classType = classType2;
-
-                            }
+                            classType = classType.typeArgs?.length ? context.resolveGenericOf!(classType2, classType.typeArgs!) : applyAliasArguments(classType.name, classType2, undefined);
                         }
                     }
                     if (classType?.kind === 'typeRef' && classType.base?.kind === 'class')
