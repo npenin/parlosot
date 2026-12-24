@@ -562,9 +562,10 @@ Stages 0 to 6 are done.
     - [x] Step 2, the engine (2026-12-23): `u32` instructions and positions, an explicit backtrack stack instead of recursive calls, a loop for a repeat
       of one character or class, a table for ASCII classes. Repeated groups start each round empty, a round that matches nothing ends the repeat and
       `{n,}?` is lazy, as in Node (`regexp-against-node.test.ts`: a table of patterns and 600 random ones).
-    - CPU seconds with `-O`, start-up included, best of 5 on a loaded machine (before / step 1 / step 2 / Node): the workload with 2M tests 1.23 / 0.89 / 0.70
-      / 0.37, of which its strings alone 0.35 (Node 0.18); one string tested 0.89 / 0.40 / 0.29 / 0.17; no match 0.40 / 0.06 / 0.06 / 0.14;
-      `exec` 2.17 / 1.85 / 1.26 / 0.35. The executable grows by 3 KB (469,496 to 472,616 bytes).
+    - Measured with `-O`, start-up included, before / step 1 / step 2 / Node, in billions of instructions (`/usr/bin/time -l`, least of 8 runs, stable to
+      about 1 % on a loaded machine; CPU time is not, its seconds in brackets were taken at load 56 to 88): the workload with 2M tests
+      11.4 / 7.9 / 6.6 / 3.6 (1.12 / 0.79 / 0.62 / 0.33 s), of which its strings alone 2.6 (Node 1.5); one string tested 8.9 / 4.4 / 3.6 / 1.4; no match
+      4.3 / 0.8 / 0.7 / 1.0; `exec` and `replace` 20.6 / 17.4 / 13.6 / 3.2. The executable grows by 3 KB (469,496 to 472,616 bytes).
     - [ ] Idea: a table of the bytes a match can start with, to skip the other starts.
     - [ ] Step 3, to be designed: compile a literal pattern, known at compile time, to a native function instead of interpreting it.
   - [ ] Idea (2026-12-23): find pure functions automatically and compile them as native functions: machine types, no boxing, no `any`, where the
