@@ -13,7 +13,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { isClassValue, classValueOf, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
-import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, isTypeParamName, OBJECT_SUFFIX, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
+import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, OBJECT_SUFFIX, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
 import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
@@ -612,7 +612,6 @@ export class TypeInferenceMemberExpressionWalkerPlugin
         }
         // every value has `toString(): string` (a generic `T` or an `any` is dispatched on its tag at runtime)
         if (member === 'toString' && (sourceType.kind === 'typeParam'
-            || sourceType.kind === 'typeRef' && !sourceType.base && !sourceType.typeArgs?.length && isTypeParamName(sourceType.name)
             || sourceType.kind === 'primitive' && (sourceType.name === 'any' || sourceType.name === 'unknown' || sourceType.name === 'number' || sourceType.name === 'boolean')
             // `symbol`, and a `Symbol` the program only names as a type, have no class imported behind them: held like an `any`
             || sourceType.kind === 'typeRef' && !sourceType.base && (sourceType.name === 'symbol' || sourceType.name === 'Symbol')))
@@ -931,7 +930,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
  */
 function warnUnknownMembers(context: TypeInferenceContext<Type<any>>, name: string | undefined, member: string | number | Symbol, loc: SourceSpan): void
 {
-    if (!name || isTypeParamName(name) || isBoxedTypeParamName(name) || name.endsWith(OBJECT_SUFFIX) || isAliasParamName(name) || isJavaScriptModule(context))
+    if (!name || isBoxedTypeParamName(name) || name.endsWith(OBJECT_SUFFIX) || isAliasParamName(name) || isJavaScriptModule(context))
         return;
     const message = `'${String(member)}' is read as any: the members of the type '${name}' are not known`;
     const offset = loc?.start?.offset;

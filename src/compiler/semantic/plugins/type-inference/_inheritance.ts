@@ -138,23 +138,9 @@ export function definingStaticClass(cls: ClassType<any>, name: string): ClassTyp
 }
 
 /**
- * Names of every type parameter declared so far (`class Box<T>`, `function id<T>`, `method<U>`).
- * Generics are erased in the backend: an unresolved reference to one of these names lowers to a
- * pointer-sized slot (`i8*`), and values are converted to/from it where they cross a generic boundary.
- */
-const typeParamNames = new Set<string>();
-
-export function registerTypeParams(params: readonly { name?: unknown }[] | undefined): void
-{
-    for (const param of params ?? [])
-        if (typeof param.name === 'string')
-            typeParamNames.add(param.name);
-}
-
-/**
  * Generic values of plain (non-native) declarations are tagged boxes (`Value`), those of native classes raw slots.
- * The two kinds are told apart by the NAME of the type parameter: `markBoxedGenerics` renames the parameters of a
- * plain class or function (`T` -> `T$box`) and every reference to them inside it, once, before it is inferred.
+ * The two kinds are told apart by the NAME of the type parameter: a parameter of a plain class or
+ * function is named `T$box` from the moment it is bound (`_bind-type-params.ts`), a constrained one once its constraint is known (`markBoxedGenerics`).
  */
 export const BOXED_SUFFIX = '$box';
 export function isBoxedTypeParamName(name: string | undefined): boolean
@@ -229,11 +215,6 @@ export function markBoxedGenerics(root: unknown, params: { name?: unknown }[] | 
     for (const param of params ?? [])
         if (typeof param.name === 'string' && names.has(param.name))
             param.name = param.name + suffix;
-}
-
-export function isTypeParamName(name: string | undefined): boolean
-{
-    return name !== undefined && typeParamNames.has(name);
 }
 
 /** LLVM struct a class instance points to: native classes have their own layout, plain classes are `JSObject`s. */
@@ -311,7 +292,6 @@ export function lookupRegisteredAlias(name: string): Type<any> | undefined
 // a process compiling several programs puts these back between them (`compilation-state.ts`)
 registerCompilationState(mapState(classRegistry));
 registerCompilationState(mapState(classModules));
-registerCompilationState(setState(typeParamNames));
 registerCompilationState(mapState(objectConstraints));
 registerCompilationState(mapState(registeredAliases));
 registerCompilationState(mapState(registeredAliasParams));

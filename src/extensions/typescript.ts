@@ -18,7 +18,6 @@ import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_
 
 // String plugins
 import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
-import { isTypeParamName } from '../compiler/semantic/plugins/type-inference/_inheritance.js';
 import { widen } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
 import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
 
@@ -576,7 +575,7 @@ export const TypeScriptExtension: Extension<any> = {
                         typedContext.setType(coalesced, anyType);
                     else if (absentNumber)
                         typedContext.setType(coalesced, unionOf([...(leftType as UnionType<any>).members.filter(member => !isAbsent(member)), fallback!]));
-                    else if (leftType && (leftType.kind === 'typeParam' || leftType.kind === 'union' && leftType.members.some(member => member.kind === 'typeParam' || member.kind === 'typeRef' && !member.base && isTypeParamName(member.name))))
+                    else if (leftType && (leftType.kind === 'typeParam' || leftType.kind === 'union' && leftType.members.some(member => member.kind === 'typeParam')))
                     {
                         // `a ?? b` is `a` without its absent members, or `b`
                         const rightType = widen((context as { getType?: (node: ExpressionLite) => Type<any> | undefined }).getType?.(right));

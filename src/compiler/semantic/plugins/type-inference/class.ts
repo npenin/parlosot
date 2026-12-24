@@ -22,7 +22,7 @@ import { anyType, declaredLength, enclosingClassVariable, memberNamesWithVisibil
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { isJavaScriptModule } from './_javascript.js';
-import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerTypeParams, registerClassType, resolveClassType } from './_inheritance.js';
+import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerClassType, resolveClassType } from './_inheritance.js';
 
 export class TypeInferenceClassDeclarationPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & ClassDeclaration<Type<any>>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
@@ -54,9 +54,6 @@ export class TypeInferenceClassDeclarationPlugin
                 if (member)
                     (member as { genericOwnerIsClass?: boolean }).genericOwnerIsClass = true;
             decideInScope(classDecl, context);
-            registerTypeParams(classDecl.types);
-            for (const method of classDecl.methods)
-                registerTypeParams(method.generic);
             const capturing = !!(classDecl as { capturing?: boolean }).capturing;
             const modifiers = classDecl.modifiers as { isValue?: boolean; isOwned?: boolean } | undefined;
             if (capturing && (isNative || modifiers?.isValue || modifiers?.isOwned))

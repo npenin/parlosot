@@ -2,7 +2,7 @@ import { applyAliasArguments } from '../../../semantic/plugins/type-inference/_a
 import { arrayStructName } from '../../../runtime-classes.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { classStructName } from '../../../semantic/plugins/type-inference/_inheritance.js';
-import { isBoxedTypeParamName, isObjectTypeParamName, isAliasWrittenIn, isTypeParamName, lookupRegisteredAlias } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { isBoxedTypeParamName, isObjectTypeParamName, isAliasWrittenIn, lookupRegisteredAlias } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { Statement } from '../../../../parser/statements/index.js';
 import type { LocatedASTNode } from '../../../../shared/extensions.js';
@@ -232,7 +232,7 @@ export function lowerSemanticType(
         {
             const referenceName = resolvedType.name as string;
             const found: Type<LLVMIRType> | undefined = getActiveSemanticVariableType(context, referenceName) ?? getActiveSemanticVariableType(context, `#${referenceName}`)
-                ?? (isTypeParamName(referenceName) ? undefined : exportedByName(context, referenceName) ?? exportedAliasByName(context, referenceName))
+                ?? exportedByName(context, referenceName) ?? exportedAliasByName(context, referenceName)
                 // an alias declared inside a function (`type Scope = Map<..>;`) is in no module's exports
                 ?? aliasNamed(context, referenceName);
             // `ParsedNode<A, B>`, an alias of a union: its members are lowered with the parameters bound
@@ -250,16 +250,15 @@ export function lowerSemanticType(
     if (resolvedType.kind === 'generic' && resolvedType.base)
         return lowerSemanticType(resolvedType.base, context);
 
-    // an unresolved reference to a type parameter (`T` inside `class Box<T>`): generics are erased to a slot
-    if (resolvedType.kind === 'typeParam'
-        || resolvedType.kind === 'typeRef' && !resolvedType.base && !resolvedType.modulePath && !resolvedType.typeArgs?.length && isTypeParamName(resolvedType.name))
+    // an alias of a type parameter: generics are erased to a slot
+    if (resolvedType.kind === 'typeParam')
         return slotOfTypeParam(resolvedType.name);
 
     // a conditional type left unresolved (`P<T>` with `T` generic): like a type parameter, an erased slot
     if (resolvedType.kind === 'conditional')
     {
         // `Extract<Union, {..}>` / `Exclude<..>`: an object type (a JSObject); other deferred conditionals stay erased slots
-        const isObjectBranch = (branch: Type<LLVMIRType>): boolean => branch.kind === 'typeRef' && !isTypeParamName(branch.name) || branch.kind === 'object';
+        const isObjectBranch = (branch: Type<LLVMIRType>): boolean => branch.kind === 'typeRef' || branch.kind === 'object';
         if (isObjectBranch(resolvedType.trueType as Type<LLVMIRType>) || isObjectBranch(resolvedType.falseType as Type<LLVMIRType>))
             return { kind: 'native', native: { kind: 'ptr', to: { kind: 'struct', name: 'class.JSObject', fields: new Map() } } };
         return erasedSlot;

@@ -15,7 +15,6 @@ import { generatorName, yieldedType } from './generator.js';
 import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../../llvm/generator-lowering.js';
 import { typesEqual } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
-import { registerTypeParams } from './_inheritance.js';
 import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { resolveTypeQuery } from './member.js';
@@ -38,7 +37,6 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             // (the parameters of a method are decided with those of its class)
             if (!(statement as { genericOwnerIsClass?: boolean }).genericOwnerIsClass)
                 decideInScope(statement, context);
-            registerTypeParams(generic);
             // `function f(): Color` with `enum Color`: the enum itself, also in the signature calls read (the scopes that resolve the name are gone when the backend lowers it)
             if (statement.returnType?.kind === 'typeRef' && statement.returnType.name && !statement.returnType.base && !statement.returnType.modulePath)
             {

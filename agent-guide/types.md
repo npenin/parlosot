@@ -16,6 +16,9 @@ Part of the `compiler` agent guide. Start from `AGENTS.md` (the rules and comman
 ### 8.2 Type algebra (`_type-match.ts`, about 2000 lines)
 Reuse these functions; don't reimplement them:
 - `typesEqual(a, b)` and `isAssignableTo(src, target)`: structural, function parameters are contravariant.
+- A type parameter belongs to the declaration that has it. `bindTypeParams` (`_bind-type-params.ts`) turns every reference to one into a `typeParam`
+  right after parsing, so a `typeRef` is never a type parameter: test the kind, not the name. It also names a parameter whose values are held as
+  tagged boxes `T$box`; a constrained one of a plain class or function is decided by its first reader, whichever phase (`_object-constraints.ts`).
 - `findOverload(funcs, ...argTypes)`: filters by arity, scores each argument with `MatchScore` (`Incompatible=-1`, `Coercion=0`, `Subtype=1`, `Exact=2`), and breaks ties by preferring fewer type parameters.
 - `substituteTypeParams`, `specializeClass`, `specializeFunction`, `specializeTypeRef`, `specializeGeneric`: these use **cycle-safe caches**. In a long-lived process (watch mode, language server), call `clearSpecializationCaches()`. If a fix seems to have no effect, suspect a stale cache before you suspect the fix.
 - `unionOf`, `excludeFromUnion`, `pickFromUnion`, conditional-type evaluation including `infer`, and `formatType(t)` for error messages.

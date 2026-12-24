@@ -15,7 +15,6 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { isTypeParamName } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { getActiveSemanticVariableType, getInferredLLVMType, getSemanticType, lookupProperty, lowerSemanticType } from './inferred-type.js';
 
 /**
@@ -41,7 +40,7 @@ function findMemberAcrossModules(context: LLVMTypeInferenceContext, type: Type<L
             {
                 if (type.modulePath)
                     resolved = context.modules.get(type.modulePath)?.output?.exports[type.name];
-                if (!resolved && !isTypeParamName(type.name))
+                if (!resolved)
                     for (const module of context.modules.values())
                     {
                         resolved = module.output?.exports[type.name];

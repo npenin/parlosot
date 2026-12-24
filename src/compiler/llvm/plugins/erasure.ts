@@ -1,7 +1,7 @@
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { f64Type, type LLVMIRType, type LLVMIRValue } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
-import { isBoxedTypeParamName, isTypeParamName } from '../../semantic/plugins/type-inference/_inheritance.js';
+import { isBoxedTypeParamName } from '../../semantic/plugins/type-inference/_inheritance.js';
 import { coerceNumeric } from '../numeric-coerce.js';
 import { boxingEnabled, isValuePointer } from './value-emit.js';
 import { cast, fromSlot, isStringPointer, toSlot } from './slots.js';
@@ -20,11 +20,7 @@ export function isSlotType(type: LLVMIRType | undefined): boolean
 /** is the declared (semantic) type a type parameter? */
 export function isTypeParameter(type: Type<any> | undefined): boolean
 {
-    if (!type)
-        return false;
-    if (type.kind === 'typeParam')
-        return true;
-    return type.kind === 'typeRef' && !type.base && !type.modulePath && !type.typeArgs?.length && isTypeParamName(type.name);
+    return type?.kind === 'typeParam';
 }
 
 /** is the declared (semantic) type the type parameter of a plain generic (a tagged box)? */
