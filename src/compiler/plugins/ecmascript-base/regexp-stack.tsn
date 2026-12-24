@@ -1,0 +1,81 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Uint8Array, Uint32Array } from './uint8array.js';
+
+/** set in the first word of an entry that puts a slot back; the rest of the word is the slot */
+export const UNDO: u32 = 2147483648 as u32;
+
+/** set in the first word of a choice inside a repetition that ran already; the rest of the word is where the repetition is in the code */
+export const AGAIN: u32 = 1073741824 as u32;
+
+/** the words of an entry */
+export const ENTRY: u32 = 3 as u32;
+
+// What the matcher goes back to when a path fails (regexp-matcher.tsn), the latest last: entries of three words. A choice is where to go
+// on in the code, a byte of the subject and, for a repetition, a number it gives a meaning to; an undo is a slot and the value it had.
+export class BacktrackStack
+{
+    words: Uint32Array;
+    // the words in use
+    size: u32;
+
+    constructor()
+    {
+        this.words = new Uint32Array(768 as u32);
+        this.size = 0 as u32;
+    }
+
+    push(where: u32, value: u32, extra: u32): void
+    {
+        const at = this.size;
+        if (at + ENTRY > this.words.length)
+            this.grow();
+        this.words[at] = where;
+        this.words[at + (1 as u32)] = value;
+        this.words[at + (2 as u32)] = extra;
+        this.size = at + ENTRY;
+    }
+
+    private grow(): void
+    {
+        const larger = new Uint32Array(this.words.length * (2 as u32));
+        larger.set(this.words);
+        this.words.release();
+        this.words = larger;
+    }
+
+    /** writes `value` into `slots[slot]`, to be undone when the path fails */
+    save(slots: Uint32Array, slot: u32, value: u32): void
+    {
+        this.push(slot + UNDO, slots[slot], 0 as u32);
+        slots[slot] = value;
+    }
+
+    /** drops the choices above `base` and keeps the undos: what matched there is not tried another way, but is still undone */
+    commit(base: u32): void
+    {
+        let kept = base;
+        for (let at = base; at < this.size; at = at + ENTRY)
+            if (this.words[at] >= UNDO)
+            {
+                this.words[kept] = this.words[at];
+                this.words[kept + (1 as u32)] = this.words[at + (1 as u32)];
+                kept = kept + ENTRY;
+            }
+        this.size = kept;
+    }
+
+    /** drops everything above `base`, and undoes what is to be */
+    unwind(base: u32, slots: Uint32Array): void
+    {
+        while (this.size > base)
+        {
+            this.size = this.size - ENTRY;
+            const where = this.words[this.size];
+            if (where >= UNDO)
+                slots[where - UNDO] = this.words[this.size + (1 as u32)];
+        }
+    }
+}

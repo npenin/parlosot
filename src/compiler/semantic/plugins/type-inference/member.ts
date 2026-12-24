@@ -23,10 +23,12 @@ import { resolveIndexedAccess } from './interface.js';
 import { isGlobalName, isJavaScriptModule } from './_javascript.js';
 import { exportOfModule } from './_declare.js';
 
-/** a name this module does not import (a type reached through another module's signature): built from the module that declares it */
-function declaredElsewhere(context: TypeInferenceContext<any>, name: string): Type<any> | undefined
+// a name this module does not import (a type reached through another module's signature): built from the module that declares it, else the compilation's
+// own record of the class (`TypedArray$u8`, the type of `text.buffer`, in a file that never uses `Uint8Array`); to index it, a class that declares an index
+function declaredElsewhere(context: TypeInferenceContext<any>, reference: { name?: string; typeArgs?: unknown[] | undefined }, indexed = false): Type<any> | undefined
 {
-    return declareFromAnyModule(context as never, name);
+    const recorded = reference.typeArgs?.length ? undefined : lookupRegisteredClass(reference.name!);
+    return declareFromAnyModule(context as never, reference.name!) ?? (indexed && !recorded?.instanceType.indexSignature ? undefined : recorded);
 }
 
 /** the value type an index signature gives a member: a mapped type over `can_${P}` only covers the names that start with `can_` */
@@ -351,7 +353,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     if (sourceType.kind === 'typeRef' && !sourceType.base && sourceType.name)
                     {
                         // a name this module does not import (a type reached through another module's signature): read from the module that declares it
-                        const named = context.lookupVariable(sourceType.name)?.type ?? declaredElsewhere(context, sourceType.name);
+                        const named = context.lookupVariable(sourceType.name)?.type ?? declaredElsewhere(context, sourceType, true);
                         if (named && named.kind !== 'typeRef')
                         {
                             const typeArgs = sourceType.typeArgs;
@@ -844,9 +846,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(resolvedType, member, context, loc, isStaticAccess);
                 }
 
-                let classType: Type<any> | undefined = sourceType.name === 'Array' ? ArrayClassType : context.lookupVariable(sourceType.name!)?.type ?? declaredElsewhere(context, sourceType.name!)
-                    // (a class this file does not name: `TypedArray$u8`, the type of `text.buffer` in a file that imports `Uint8Array` and never uses it; the compilation's own record of the class)
-                    ?? (sourceType.typeArgs?.length ? undefined : lookupRegisteredClass(sourceType.name!));
+                let classType: Type<any> | undefined = sourceType.name === 'Array' ? ArrayClassType : context.lookupVariable(sourceType.name!)?.type ?? declaredElsewhere(context, sourceType);
                 // `Result` where `type Result<T = Output> = ..`
                 if (classType && !sourceType.typeArgs?.length)
                     classType = applyAliasArguments(sourceType.name, classType, undefined);

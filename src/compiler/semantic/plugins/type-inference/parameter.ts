@@ -50,11 +50,11 @@ export class TypeInferenceParameterExpressionWalkerPlugin
                 ?? context.getType(expression);
             // whether the name is that of a class declaration, here or in the module it is imported from
             let namesClass = !!(variable as { classBinding?: boolean } | undefined)?.classBinding;
-            // an imported function is a lazy reference until it is used: as a value (`xs.map(f)`) its signature is what matters
+            // an imported function or native constant is a lazy reference until it is used: as a value (`xs.map(f)`) its signature is what matters
             if (inferredType?.kind === 'typeRef' && inferredType.modulePath && inferredType.name && !inferredType.typeArgs?.length)
             {
                 const exported = context.modules.get(inferredType.modulePath)?.output?.exports[inferredType.name];
-                if (exported?.kind === 'function')
+                if (exported?.kind === 'function' || exported?.kind === 'native')
                     inferredType = exported;
                 // (an exported `const a: A` is named `a`, its class `A`)
                 else if (variable?.isExternal && !variable.mutable && exported?.kind === 'class' && exported.name === inferredType.name)

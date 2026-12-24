@@ -29,7 +29,8 @@ import type { ParseContext } from '../../../../parser/parser.js';
 import type { Operator } from '../../../semantic/plugins/type-inference/_types.js';
 import { isInModifierScope } from '../../../../shared/modifier-scope.js';
 import { operatorPluginOf } from '../../../../shared/operator-registry.js';
-import { analyseOwnership, type Modules } from './analysis.js';
+import { analyseOwnership } from './analysis.js';
+import type { Modules } from './declarations.js';
 import type { Node } from './ast.js';
 import path from 'node:path';
 import { resolveImportPath } from '../../../semantic/plugins/resolve-import/root.js';
@@ -124,7 +125,7 @@ export class OwnedOperatorPlugin extends PrefixPlugin<any, any>
 type OwnershipContext = PipelineContext<'ownership'> & { options: CompilationOptions<any> };
 
 /**
- * Root of the `ownership` phase (rule 7: one root per phase): moves, copies and drops (`ownership-analysis.ts`).
+ * Root of the `ownership` phase (rule 7: one root per phase): moves, copies and drops (`analysis.ts`).
  */
 export class OwnershipPhaseRoot
 {

@@ -25,7 +25,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   - [x] Cast operator lookup cached, lazy sets and maps in type matching, plugins without a handler skipped: 5.09 s to 4.31 s with `-O`, same IR (`0dfb7ecf`).
   - [x] A string made at run time was four allocations (typed array, `ArrayBuffer`, bytes, object); it is now one block (`ECMAScriptString.alloc`: the 16 bytes of the object, the bytes, a NUL; `data` points inside, no layout change). Migrated: `concat`, `concat2`, `byteRange` (so `slice`, `trim`, `split`), `repeat`, case mapping, `fromCharCode`, `fromBytes` (C strings: property names, `os`, `process`, `Proxy` keys, `Error`), the JSON reader, number to string, `inspect`. hello-world with `-O`: CPU 1.69 s to 1.40 s (-17 %), same IR for hello-world, math, ownership and hello-libc (2026-12-15, design: `string-allocations-design.md` in the notes folder; `src/test/selfhost/string-one-block.test.ts`).
   - [ ] Strings still made from a `Uint8Array` (`node-fs*`, `node-url`, the append block of a long `+=`, which keeps a separate `data`): left on the old constructor.
-  - [ ] The `buffer` getter of a string costs six allocations (`RegExp` calls it for every match: 16.7 M of 61.7 M allocations on hello-world); a getter over one `ArrayBuffer.over` view, or RegExp reading `data` / `byteLength`, would remove them (measured: about 2 % of the CPU).
+  - [ ] The `buffer` getter of a string costs six allocations (`RegExp` called it for every match: 16.7 M of 61.7 M allocations on hello-world, about 2 % of the CPU; since 2026-12-23 it reads `data` / `byteLength`). A getter over one `ArrayBuffer.over` view would help the other callers.
   - [x] `ObjectRuntime.fromKey` (a property name as a string): the string is kept per name address in a bounded direct-mapped table (4096 entries, `JSObject.nameString`), like `keyCopy`. hello-world with `-O`: allocations 42.97 M to 40.88 M, CPU 1.30 s to 1.25 s, same IR (2026-12-15). A hit is only about one call in five (the names are many); a bigger or two-way table is untried. Lifetime: a name is a literal or a `keyCopy` and never changes; the table is scanned, so the name is not freed or reused while its entry holds it. `src/test/selfhost/from-key-cache.test.ts`. A string cast to `ptr` gives its text and a cast through `unknown` boxes it (low bit set): `ECMAScriptString.rawAddress()` is the address of the object itself.
   - [x] `string + any` (`puts('a:' + o.alpha)`) gave an empty line or a raw byte: an `any` passed where a C string is taken was unboxed to the string object, not to its bytes. `Value.toCString` (used by `unboxValue` for C string and byte-pointer targets) returns the bytes of a string and what `toPointer` gave for anything else (2026-12-15, older than 77cd4dea: on c7375ea5 it printed `\x03`). Test `src/test/selfhost/string-plus-any.test.ts`. The result of `string + any` is still typed `any` (the dynamic `+` wins over the string one): a static `string` would drop the box.
   - [x] A file that did not name the class a member gives (`text.buffer` is a `TypedArray$u8`, the file imports `Uint8Array` or nothing) lost its type: `bytes.length` read `undefined`, `bytes[0]` crashed, no error. `getMember` looked the name up in the file's scope and in the exports of the modules, found nothing, and answered `any`; it now falls back to the compilation's record of the class (`member.ts`, `lookupRegisteredClass`; `src/test/selfhost/buffer-member-type.test.ts`, both with and without the import). The workaround in `inspect.tsn` (`const bytes: Uint8Array = ...`) can go.
@@ -397,7 +397,13 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [x] Async core, I/O half (2026-12-14): `node:fs/promises` and `spawn` non-blocking, written in the dialect (`io.tsn`, `io-darwin`/`linux` pairs). Run on macOS arm64 only. Left: output streams of `spawn`; directory listing on x86_64 macOS (`opendir$INODE64`); an explicit compile error on wasm; the I/O code stays on the collector (user decision 2026-12-14; limits in §6).
 - [ ] Parallelism: profile first (user, 2026-12-14); parallel parse dropped for now (parse is 1.6% of a self-compile), parallel emit with forked processes may be proposed after the profile.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
-- [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
+- [ ] RegExp: backreferences, named groups, lookbehind, unicode classes. (The `(a*)*` empty-loop guard: done 2026-12-23.)
+  - [ ] Differences from Node seen on 2026-12-23, left as they were: `search` ignores the `y` flag; `.` accepts U+2028 and U+2029; `split` with a
+    pattern that matches the empty string does not split into characters, and leaves out the groups; `replace` and `match` put `lastIndex`
+    back instead of updating it as JavaScript does.
+- [ ] Typing gaps met in the RegExp work (2026-12-23): a type named only in the annotation of a variable (`const bytes: Uint8Array = text.buffer`, no
+  `new Uint8Array` in the file) is not imported implicitly (`resolve-import/global-imports.ts` counts parameters only), so `.length` is read as
+  `any`: a warning, then a wrong number; `x += y` with two `u32` has no overload (`x = x + y` works).
 
 ## 5. Language and backend gaps (probes of 2026-11-30)
 
@@ -566,10 +572,16 @@ Stages 0 to 6 are done.
   - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
   - [ ] `RegExp` speed (queued 2026-12-23). The `regexp` workload with 2M tests and `-O`: 1.19 s of CPU, Node 0.29 s with its start-up; building the
     strings alone takes 0.34 s. In a profile `RegExp.run` has about 30 % of the samples and memory (collector, clearing, constructors) about 40 %.
-    - [ ] Step 1, allocations: `exec` asks for `input.buffer` twice per match (see the `buffer` getter in section 1), and `test` builds the
-      result array and the group strings, then drops them.
-    - [ ] Step 2, the engine: instructions, arguments and positions are `number` (floating point); every group and choice is a recursive
-      call, also for a repeat of one character or class (`\d+`), which a loop can do.
+    - [x] Step 1, allocations (2026-12-23): the matcher reads the bytes of the string, `test` makes no result, `replace`, `split` and `match` work on
+      positions.
+    - [x] Step 2, the engine (2026-12-23): `u32` instructions and positions, an explicit backtrack stack instead of recursive calls, a loop for a repeat
+      of one character or class, a table for ASCII classes. Repeated groups start each round empty, a round that matches nothing ends the repeat and
+      `{n,}?` is lazy, as in Node (`regexp-against-node.test.ts`: a table of patterns and 600 random ones).
+    - Measured with `-O`, start-up included, before / step 1 / step 2 / Node, in billions of instructions (`/usr/bin/time -l`, least of 8 runs, stable to
+      about 1 % on a loaded machine; CPU time is not, its seconds in brackets were taken at load 56 to 88): the workload with 2M tests
+      11.4 / 7.9 / 6.6 / 3.6 (1.12 / 0.79 / 0.62 / 0.33 s), of which its strings alone 2.6 (Node 1.5); one string tested 8.9 / 4.4 / 3.6 / 1.4; no match
+      4.3 / 0.8 / 0.7 / 1.0; `exec` and `replace` 20.6 / 17.4 / 13.6 / 3.2. The executable grows by 3 KB (469,496 to 472,616 bytes).
+    - [ ] Idea: a table of the bytes a match can start with, to skip the other starts.
     - [ ] Step 3, to be designed: compile a literal pattern, known at compile time, to a native function instead of interpreting it.
   - [ ] Idea (2026-12-23): find pure functions automatically and compile them as native functions: machine types, no boxing, no `any`, where the
     types allow it. Today a function is only checked for purity when it is marked `inline` (`llvm/inline-check.ts`); that check could be the start.
@@ -593,7 +605,7 @@ Checked by `src/test/architecture/` (AGENTS.md rule 14). Violations on 2026-12-2
 
 - [ ] Core imports of generic or language code: 61 (21 type-only). `llvm-adapter/` 36 (35 are serializer files importing their own plugin base), `shared/` 12, `parser/` 7, top-level `compiler/` 6.
 - [ ] Runtime names in core and generic code: 1120 literals in 126 files. `compiler/semantic/` 584 (type inference knows TypeScript), `compiler/llvm/` 308, `parser/` 88, `compiler/plugins/` 57, `llvm-adapter/` 43, `compiler/javascript/` 26, the rest 14.
-- [ ] Files over 500 lines (AGENTS.md rule 15): 43 on 2026-12-23, listed with their size in `sizes.baseline.json`; the test refuses new ones and any growth. Split them one at a time, each in a commit that changes no behaviour, then `pnpm architecture:shrink`, until the list is empty. Largest: `ownership/analysis.ts` 2,448, `_type-match.ts` 2,209, `call-emit.ts` 1,769, `js-object.tsn` 1,625, `type-inference/call.ts` 1,327.
+- [ ] Files over 500 lines (AGENTS.md rule 15): 42 on 2026-12-23 (43 before `ownership/analysis.ts` was split), listed with their size in `sizes.baseline.json`; the test refuses new ones and any growth. Split them one at a time, each in a commit that changes no behaviour, then `pnpm architecture:shrink`, until the list is empty. Largest: `_type-match.ts` 2,209, `call-emit.ts` 1,769, `js-object.tsn` 1,625, `type-inference/call.ts` 1,327, `cli/driver.ts` 1,266.
 
 Gaps found by the toy second language (`toy-language.test.ts`):
 

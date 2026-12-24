@@ -65,7 +65,7 @@ src/
       codeGenContext.ts      LLVMCodeGenContext: SSA, labels, blocks, variables, name mangling
       lowering.ts            Root of 'llvm-lower' phase + lowering plugins
       emit-plugin.ts         LLVMEmitPlugin base class
-      plugins/ownership/     `owned` code: modifier and operators (index), checks (analysis, boundary), drops (llvm-backend.md 9.8)
+      plugins/ownership/     `owned` code: modifier and operators (index), checks (analysis, `analysis/`, boundary), drops (llvm-backend.md 9.8)
       plugins/type-inference.ts + type-inference/  Root of 'llvmInferType' (semantic Type -> LLVM type)
       plugins/stdlib-usage.ts, string-usage.ts      Roots of 'llvm-stdlib-usage' / 'llvm-string-usage'
       plugins/stdlib-handler.ts   StandardLibraries table (std:libc, node:fs, …)

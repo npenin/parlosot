@@ -1,0 +1,50 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ECMAScriptString } from './string.js';
+
+// Reads the characters of a string out of its UTF-8 bytes.
+
+/** whether byte `at` continues a UTF-8 character (false at the end of the text) */
+export function isContinuation(text: ECMAScriptString, at: u32): boolean
+{
+    if (at >= text.byteLength)
+        return false;
+    const byte = text.data[at] as u32;
+    return byte >= 128 && byte < 192;
+}
+
+/** the byte after the character that starts at byte `at` */
+export function nextCharacter(text: ECMAScriptString, at: u32): u32
+{
+    let next = at + (1 as u32);
+    while (isContinuation(text, next))
+        next++;
+    return next;
+}
+
+/** the byte where the character before byte `at` starts */
+export function previousCharacter(text: ECMAScriptString, at: u32): u32
+{
+    let previous = at - (1 as u32);
+    while (previous > 0 && isContinuation(text, previous))
+        previous--;
+    return previous;
+}
+
+/** the code point of the character that starts at byte `at` */
+export function codePoint(text: ECMAScriptString, at: u32): u32
+{
+    const lead = text.data[at] as u32;
+    if (lead < 192)
+        return lead;
+    let value = lead - (lead >= 240 ? 240 as u32 : lead >= 224 ? 224 as u32 : 192 as u32);
+    let next = at + (1 as u32);
+    while (isContinuation(text, next))
+    {
+        value = value * (64 as u32) + (text.data[next] as u32) - (128 as u32);
+        next++;
+    }
+    return value;
+}
