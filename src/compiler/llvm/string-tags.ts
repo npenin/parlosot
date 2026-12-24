@@ -4,9 +4,9 @@
  * through `toSlot` / `fromSlot` (`x as string` leaves no instruction: `llvm-lower` removes it; one branch of a ternary
  * may yield a box where the other yields a string): this pass converts it there.
  *
- * A string seen as an object (`JSObject*`) is tagged too: that is how a module declares a type parameter of a generic it
- * imports before that one is inferred (an import cycle), while the definition takes a box. Any other object pointer that
- * becomes a string has its tag cleared, which changes nothing for a real object.
+ * A string seen as an object (`JSObject*`) is tagged too: a parameter typed `X & any` is declared as an object and may be given
+ * a string (see ROADMAP.md). Any other object pointer that becomes a string has its tag cleared, which changes nothing for a
+ * real object.
  */
 import type { LLVMIRInstruction, LLVMIRModule, LLVMIRType, LLVMIRValue } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from './codeGenContext.js';

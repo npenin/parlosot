@@ -31,7 +31,7 @@ describe('string tags', () =>
 
     const object = (name: string): LLVMIRType => ({ kind: 'ptr', to: { kind: 'struct', name: `class.${name}`, fields: new Map() } });
 
-    it('tags a `string` passed as an object, which is how an import cycle can declare a type parameter', () =>
+    it('tags a `string` passed as an object, which is how a parameter typed `X & any` is declared', () =>
     {
         assert.deepEqual(passing(object('JSObject'), stringType), ['ptrtoint', 'icmp', 'zext', 'or', 'inttoptr', 'call']);
     });
