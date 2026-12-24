@@ -1,5 +1,5 @@
 import type { HeldStructurally } from '../../semantic/plugins/type-inference/_structural.js';
-import { ownTypeOf } from '../../semantic/plugins/type-inference/_own-types.js';
+import { heldTypeName, ownTypeOf } from '../../semantic/plugins/type-inference/_own-types.js';
 import { describeMisread, unconvertedParts } from '../../semantic/plugins/type-inference/_unconverted-parts.js';
 import { anyType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import type { LLVMTypeInferenceContext } from '../emit-plugin.js';
@@ -57,7 +57,7 @@ export function heldStructurally(context: LLVMCodeGenContext, value: LLVMIRValue
     // (a number or a boolean is no pointer at all; `undefined` may be written as an integer)
     const literal = value as { undefinedLiteral?: boolean; nullLiteral?: boolean };
     if (target && isScalar(value.type) && !literal.undefinedLiteral && !literal.nullLiteral && dynamicMembersEnabled(context))
-        return { refused: `A primitive value cannot be used as '${target}': it has no members at run time` };
+        return { refused: `A primitive value cannot be used as '${heldTypeName(node as object)}': it has no members at run time` };
     // `list[0] as Shape`: what was an `any` by itself comes as the bare word of its slot, only read as an object pointer
     if (target && (isBytePointer(value.type) || isObjectPointer(value.type)) && value.kind !== 'const-null' && isUntyped(ownTypeOf(node as object)) && dynamicMembersEnabled(context))
         return holdValue(context, cast(context, 'bitcast', value, valuePointer), objectPointer);
@@ -65,7 +65,7 @@ export function heldStructurally(context: LLVMCodeGenContext, value: LLVMIRValue
         return value;
     const isArray = struct.startsWith(arrayStructName());
     if (!isStringPointer(value.type) && !isArray && !isStructuralClass(struct))
-        return { refused: `An instance of the native class '${templateOf(struct.replace(/^class\./, ''))}' cannot be used as '${target}': its members are not known at run time. Declare the class itself instead` };
+        return { refused: `An instance of the native class '${templateOf(struct.replace(/^class\./, ''))}' cannot be used as '${heldTypeName(node as object)}': its members are not known at run time. Declare the class itself instead` };
     const boxed = boxValue(context, value);
     return boxed ? holdValue(context, boxed, objectPointer) : value;
 }

@@ -4,15 +4,15 @@ import { calleeTypeParams, withOwnNames } from './_callee-type-params.js';
 import { arrayLayoutOf } from './_implicit-casts.js';
 import { findClassDeclaration } from './_inheritance.js';
 import { resolveNamedType } from './_later-declaration.js';
-import { rememberOwnType } from './_own-types.js';
-import { formatType, substituteTypeParams } from './_type-match.js';
+import { rememberHeldType, rememberOwnType } from './_own-types.js';
+import { substituteTypeParams } from './_type-match.js';
 import type { ClassType, Type } from './_types.js';
 import { declaresMembers, parameterAt, recordParts } from './_unconverted-parts.js';
 
-/** an expression whose value goes where an object type is declared: that type, as an error message names it */
+/** an expression whose value goes where an object type is declared (which one: `heldTypeName`) */
 export interface HeldStructurally
 {
-    heldAs?: string;
+    heldAs?: boolean;
 }
 
 /** what the nodes looked at here may have */
@@ -61,8 +61,8 @@ export function markHeldStructurally<Kind>(expression: ExpressionLite, target: T
     }
     if (!declaresMembers(target, context))
         return;
-    // (`~` marks a reference by name)
-    node.heldAs = formatType(target).replace(/~/g, '');
+    node.heldAs = true;
+    rememberHeldType(node, target);
     rememberOwnType(node, context.getType(expression as never) as Type<Kind> | undefined);
     // an array literal: nothing declares what its elements are, so it holds values that say it, as one built for `any` does
     if (literal)
