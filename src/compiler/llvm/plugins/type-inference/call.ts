@@ -1,3 +1,4 @@
+import { nativeTypeHeld } from '../structural-emit.js';
 import { lookupRegisteredAlias } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { classStructName } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { isComputedCallee } from '../../../semantic/plugins/type-inference/call.js';
@@ -56,7 +57,8 @@ export class LLVMTypeInferenceCallExpressionWalkerPlugin
             walker: LLVMTypeInferenceAnalyzer
         ): PipelineRunResult<LocatedASTNode>
         {
-            const inferredType = getInferredLLVMType(context, expression);
+            // (what a `Shape` is declared for is written over the type of the call: a function that gives a `Set` still does)
+            const inferredType = nativeTypeHeld(expression, context) ?? getInferredLLVMType(context, expression);
             let returnType: Type<LLVMIRType> | undefined = inferredType;
             // `Array.isArray(x)`: `Array` is not a value; the answer is a boolean
             if ((expression.source as { name?: unknown } | undefined)?.name === 'Array' && walker.getFunctionName(expression.method) === 'isArray')

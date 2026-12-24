@@ -476,8 +476,39 @@ drop it here if it already passes.
   - [ ] `globalThis` is not known, so a top-level `var` is no property of it.
   - [ ] A top-level `var` with a value, in a `.js` module that is imported or has its own `main`, does not compile ("Cannot assign this value to the
     assignment target"): `var w = 'w'; export function show() { console.log(w); }`. The module's global is an `i32`; a script takes the inferred type.
-  - [ ] A native `Map` given where a structural type is expected crashes when its method is called (2026-12-23, `.tsn` too, no compile error):
-    `function look(p?: { has(name: string): boolean }) { return !!p?.has('a'); } look(new Map<string, string>())`. It broke the self-compiled compiler once.
+  - [x] A native `Map` given where a structural type is expected (`{ has(name: string): boolean }`) works (2026-12-23): a `Map`, a `Set`, an
+    array or a string is held as a value that says what it is, and its members are found as those of an `any` are. A regular expression, a typed
+    array, an instance of a `native class` and a number are refused, with their place; through `any` they are a `TypeError`. A method an object does
+    not have is a `TypeError` too, not a crash. `structural.tsn`, `_structural.ts`, `structural-emit.ts`; tests: `src/test/selfhost/structural-*.test.ts`.
+    - [ ] What holds or gives such values is refused with its place, as nothing converts it there (`src/test/selfhost/structural-indirect.test.ts`): with
+      `type Has = { has(n: string): boolean }`, a `Set<string>[]` as a `Has[]`, a function or method giving a set as one giving a `Has`, a callback
+      `(x: Has) => ..` where sets are passed, a set as the `T` of `<T extends Has>`. Making them work is open: conversion on read, or one copy per class.
+    - [ ] Older, wrong output without an error: a class with a constrained parameter renames the `T` of the next class too. After `class Box<T extends Shape> { .. }`,
+      `class Holder<T> { value: T; .. }` reads its values as objects: `new Holder<number>(5).value` prints `NaN`. Another parameter name, or `Holder` first,
+      is right (`markBoxedGenerics`, `_inheritance.ts`; also why such a `Holder<Set<string>>` is refused).
+    - [x] A member found by `in` can be iterated: `'k' in value` narrows a union (`_property-fact.ts`), as a fact of the operator's own `narrow` hook.
+    - [ ] Older: `'a' in new C()`, with `class C { a?: number }`, is false for a field that was given no value; in Node it is true.
+    - [x] A call that gives nothing is `undefined` as an operand of `&&`, `||`, `??` or a branch of `?:` (`void-value.ts`), as in `return n && note(n);`.
+    - [ ] Older: `const r = note();`, with `note(): void`, does not compile ("Variable initializer of 'r' did not produce a value"); in Node `r` is `undefined`.
+    - [ ] Older: an indexed type with a number is read as an array of that fixed length, as `u8[33]` is (`array-plugin.ts`): `typeof (x as Parameters<typeof f>[1])`,
+      with `function f(a: string, b: number)` and `x: unknown = 3`, is `object`. A cast to such a type is therefore not checked for native values (`isUnresolvedIndex`).
+    - [ ] Older, SILENT WRONG RESULT: `[2, 3].reduce((a, b) => a + b, 0)` is 2 in a program that declares its own `interface U`: `reduce<U>` takes it for its parameter.
+    - [ ] Older, SILENT WRONG RESULT: an array variable stored in an `any[][]` keeps the element kind it was built with. `const b = [true, false]; const g: any[][] = [];
+      g.push(b); g[0].push("a"); g[0][0] = "b"; const x: any = g;`: `typeof x[0][0]` and `typeof x[0][2]` are `boolean`, `string` in Node. (A literal pushed there is right.)
+    - [ ] `undefined` held as `any`, given where an object type is declared, crashes when a member is read (older): `const v: any = undefined; look(v)`.
+      So do `0` and `false`, held as absent. Node throws a `TypeError`.
+    - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.
+    - [x] A native object held as `any` knows the names of its members (2026-12-24, `native-names.tsn`): with `native class Token { value: string }`,
+      `(token as any).absent` is `undefined` and `'value' in token` is true, as in Node; `(token as any).value` is a `TypeError`, as nothing can read it there.
+    - [ ] A native object, a `Map` or a `Set` stored in a `Map<.., any>` or a `Set<any>` is stored without what it is (`Value.toSlot`, so that keys keep their
+      identity). With `const m = new Map<string, any>(); m.set('k', new Set<string>(['a']))`, `(m.get('k') as Has).has('a')` is a `TypeError`; in Node it is true.
+    - [ ] An element of a `Token[]` read as `any` has no known names: `(tokens as any)[0].value` is `undefined`, not a `TypeError` (older).
+    - [ ] `Object.keys` and `JSON.stringify` find nothing in a native object (older).
+    - [x] A getter or a setter declared in an interface is a property of it: the parser left them out, so `in` took such an interface out of a union.
+    - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.
+    - [ ] `forEach` of a `Map` held as `any` or as an object type is not found (older for `any`): `const m: any = new Map([['z', 1]]); m.forEach(..)`.
+    - [ ] The absent result of an optional call in an array literal is not `undefined` (older): `const r = [p.a?.(), p.b?.()]; r[1] === undefined` is
+      false when `p` has no `b`.
   - [ ] Seen on the way, all older: a function named `set` cannot be called at the start of a statement (parse error); `fs[0]()` on an array of
     functions and `[].join('-')` on an untyped empty array do not compile; `const fact = n => n <= 1 ? 1 : n * fact(n - 1)` is not inferred.
 - [ ] Array-typed public fields of imported classes (`r.caps[0]`).
@@ -611,6 +642,8 @@ Checked by `src/test/architecture/` (AGENTS.md rule 14). Violations on 2026-12-2
 - [ ] Core imports of generic or language code: 61 (21 type-only). `llvm-adapter/` 36 (35 are serializer files importing their own plugin base), `shared/` 12, `parser/` 7, top-level `compiler/` 6.
 - [ ] Runtime names in core and generic code: 1120 literals in 126 files. `compiler/semantic/` 584 (type inference knows TypeScript), `compiler/llvm/` 308, `parser/` 88, `compiler/plugins/` 57, `llvm-adapter/` 43, `compiler/javascript/` 26, the rest 14.
 - [ ] Files over 500 lines (AGENTS.md rule 15): 42 on 2026-12-23 (43 before `ownership/analysis.ts` was split), listed with their size in `sizes.baseline.json`; the test refuses new ones and any growth. Split them one at a time, each in a commit that changes no behaviour, then `pnpm architecture:shrink`, until the list is empty. Largest: `_type-match.ts` 2,209, `call-emit.ts` 1,769, `js-object.tsn` 1,625, `type-inference/call.ts` 1,327, `cli/driver.ts` 1,266.
+- [ ] `src/test/ownership-arrays.test.ts` took between 7 and 17 minutes depending on the load of the machine, for a limit of 15 minutes a file
+  (`PSOT_TEST_FILE_TIMEOUT`): under load the runner kills it. Split it, or compile its programs together (2026-12-24).
 
 Gaps found by the toy second language (`toy-language.test.ts`):
 

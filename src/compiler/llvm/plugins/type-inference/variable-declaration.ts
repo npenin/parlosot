@@ -1,3 +1,4 @@
+import { nativeTypeHeld } from '../structural-emit.js';
 import type { VariableDeclaration } from '../../../../parser/statements/index.js';
 import type { TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { extendWalker } from '../../../../pipeline/types.js';
@@ -45,7 +46,7 @@ export class LLVMTypeInferenceVariableDeclarationWalkerPlugin
 
             context.setType(statement, inferredType);
             // (into an `any`, some initializers keep their own type and are boxed where stored; see the semantic side)
-            if (statement.initializer && !(statement as { keepsOwnType?: boolean }).keepsOwnType)
+            if (statement.initializer && !(statement as { keepsOwnType?: boolean }).keepsOwnType && !nativeTypeHeld(statement.initializer, context))
             {
                 context.setType(statement.initializer, inferredType);
             }

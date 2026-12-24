@@ -25,8 +25,11 @@ Status: **decided** (2026-11-29), and steps 1 to 5 are done as described under "
 wrapped in a `JSNative` object: header, the native pointer, and what the runtime needs to print it and reach its members.
 Where it goes back to a native type, it is unwrapped. Nothing is wrapped while it stays native.
 
-Two wrappers of one native object must compare equal (`===`, keys of a collection): to settle in step 2, either by
-comparing the wrapped pointers or by keeping the wrapper with the object.
+Two wrappers of one native object must compare equal (`===`, keys of a collection). Settled for `Map` and `Set` (2026-12-23):
+the collection keeps its wrapper (`Value.fromPointer`), so there is only one. Other native classes get a new wrapper each time.
+
+An object type with declared members (`{ has(name: string): boolean }`) is ECMAScript too: a `Map`, a `Set`, an array or a string stored as one
+is held as its value (`Structural.hold`), and a member it reads that the property table lacks is looked up as on `any` (`ForeignMembers`).
 
 ## The rule
 

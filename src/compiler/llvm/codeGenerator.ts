@@ -26,6 +26,7 @@ import { boxStorage } from './box-storage.js';
 import { tagStrings } from './string-tags.js';
 import { hoistAllocas } from './hoist-allocas.js';
 import { describeArray } from './array-kinds.js';
+import { heldStructurally } from './plugins/structural-emit.js';
 import { isValue } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMTypeInferenceContext } from './emit-plugin.js';
 import { installEventLoop, installProcessEntry } from './process-entry.js';
@@ -111,7 +112,13 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
         {
             const emitted = super.walk(node, context, composer as any, previous) as unknown as CompilerResult<LLVMOutput>;
             if (emitted.success && isValue(emitted.output))
-                emitted.output = describeArray(emitted.output, node, context, context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined);
+            {
+                const described = describeArray(emitted.output, node, context, context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined);
+                const held = heldStructurally(context, described, node);
+                if ('refused' in held)
+                    return context.reportRecoverableError(held.refused, node.loc) as unknown as CompilerResult<LLVMOutput>;
+                emitted.output = held;
+            }
             return emitted;
         }
 

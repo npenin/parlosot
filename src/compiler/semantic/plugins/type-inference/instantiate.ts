@@ -1,3 +1,4 @@
+import { markConstructorArguments } from './_structural.js';
 import { templateOf } from '../../../runtime-classes.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -290,6 +291,8 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                                 contextualizeObjectLiteral(argument as ExpressionLite, declared[index]?.type, context);
                         });
                     }
+                    else if (typeArgs?.length)
+                        markConstructorArguments(expression, expression.callExpression.arguments as ExpressionLite[], type, typeArgs, context);
                     // `new Box(5)`: no explicit type arguments, the constructor's parameters bind them (`T` from the argument types)
                     if (!typeArgs?.length && type.typeParams?.length)
                     {
@@ -305,6 +308,8 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                             if (argumentType && parameter)
                                 bindTypeParams(parameter.type, argumentType, names, bindings);
                         });
+                        if (bindings.size)
+                            markConstructorArguments(expression, expression.callExpression.arguments as ExpressionLite[], type, (type.typeParams as { name: string }[]).map(param => bindings.get(param.name) ?? anyType), context);
                         if (bindings.size)
                             returnType = {
                                 kind: 'typeRef', name: type.name, base: type,

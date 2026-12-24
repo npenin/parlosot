@@ -8,6 +8,8 @@ import { ECMAScriptArray } from './ecmascript-array.js';
 import { RuntimeFailure } from './failure.js';
 import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
+// (last: the modules above load in the order their code depends on, architecture.md 5.4)
+import { ForeignMembers } from './foreign-members.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
@@ -1254,18 +1256,16 @@ export class JSObject
                 }
             }
         }
-        return undefined as ptr;
+        return ForeignMembers.read(this as ptr as JSValue, key);
     }
 
     /** `key in value` when `value` is no plain object: a function's and an array's own properties, its indices and `length` */
     private foreignHas(key: ptr): boolean
     {
-        if (addressOf(this as ptr) % (2 as u32) !== (0 as u32))
-            return false;
+        if (addressOf(this as ptr) % (2 as u32) !== (0 as u32) || this.header !== (5 as u32) && this.header !== (8 as u32))
+            return ForeignMembers.has(this as ptr as JSValue, key);
         if (this.header === (5 as u32))
             return JSObject.functionProps(this as ptr).has(key);
-        if (this.header !== (8 as u32))
-            return false;
         if (JSObject.isArrayMember(key))
         {
             if (strcmp(key, "length") === (0 as i32))
@@ -1280,7 +1280,7 @@ export class JSObject
             return index < (this as ptr as ArrayPropsView).length;
         }
         const props = JSObject.arrayProps(this as ptr, false);
-        return props ? props.has(key) : false;
+        return props && props.has(key) || ForeignMembers.has(this as ptr as JSValue, key);
     }
 
     /** reads through the prototype chain (a getter is called); a missing property reads as the null slot */

@@ -98,6 +98,7 @@ import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
 import { arrayStructName, configureArrayClass, registerBuiltinMember, registerBuiltinValue, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { registerStructuralClass } from '../compiler/structural-classes.js';
 import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.js';
 
 // The language runtime is written in the language itself (`src/`, next to `dist/`): which module defines which class.
@@ -108,6 +109,9 @@ registerRuntimeModule('Symbol', runtimeSource('value.tsn'));
 registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
 registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
+registerRuntimeModule('Structural', runtimeSource('structural.tsn'));
+registerRuntimeModule('ForeignMembers', runtimeSource('foreign-members.tsn'));
+registerRuntimeModule('NativeNames', runtimeSource('native-names.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('Error', runtimeSource('error.tsn'));
@@ -221,6 +225,9 @@ registerPairArgumentAlias('Math.min', 'Math.min2');
 registerPairArgumentAlias('Math.max', 'Math.max2');
 registerBoxTag('Map', 10);
 registerBoxTag('Set', 11);
+// (the two with a member table: collections.tsn)
+registerStructuralClass('Map');
+registerStructuralClass('Set');
 registerBoxTag('Symbol', 12);
 registerBoxTag('RegExp', 13);
 registerBoxTag('BigInt', 14);

@@ -3,6 +3,7 @@ import type { ExpressionLite } from '../../parser/expressions/expression.js';
 import { isValue, type LLVMIRValue } from '../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from './codeGenContext.js';
 import type { CompilerResult, LLVMEmitPlugin } from './emit-plugin.js';
+import { valueOrUndefined } from './void-value.js';
 
 /** the operands of a binary operator, for its `emit`: code is generated when one is asked for, and only then */
 export interface BinaryOperands
@@ -19,7 +20,7 @@ export function binaryOperands(expression: BinaryExpression<ExpressionLite>, con
 {
     const operand = (node: ExpressionLite, side: string) => (): CompilerResult =>
     {
-        const result = walker.emit(node, context, walker);
+        const result = valueOrUndefined(walker.emit(node, context, walker), node, context);
         if (!result.success || isValue(result.output))
             return result;
         return context.reportRecoverableError(`${side} operand of '${expression.operator}' did not produce a value`, expression.loc);

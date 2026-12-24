@@ -1,4 +1,5 @@
 /** What `=` does to the types of its operands: the hooks of its declaration. */
+import { markHeldStructurally } from '../../semantic/plugins/type-inference/_structural.js';
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
 import type { BinaryExpression } from '../../../parser/expressions/binary-expression.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
@@ -33,4 +34,6 @@ export function afterAssignedValue(context: TypeInferenceContext<any>, expressio
     // a literal stored into a native array type (`later = [1, 2]` into a `u32[]`) is built as that type
     else if ((expression.right as { newType?: string }).newType === '[')
         contextualizeObjectLiteral(expression.right, context.getType(expression.left) ?? target, context);
+    // `p = map`, where `p` is of an object type
+    markHeldStructurally(expression.right, target, context);
 }

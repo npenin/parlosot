@@ -1,9 +1,8 @@
-import { arrayStructName } from '../../../runtime-classes.js';
-import { templateOf } from '../../../runtime-classes.js';
+import { arrayClassName, arrayStructName, templateOf } from '../../../runtime-classes.js';
+import { markHeldStructurally, markIterated } from './_structural.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { anyType, ArrayClassType, isNativeElementType, unknownType } from './_types.js';
-import { arrayClassName } from '../../../runtime-classes.js';
-import { lookupRegisteredClass } from './_inheritance.js';
+import { bindAliasParam, lookupRegisteredClass, lookupTypeAliasParams } from './_inheritance.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { formatType } from './_type-match.js';
 import { expandFunctionAlias } from './call.js';
@@ -15,7 +14,6 @@ import { ConstantExpression } from '../../../../parser/expressions/constant-expr
 import type { Located } from '../../../../shared/extensions.js';
 import type { TypeInferenceContext } from '../type-inference.js';
 import { findCastOperator, isAssignableTo, substituteTypeParams } from './_type-match.js';
-import { bindAliasParam, lookupTypeAliasParams } from './_inheritance.js';
 import type { Operator, Type, TypeReference } from './_types.js';
 
 export function resolveTypeReference<Kind>(
@@ -95,7 +93,7 @@ export function convertToIterable<Kind>(
     const arrayTarget = target?.kind === 'typeRef' && target.name === 'Array' && collectionNameOf(withoutAbsent(sourceType)) === 'CollectionIterator';
     if (!iterableTarget && !arrayTarget)
         return undefined;
-    return collectionAsArray(expression, sourceType, context, infer);
+    return markIterated(collectionAsArray(expression, sourceType, context, infer), sourceType, target, context);
 }
 
 /** `Map`, `Set` or `CollectionIterator`, as a type names it */
@@ -390,6 +388,7 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
     if (!expression || !targetType || depth > 4)
         return;
     expectBuiltinValue(expression, targetType, context);
+    markHeldStructurally(expression, targetType, context);
     // `{ .. } as unknown as T`: the outermost cast names what the literal is stored as
     const cast = expression as { type?: string; operator?: string; left?: ExpressionLite };
     if (cast.type === 'binary' && (cast.operator === 'as' || cast.operator === 'satisfies') && cast.left)
@@ -586,6 +585,7 @@ export function insertImplicitCast<Kind>(
     context: TypeInferenceContext<Kind>,
 ): ExpressionLite
 {
+    markHeldStructurally(expression, targetType, context);
     // `...xs` is the array itself: never converted to the element type of the rest parameter it goes to
     if ((expression as { type?: string }).type === 'spread')
         return expression;

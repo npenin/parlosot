@@ -36,6 +36,14 @@ function hostFunctions(memory: () => { buffer: ArrayBuffer; grow(pages: bigint):
         free: () => undefined,
         memcpy: (target: bigint, source: bigint, count: number | bigint) => copy(target, source, Number(count)),
         strlen: (text: bigint) => bytes().indexOf(0, Number(text)) - Number(text),
+        strcmp: (left: bigint, right: bigint) =>
+        {
+            const text = bytes();
+            let a = Number(left), b = Number(right);
+            while (text[a] && text[a] === text[b])
+                a++, b++;
+            return text[a]! - text[b]!;
+        },
         fmod: (a: number, b: number) => a % b,
     };
 }

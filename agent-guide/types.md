@@ -55,6 +55,13 @@ Narrowing information **travels inside the type**, as `{ kind:'narrow', of: <rea
 
 ---
 
+### 8.5 Native values held as an object type (`_structural.ts`)
+- An object type is a `JSObject` pointer to the backend. A `Map`, an array or a string is not one, so **every place that stores a value into a declared type must call `markHeldStructurally(expression, target, context)`** (`insertImplicitCast` and `contextualizeObjectLiteral` do). It only notes the target of the node (`heldAs`, and the type beside it, `_own-types.ts`).
+- The LLVM emitter looks at the note once the node is emitted (`heldStructurally`, `structural-emit.ts`): it converts the value (`Structural.hold`) or refuses it. Which native classes are accepted is registered by the extension (`registerStructuralClass`). The JavaScript backend ignores the note.
+- What a value *holds or gives* (the elements of an array, a function's result, a callback's parameter, the `T` of `<T extends Shape>`) is not converted. `partsReadAsObjects` walks both types while their names still resolve and notes those parts beside the node (`unconvertedParts`); the emitter refuses the node when one of them is no object. A `Set<string>[]` is therefore not assignable to a `Shape[]`: convert the elements one by one.
+- An instance of any other native class can still come through `any`. Its wrapper holds the names of its class's members, one constant per class, emitted where an instance is first boxed (`native-names-emit.ts`, `native-names.tsn`): a member it does not have reads as `undefined`, one it has is a `TypeError`, never a silent wrong value. `in` answers from the same names.
+- At run time a member an object does not have is asked of `ForeignMembers` (`foreign-members.tsn`), whose answers `structural.tsn` installs with the first value it holds: a program that never does this links none of it.
+
 ## 13b. Two kinds of class (decided 2026-11-13)
 
 - **`native class Foo`** (or any class in a file starting with the directive `'use native';`): fixed LLVM struct,

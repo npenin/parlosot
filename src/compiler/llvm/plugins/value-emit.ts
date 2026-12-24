@@ -3,6 +3,8 @@ import { f64Type, i1Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../.
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { coercePlain } from '../numeric-convert.js';
 import { cast, isStringPointer, slotType } from './slots.js';
+import { holdValue } from './structural-emit.js';
+import { emitMemberNames } from './native-names-emit.js';
 import { declareRuntimeFunction } from './runtime-declare.js';
 import { boxTagOfStruct } from '../../runtime-classes.js';
 import { isBytePointer, isPointer } from '../../../llvm-adapter/llvm-ir-ast.js';
@@ -131,7 +133,11 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
         const arrayKinds = (value as { arrayKinds?: number }).arrayKinds;
         if (arrayKinds)
             callValue(context, 'stampArray', [raw, { kind: 'const-float', value: arrayKinds, type: f64Type }], { kind: 'void' });
-        return callValue(context, 'fromPointer', [{ kind: 'const-float', value: pointerTag(value.type), type: f64Type }, raw], valuePointer);
+        const tag = pointerTag(value.type);
+        const names = tag === TAG_OTHER && value.type.kind === 'ptr' && value.type.to.kind === 'struct' && dynamicMembersEnabled(context) ? emitMemberNames(context, value.type.to.name) : undefined;
+        if (names)
+            return callBoxRuntime(context, 'NativeNames.wrap', [raw, names], valuePointer);
+        return callValue(context, 'fromPointer', [{ kind: 'const-float', value: tag, type: f64Type }, raw], valuePointer);
     }
     const number = coercePlain(value, f64Type, context);
     return number ? callValue(context, 'fromNumber', [number], valuePointer) : undefined;
@@ -150,18 +156,6 @@ export function textArgument(context: LLVMCodeGenContext, value: LLVMIRValue, pa
     return boxed ? callValue(context, 'toArgumentText', [boxed], parameter) : undefined;
 }
 
-const isStructNamed = (type: LLVMIRType, name: RegExp): boolean => type.kind === 'ptr' && type.to.kind === 'struct' && name.test(type.to.name);
-
-/** a value of a plain object type read as the `Map` or `Set` it was cast or narrowed to: what holds it may be its wrapper
- * (`Value.toPlainObject`), taken off here (`Value.collectionOf`); undefined for any other pair of types */
-export function unwrapCollection(context: LLVMCodeGenContext, held: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
-{
-    if (!boxingEnabled(context) || !isStructNamed(held.type, /^class\.JSObject$/) || !isStructNamed(target, /^class\.(Map|Set)(\$|$)/))
-        return undefined;
-    const bare: LLVMIRType = { kind: 'ptr', to: { kind: 'i8' } };
-    return cast(context, 'bitcast', callBoxRuntime(context, 'Value.collectionOf', [cast(context, 'bitcast', held, bare)], bare), target);
-}
-
 /** a `Value*` as the typed LLVM value `target` (the static type was narrowed or cast; the tag is trusted) */
 export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, target: LLVMIRType): LLVMIRValue | undefined
 {
@@ -178,6 +172,8 @@ export function unboxValue(context: LLVMCodeGenContext, value: LLVMIRValue, targ
         const asObject = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name !== 'class.ECMAScriptString';
         const asText = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.ECMAScriptString';
         const plain = target.kind === 'ptr' && target.to.kind === 'struct' && target.to.name === 'class.JSObject';
+        if (plain && dynamicMembersEnabled(context))
+            return holdValue(context, value, target);
         const raw = callValue(context, plain ? 'toPlainObject' : asObject ? 'toObject' : asText ? 'toText' : target.kind === 'cstring' || isBytePointer(target) ? 'toCString' : 'toPointer', [value], slotType);
         return isBytePointer(target) ? raw : cast(context, 'bitcast', raw, target);
     }

@@ -1,0 +1,66 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { strlen } from 'std:libc';
+import { RuntimeFailure } from './failure.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+// An instance of a native class has no table of its members: once it is `any`, nothing could tell a member that does not exist from one that
+// cannot be read. The compiler gives the names the class has with each instance it makes a value of (native-names-emit.ts).
+
+/** the wrapper of a native object of no tag of its own (`JSNative`, value.tsn): its member table is never read there, the names are kept in its place */
+class NamedWrapper
+{
+    header: u32;
+    kind: u32;
+    target: ptr;
+    /** the class and its members, each followed by a line feed (undefined: not known, as for an element of a `Token[]`) */
+    names: ptr;
+}
+
+/** the wrapper itself (`value as ptr` would be the object in it) */
+function wrapperOf(value: Value): ptr
+{
+    return bitcast<ptr>(bitcast<u64>(value));
+}
+
+function namesOf(value: Value): ptr
+{
+    return Value.tagOf(value) === 6 ? (wrapperOf(value) as NamedWrapper).names : undefined as ptr;
+}
+
+export class NativeNames
+{
+    /** the native object `target` as a value */
+    static wrap(target: ptr, names: ptr): Value
+    {
+        const value = Value.fromPointer(6, target);
+        const wrapper = wrapperOf(value);
+        if (wrapper && wrapper !== target)
+            (wrapper as NamedWrapper).names = names;
+        return value;
+    }
+
+    /** whether the members of the class of `value` are known */
+    static known(value: Value): boolean
+    {
+        return namesOf(value) !== undefined;
+    }
+
+    /** whether the class of `value` is known to have a member `name` */
+    static has(value: Value, name: string): boolean
+    {
+        const names = namesOf(value);
+        return names ? (ECMAScriptString.fromBytes(names, strlen(names) as u32) as unknown as string).includes("\n" + name + "\n") : false;
+    }
+
+    /** reads `name` on `value`: `undefined` when its class has no such member, a `TypeError` when it has one, as nothing can read it here */
+    static read(value: Value, name: string): Value
+    {
+        if (NativeNames.has(value, name))
+            RuntimeFailure.typeError("Cannot read '" + name + "' of a native object held as 'any'");
+        return undefined as Value;
+    }
+}

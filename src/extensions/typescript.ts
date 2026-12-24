@@ -18,7 +18,8 @@ import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_
 
 // String plugins
 import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
-import { widen } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
+import { widen, wrapNarrow } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
+import { propertyFact } from '../compiler/semantic/plugins/type-inference/_property-fact.js';
 import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
 
 // Member access and call expressions
@@ -91,9 +92,7 @@ import { ImportDeclarationWalkerPlugin } from '../compiler/semantic/plugins/stat
 // import { ArrayTypeExpressionWalkerPlugin, TypeExpressionWalkerPlugin, UnionTypeExpressionWalkerPlugin } from '../compiler/semantic/plugins/index.js';
 import { NewExpressionWalkerPlugin } from '../compiler/semantic/plugins/expressions/NewExpressionWalkerPlugin.js';
 import { CommentWalkerPlugin } from '../compiler/semantic/plugins/expressions/comment-walker-plugin.js';
-// import { CoalescingEmitPlugin } from '../compiler/llvm/plugins/operators/coalescing-emit.js';
 import { ImportResolverAnalyzer, TypeInferenceAnalyzer } from '../compiler/index.js';
-// import { SatisfiesOperatorPlugin } from '../parser/plugins/satisfies-operator-plugin.js';
 import { TypeGenericPlugin } from '../parser/plugins/type/generic-plugin.js';
 // import { TypeIntersectionPlugin } from '../parser/plugins/type/intersection-plugin.js';
 import { TypeNewObjectPlugin } from '../parser/plugins/type/json-plugin.js';
@@ -103,6 +102,7 @@ import { ExpressionType, MemberExpression, TernaryExpression, UnaryExpression, t
 import type { Located, MaybeLocated } from '../shared/extensions.js';
 import { anyType, booleanType, BuiltInTypes, MandatoryType, neverType, nullType, numberType, stringType, undefinedType, unknownType, voidType, type DelimitedOperator, type Operator, type Type, type UnionType } from '../compiler/semantic/plugins/type-inference/_types.js';
 import { isAssignableTo, typesEqual, unionOf } from '../compiler/semantic/plugins/type-inference/_type-match.js';
+import { markHeldStructurally } from '../compiler/semantic/plugins/type-inference/_structural.js';
 import { LambdaPlugin } from '../compiler/plugins/ecmascript/lambda.js';
 import { TypeDefinitionGenericPlugin } from '../parser/plugins/type-definition/generic-plugin.js';
 import { TypeDefinitionNamePlugin } from '../parser/plugins/type-definition/named-type-plugin.js';
@@ -299,6 +299,7 @@ export const TypeScriptExtension: Extension<any> = {
                     // the cast leaves the tree: a tree walked again (a clone of a template) reads its type from here
                     (left as { castType?: unknown }).castType = right;
                     context.setType(left, right as unknown as Type<any>);
+                    markHeldStructurally(left as ExpressionLite, right as unknown as Type<any>, context as never);
                     return left;
                 }
                 const cast = Object.assign(new AsExpression(left as ExpressionLite, right), { loc: (left as any).loc });
@@ -564,7 +565,7 @@ export const TypeScriptExtension: Extension<any> = {
                     // `Exclude<any, null | undefined>` would read as `never`: what an `any` holds minus nothing is still `any`
                     const typedContext = context as unknown as { setType(node: unknown, type: Type<any>): void };
                     const isAny = (type: Type<any> | undefined): boolean => type?.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown') || type?.kind === 'union' && type.members.some(isAny);
-                    const isAbsent = (type: Type<any>): boolean => type.kind === 'primitive' && (type.name === 'undefined' || type.name === 'null');
+                    const isAbsent = (type: Type<any>): boolean => type.kind === 'primitive' && (type.name === 'undefined' || type.name === 'null' || type.name === voidType.name);
                     const fallback = widen((context as { getType?: (node: ExpressionLite) => Type<any> | undefined }).getType?.(right));
                     // `a ?? b` with a `b` that may be absent too: a number or a boolean can only say so if the type does
                     const absentNumber = !!leftType && leftType.kind === 'union' && !!fallback && (isAbsent(fallback) || fallback.kind === 'union' && fallback.members.some(isAbsent))
@@ -675,22 +676,12 @@ export const TypeScriptExtension: Extension<any> = {
                     { kind: 'typeParam', name: 'TProp', constraint: { kind: 'union', members: [stringType, numberType] } },
                     { kind: 'typeParam', name: 'TIn' },
                 ],
-                narrow(leftType, rightType, leftKey, rightKey)
+                narrow(leftType, rightType, _leftKey, rightKey, _lookup, resolve)
                 {
-                    if (leftType.kind === 'literal')
-                    {
-                        return {
-                            kind: 'intersection', members: [
-                                rightType!,
-                                {
-                                    kind: 'object',
-                                    callSignatures: [],
-                                    properties: new Map([[leftType.value as string | number, { type: unknownType, optional: false, readonly: false }]])
-                                }]
-                        } satisfies Type<any>
-                    }
-                    // `key in obj` with a key only known at run time says nothing about the type
-                    return undefined;
+                    // (`key in obj` with a key only known at run time says nothing about the type)
+                    const fact = leftType.kind === 'literal' && rightType && rightKey && resolve
+                        ? propertyFact(rightKey, rightType, leftType.value as string | number, resolve) : undefined;
+                    return fact && wrapNarrow(booleanType, [fact]);
                 },
                 parameters: [
                     {
