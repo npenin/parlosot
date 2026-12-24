@@ -1,0 +1,72 @@
+///<reference path="../../../llvm.d.ts" />
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Matcher } from './regexp-matcher.js';
+import { PatternParser } from './regexp-parser.js';
+
+// Keeps the matchers of the patterns seen, by pattern and flags: the objects of a pattern share one, whose program never changes.
+
+// (the functions follow the variable, whose element type would not resolve in code written ahead of it)
+const bucketCount = 128;
+let compiledBuckets: Matcher[][] | undefined;
+let rememberedCount = 0;
+
+/** the same text gives the same number (the bytes of the pattern, then of the flags) */
+function hashOf(source: ECMAScriptString, flags: ECMAScriptString): number
+{
+    let hash = 5381;
+    for (let i = 0 as u32; i < source.byteLength; i++)
+        hash = (hash * 33 + (source.data[i] as number)) % 1000000007;
+    for (let i = 0 as u32; i < flags.byteLength; i++)
+        hash = (hash * 33 + (flags.data[i] as number)) % 1000000007;
+    return hash;
+}
+
+function findMatcher(source: ECMAScriptString, flags: ECMAScriptString, hash: number): Matcher | undefined
+{
+    if (!compiledBuckets)
+        return undefined;
+    const bucket = compiledBuckets[hash % bucketCount] as Matcher[];
+    if (!bucket)
+        return undefined;
+    for (let i = 0; i < bucket.length; i++)
+    {
+        const candidate = bucket[i] as Matcher;
+        if (candidate.pattern.hash === hash && ECMAScriptString.equals(candidate.pattern.source, source) && ECMAScriptString.equals(candidate.pattern.flags, flags))
+            return candidate;
+    }
+    return undefined;
+}
+
+function remember(matcher: Matcher): void
+{
+    // (created on first use: a regex may be built before this module's statements ran)
+    if (!compiledBuckets)
+    {
+        compiledBuckets = [];
+        for (let i = 0; i < bucketCount; i++)
+            compiledBuckets.push([] as Matcher[]);
+    }
+    // bounded: patterns built from data must not accumulate
+    if (rememberedCount < 1024)
+    {
+        (compiledBuckets[matcher.pattern.hash % bucketCount] as Matcher[]).push(matcher);
+        rememberedCount++;
+    }
+}
+
+/** the matcher of `source` with `flags`: a literal builds a new object each time it is evaluated, and the program of a pattern already seen is shared */
+export function matcherOf(source: ECMAScriptString, flags: ECMAScriptString): Matcher
+{
+    const hash = hashOf(source, flags);
+    const earlier = findMatcher(source, flags, hash);
+    if (earlier)
+        return earlier;
+    const matcher = new Matcher(PatternParser.compile(source, flags, hash));
+    remember(matcher);
+    return matcher;
+}

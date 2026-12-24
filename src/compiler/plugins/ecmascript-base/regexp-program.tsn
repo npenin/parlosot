@@ -1,0 +1,79 @@
+///<reference path="../../../llvm.d.ts" />
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+'use native';
+
+import { Uint8Array, Uint32Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { CharacterClasses } from './regexp-classes.js';
+
+// The program a pattern of `RegExp` is compiled to (regexp-parser.tsn) and that the matcher runs (regexp-matcher.tsn): instructions of
+// `INSTRUCTION` words each (operation, a, b, c), whose targets are positions in `code`.
+
+export const INSTRUCTION: u32 = 4 as u32;
+/** no position, no limit, no literal */
+export const NONE: u32 = 4294967295 as u32;
+
+/** one character: the byte a */
+export const OP_CHAR: u32 = 0 as u32;
+/** an ASCII letter in either case: the byte a or b */
+export const OP_LETTER: u32 = 1 as u32;
+/** any character but a line end */
+export const OP_ANY: u32 = 2 as u32;
+/** a character of the class at a (b = 1: one that is not in it) */
+export const OP_CLASS: u32 = 3 as u32;
+export const OP_BOL: u32 = 4 as u32;
+export const OP_EOL: u32 = 5 as u32;
+export const OP_WORDB: u32 = 6 as u32;
+export const OP_NWORDB: u32 = 7 as u32;
+/** the one-character instruction that follows, at least a and at most b times, as often as possible; c: the byte that must come next, or `NONE` */
+export const OP_REPEAT: u32 = 8 as u32;
+/** the same, as few times as possible */
+export const OP_REPEAT_LAZY: u32 = 9 as u32;
+/** a, or else b */
+export const OP_SPLIT: u32 = 10 as u32;
+export const OP_JMP: u32 = 11 as u32;
+/** slot a is the position */
+export const OP_SAVE: u32 = 12 as u32;
+/** the slots from a to b (excluded) are `NONE`: the groups of a repeated part start each round empty */
+export const OP_RESET: u32 = 13 as u32;
+/** slot a (after those of the groups) is where a round of a repetition starts, and that round must consume something */
+export const OP_MARK: u32 = 14 as u32;
+export const OP_PROGRESS: u32 = 15 as u32;
+/** what follows, up to `OP_LOOKEND`, must match here (b = 1: must not); then a */
+export const OP_LOOK: u32 = 16 as u32;
+export const OP_LOOKEND: u32 = 17 as u32;
+export const OP_MATCH: u32 = 18 as u32;
+
+// a compiled program, by pattern and flags
+export class CompiledPattern
+{
+    source: ECMAScriptString;
+    flags: ECMAScriptString;
+    hash: number;
+    code: Uint32Array;
+    classes: CharacterClasses;
+    groupCount: number;
+    global: boolean;
+    sticky: boolean;
+    ignoreCase: boolean;
+    multiline: boolean;
+    // where the match and its groups start and end, then the marks of the repetitions. Shared by the objects of the pattern: nothing runs
+    // between a search and the reading of what it found
+    slots: Uint32Array;
+
+    constructor(source: ECMAScriptString, flags: ECMAScriptString, hash: number, code: Uint32Array, classes: CharacterClasses, groupCount: number, slotCount: number)
+    {
+        this.source = source;
+        this.flags = flags;
+        this.hash = hash;
+        this.code = code;
+        this.classes = classes;
+        this.groupCount = groupCount;
+        this.global = flags.includes("g");
+        this.sticky = flags.includes("y");
+        this.ignoreCase = classes.ignoreCase;
+        this.multiline = flags.includes("m");
+        this.slots = new Uint32Array(slotCount as u32);
+    }
+}

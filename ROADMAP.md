@@ -25,7 +25,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   - [x] Cast operator lookup cached, lazy sets and maps in type matching, plugins without a handler skipped: 5.09 s to 4.31 s with `-O`, same IR (`0dfb7ecf`).
   - [x] A string made at run time was four allocations (typed array, `ArrayBuffer`, bytes, object); it is now one block (`ECMAScriptString.alloc`: the 16 bytes of the object, the bytes, a NUL; `data` points inside, no layout change). Migrated: `concat`, `concat2`, `byteRange` (so `slice`, `trim`, `split`), `repeat`, case mapping, `fromCharCode`, `fromBytes` (C strings: property names, `os`, `process`, `Proxy` keys, `Error`), the JSON reader, number to string, `inspect`. hello-world with `-O`: CPU 1.69 s to 1.40 s (-17 %), same IR for hello-world, math, ownership and hello-libc (2026-12-15, design: `string-allocations-design.md` in the notes folder; `src/test/selfhost/string-one-block.test.ts`).
   - [ ] Strings still made from a `Uint8Array` (`node-fs*`, `node-url`, the append block of a long `+=`, which keeps a separate `data`): left on the old constructor.
-  - [ ] The `buffer` getter of a string costs six allocations (`RegExp` calls it for every match: 16.7 M of 61.7 M allocations on hello-world); a getter over one `ArrayBuffer.over` view, or RegExp reading `data` / `byteLength`, would remove them (measured: about 2 % of the CPU).
+  - [ ] The `buffer` getter of a string costs six allocations (`RegExp` called it for every match: 16.7 M of 61.7 M allocations on hello-world, about 2 % of the CPU; since 2026-12-23 it reads `data` / `byteLength`). A getter over one `ArrayBuffer.over` view would help the other callers.
   - [x] `ObjectRuntime.fromKey` (a property name as a string): the string is kept per name address in a bounded direct-mapped table (4096 entries, `JSObject.nameString`), like `keyCopy`. hello-world with `-O`: allocations 42.97 M to 40.88 M, CPU 1.30 s to 1.25 s, same IR (2026-12-15). A hit is only about one call in five (the names are many); a bigger or two-way table is untried. Lifetime: a name is a literal or a `keyCopy` and never changes; the table is scanned, so the name is not freed or reused while its entry holds it. `src/test/selfhost/from-key-cache.test.ts`. A string cast to `ptr` gives its text and a cast through `unknown` boxes it (low bit set): `ECMAScriptString.rawAddress()` is the address of the object itself.
   - [x] `string + any` (`puts('a:' + o.alpha)`) gave an empty line or a raw byte: an `any` passed where a C string is taken was unboxed to the string object, not to its bytes. `Value.toCString` (used by `unboxValue` for C string and byte-pointer targets) returns the bytes of a string and what `toPointer` gave for anything else (2026-12-15, older than 77cd4dea: on c7375ea5 it printed `\x03`). Test `src/test/selfhost/string-plus-any.test.ts`. The result of `string + any` is still typed `any` (the dynamic `+` wins over the string one): a static `string` would drop the box.
   - [x] A file that did not name the class a member gives (`text.buffer` is a `TypedArray$u8`, the file imports `Uint8Array` or nothing) lost its type: `bytes.length` read `undefined`, `bytes[0]` crashed, no error. `getMember` looked the name up in the file's scope and in the exports of the modules, found nothing, and answered `any`; it now falls back to the compilation's record of the class (`member.ts`, `lookupRegisteredClass`; `src/test/selfhost/buffer-member-type.test.ts`, both with and without the import). The workaround in `inspect.tsn` (`const bytes: Uint8Array = ...`) can go.
@@ -100,6 +100,18 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
   signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
+- [x] A type parameter named like a class of the program broke it (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`): `class Holder<Item>`
+  next to `class Item` did not compile, and `new Holder<number>(5).value` was `NaN` next to a `class Box<T extends Shape>`. Marking the parameters of a
+  plain class (`markBoxedGenerics`) followed the inference context kept on the class out of it, and renamed the `T` of every module.
+- [ ] A plain generic class whose parameter is not named like a runtime one (`class Box<Elem>`), used from a module it imports itself, does not compile
+  when the class is reached first: until the class is inferred, its parameter is only an unknown name (2026-12-23). For the same reason the IR of a
+  runtime module in an import cycle can depend on what the process compiled before (`cli --batch`).
+- [ ] `[2, 3].reduce((a, b) => a + b, 0)` gives 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
+  methods name their type parameters by reference, which finds the program's (2026-12-23).
+- [ ] An optional `number` in an array literal is no longer `undefined`: `function two(a: number, b?: number): string { return [a, b].map(x => x ===
+  undefined ? 'u' : 'v').join(''); }` gives `vv` for `two(1)`, Node gives `vu` (2026-12-23).
+- [ ] An exported `native class Box<T> { v: T; constructor(v: T); put(item: T): T }`, used in another module with `number`, `string`, `boolean` and
+  `number[]`, fails in `llc` ("base element of getelementptr must be sized"), without any import cycle (2026-12-23; which argument does it is not known).
 - [ ] A member of a generic class can keep the bare type parameter `T`, depending on module order (`emitAssignment`).
 - [x] In a runtime module, the members of a class could become `any` with no error, depending on the order of the classes (2026-12-22): a class mentioned above its declaration is inferred early, and a class declared between the two was not known yet to the bodies that name it in a type (`cache as PropertyCache`). `declareFromAnyModule` (`_declare.ts`) skipped every runtime module, the one being inferred included; it now asks that one first. (In a program's own modules the class was found, but a name two modules declare could be read from the wrong one.) `src/test/selfhost/class-order-inference.test.ts`.
 - [x] `getMember` answered `any`, silently, for a named type it cannot resolve. It now warns, once per place (decided 2026-12-22; `warnUnknownMembers` in `member.ts`, `src/test/selfhost/unknown-member-warning.test.ts`), but not for a type parameter or in plain JavaScript. The CLI prints the warnings of imported modules too; it only printed those of the entry module.
@@ -382,7 +394,13 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [x] Async core, I/O half (2026-12-14): `node:fs/promises` and `spawn` non-blocking, written in the dialect (`io.tsn`, `io-darwin`/`linux` pairs). Run on macOS arm64 only. Left: output streams of `spawn`; directory listing on x86_64 macOS (`opendir$INODE64`); an explicit compile error on wasm; the I/O code stays on the collector (user decision 2026-12-14; limits in §6).
 - [ ] Parallelism: profile first (user, 2026-12-14); parallel parse dropped for now (parse is 1.6% of a self-compile), parallel emit with forked processes may be proposed after the profile.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
-- [ ] RegExp: backreferences, named groups, lookbehind, unicode classes, the `(a*)*` empty-loop guard.
+- [ ] RegExp: backreferences, named groups, lookbehind, unicode classes. (The `(a*)*` empty-loop guard: done 2026-12-23.)
+  - [ ] Differences from Node seen on 2026-12-23, left as they were: `search` ignores the `y` flag; `.` accepts U+2028 and U+2029; `split` with a
+    pattern that matches the empty string does not split into characters, and leaves out the groups; `replace` and `match` put `lastIndex`
+    back instead of updating it as JavaScript does.
+- [ ] Typing gaps met in the RegExp work (2026-12-23): a type named only in the annotation of a variable (`const bytes: Uint8Array = text.buffer`, no
+  `new Uint8Array` in the file) is not imported implicitly (`resolve-import/global-imports.ts` counts parameters only), so `.length` is read as
+  `any`: a warning, then a wrong number; `x += y` with two `u32` has no overload (`x = x + y` works).
 
 ## 5. Language and backend gaps (probes of 2026-11-30)
 
@@ -409,7 +427,7 @@ drop it here if it already passes.
 - [ ] `add` / `set` with a number on a non-empty string-keyed `Map` / `Set` crashes.
 - [ ] Callbacks returning a non-boolean are coerced only for arrows typed by their callee.
 - [x] An `export const n = 8` imported inside a cycle is read as a double.
-- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export"; annotate its type.
+- [ ] Inside an import cycle, an unannotated `export const` with a boolean, negative or computed initializer (`true`, `-4`, `2 + 3`) is reported as "does not export" when the module that exports it is reached first (checked 2026-12-23: right in the other order); annotate its type.
 - [ ] A function without a return annotation looks `void` to a module that imports it (`todo` test in `javascript-syntax.test.ts`).
 - [ ] A pattern default over an empty array fails type checking (`let [[x] = [4]] = []`, `[m = 4] = []`).
 - [ ] `X ?? []` on arrays of a generic reads `never`.
@@ -582,10 +600,16 @@ Stages 0 to 6 are done.
   - [ ] `Array.prototype.sort` with a comparison function is quadratic natively: 20000 numbers 0.4 s, 200000 numbers 38 s (15 s with `-O`), Node 0.08 s.
   - [ ] `RegExp` speed (queued 2026-12-23). The `regexp` workload with 2M tests and `-O`: 1.19 s of CPU, Node 0.29 s with its start-up; building the
     strings alone takes 0.34 s. In a profile `RegExp.run` has about 30 % of the samples and memory (collector, clearing, constructors) about 40 %.
-    - [ ] Step 1, allocations: `exec` asks for `input.buffer` twice per match (see the `buffer` getter in section 1), and `test` builds the
-      result array and the group strings, then drops them.
-    - [ ] Step 2, the engine: instructions, arguments and positions are `number` (floating point); every group and choice is a recursive
-      call, also for a repeat of one character or class (`\d+`), which a loop can do.
+    - [x] Step 1, allocations (2026-12-23): the matcher reads the bytes of the string, `test` makes no result, `replace`, `split` and `match` work on
+      positions.
+    - [x] Step 2, the engine (2026-12-23): `u32` instructions and positions, an explicit backtrack stack instead of recursive calls, a loop for a repeat
+      of one character or class, a table for ASCII classes. Repeated groups start each round empty, a round that matches nothing ends the repeat and
+      `{n,}?` is lazy, as in Node (`regexp-against-node.test.ts`: a table of patterns and 600 random ones).
+    - Measured with `-O`, start-up included, before / step 1 / step 2 / Node, in billions of instructions (`/usr/bin/time -l`, least of 8 runs, stable to
+      about 1 % on a loaded machine; CPU time is not, its seconds in brackets were taken at load 56 to 88): the workload with 2M tests
+      11.4 / 7.9 / 6.6 / 3.6 (1.12 / 0.79 / 0.62 / 0.33 s), of which its strings alone 2.6 (Node 1.5); one string tested 8.9 / 4.4 / 3.6 / 1.4; no match
+      4.3 / 0.8 / 0.7 / 1.0; `exec` and `replace` 20.6 / 17.4 / 13.6 / 3.2. The executable grows by 3 KB (469,496 to 472,616 bytes).
+    - [ ] Idea: a table of the bytes a match can start with, to skip the other starts.
     - [ ] Step 3, to be designed: compile a literal pattern, known at compile time, to a native function instead of interpreting it.
   - [ ] Idea (2026-12-23): find pure functions automatically and compile them as native functions: machine types, no boxing, no `any`, where the
     types allow it. Today a function is only checked for purity when it is marked `inline` (`llvm/inline-check.ts`); that check could be the start.

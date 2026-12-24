@@ -14,7 +14,6 @@
  "src/compiler/plugins/ecmascript-base/js-object.tsn": 1625,
  "src/compiler/plugins/ecmascript-base/number.operators.ts": 627,
  "src/compiler/plugins/ecmascript-base/object-runtime.tsn": 742,
- "src/compiler/plugins/ecmascript-base/regexp.tsn": 1140,
  "src/compiler/plugins/ecmascript-base/string.ts": 861,
  "src/compiler/plugins/ecmascript-base/value.tsn": 1109,
  "src/compiler/semantic/plugins/resolve-import/root.ts": 625,
