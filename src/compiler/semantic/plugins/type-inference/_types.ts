@@ -336,7 +336,7 @@ ArrayClassType.instanceType.properties.set('slice', {
                 type: numberType
             },
         ],
-        returnType: { kind: 'typeRef', name: 'Array<T>', base: ArrayClassType, typeArgs: [{ kind: 'typeRef', name: 'T' }] }
+        returnType: { kind: 'typeRef', name: 'Array<T>', base: ArrayClassType, typeArgs: [{ kind: 'typeParam', name: 'T' }] }
     }
 })
 
@@ -350,16 +350,16 @@ ArrayClassType.instanceType.properties.set('concat', {
                 name: 'others',
                 optional: false,
                 rest: true,
-                type: { kind: 'typeRef', name: '', base: ArrayClassType, typeArgs: [{ kind: 'typeRef', name: 'T' }] }
+                type: { kind: 'typeRef', name: '', base: ArrayClassType, typeArgs: [{ kind: 'typeParam', name: 'T' }] }
             }
         ],
-        returnType: { kind: 'typeRef', name: '', base: ArrayClassType, typeArgs: [{ kind: 'typeRef', name: 'T' }] }
+        returnType: { kind: 'typeRef', name: '', base: ArrayClassType, typeArgs: [{ kind: 'typeParam', name: 'T' }] }
     }
 })
 // Callback based methods (typing only: the code is in the array class, ecmascript-array.tsn)
 {
-    const T: Type<any> = { kind: 'typeRef', name: 'T' };
-    const U: Type<any> = { kind: 'typeRef', name: 'U' };
+    const T: Type<any> = { kind: 'typeParam', name: 'T' };
+    const U: Type<any> = { kind: 'typeParam', name: 'U' };
     // no `base`: the class is looked up by name when the member is used, after a method-level type parameter (`U`) is bound
     const arrayOf = (item: Type<any>): Type<any> => ({ kind: 'typeRef', name: 'Array', typeArgs: [item] });
     const callback = (returnType: Type<any>, ...parameters: Type<any>[]): Type<any> => ({
@@ -396,7 +396,7 @@ for (const name of ['pop', 'shift'])
         optional: false, readonly: false, type: {
             kind: 'function',
             parameters: [],
-            returnType: { kind: 'union', members: [{ kind: 'typeRef', name: 'T' }, { kind: 'primitive', name: 'undefined', tokenType: 'constant' }] },
+            returnType: { kind: 'union', members: [{ kind: 'typeParam', name: 'T' }, { kind: 'primitive', name: 'undefined', tokenType: 'constant' }] },
         }
     })
 ArrayClassType.instanceType.properties.set('push', {
@@ -406,7 +406,7 @@ ArrayClassType.instanceType.properties.set('push', {
             name: 'items',
             rest: true,
             optional: false,
-            type: { kind: 'typeRef', name: 'T' },
+            type: { kind: 'typeParam', name: 'T' },
         }],
         returnType: numberType
     }
@@ -437,7 +437,7 @@ export const PointerClassType = {
 export const TypedArrayClassType = {
     kind: 'class',
     constructors: [...ArrayClassType.constructors],
-    superClass: { kind: 'typeRef', name: 'Array', base: ArrayClassType, typeArgs: [{ kind: 'typeRef', name: 'T' }] },
+    superClass: { kind: 'typeRef', name: 'Array', base: ArrayClassType, typeArgs: [{ kind: 'typeParam', name: 'T' }] },
     instanceType: {
         properties: new Map<PropertyKey, any>(),
         callSignatures: [],
@@ -468,7 +468,7 @@ TypedArrayClassType.instanceType.properties.set('subarray', {
                 type: numberType
             },
         ],
-        returnType: { kind: 'typeRef', base: TypedArrayClassType, typeArgs: [{ kind: 'typeRef', name: 'T' }] }
+        returnType: { kind: 'typeRef', base: TypedArrayClassType, typeArgs: [{ kind: 'typeParam', name: 'T' }] }
     }
 })
 
@@ -676,7 +676,7 @@ export const cstring = { kind: 'native', native: { kind: 'cstring' } } satisfies
 
 export const MandatoryType ={ kind: 'typeRef', name: '##Mandatory' } satisfies Type<any>;
 
-const typeParamRef = (name: string): Type<PrimitiveKind> => ({ kind: 'typeRef', name });
+const typeParamRef = (name: string): Type<PrimitiveKind> => ({ kind: 'typeParam', name });
 const selfRef = (name: string, base: ClassType<PrimitiveKind>, params: string[]): Type<PrimitiveKind> =>
     ({ kind: 'typeRef', name: `${name}<${params.join(', ')}>`, base, typeArgs: params.map(typeParamRef) });
 const method = (parameters: [string, Type<PrimitiveKind>][], returnType: Type<PrimitiveKind>): PropertyDescriptor<PrimitiveKind> => ({
@@ -859,8 +859,8 @@ const objectFunction = (returnType: Type<PrimitiveKind>, implementation?: string
 const sameObjectFunction = (...rest: { name: string; type: Type<PrimitiveKind> }[]): PropertyDescriptor<PrimitiveKind> => ({
     type: {
         kind: 'function',
-        parameters: [{ name: 'o', type: { kind: 'typeRef', name: 'T' }, optional: false, rest: false }, ...rest.map(parameter => ({ ...parameter, optional: false, rest: false }))],
-        returnType: { kind: 'typeRef', name: 'T' },
+        parameters: [{ name: 'o', type: { kind: 'typeParam', name: 'T' }, optional: false, rest: false }, ...rest.map(parameter => ({ ...parameter, optional: false, rest: false }))],
+        returnType: { kind: 'typeParam', name: 'T' },
         typeParams: [{ kind: 'typeParam', name: 'T' }],
     } as unknown as FunctionType<PrimitiveKind>,
     optional: false,
@@ -877,11 +877,11 @@ export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
             type: {
                 kind: 'function',
                 parameters: [
-                    { name: 'target', type: { kind: 'typeRef', name: 'T' }, optional: false, rest: false },
-                    { name: 'source', type: { kind: 'typeRef', name: 'U' }, optional: false, rest: false },
+                    { name: 'target', type: { kind: 'typeParam', name: 'T' }, optional: false, rest: false },
+                    { name: 'source', type: { kind: 'typeParam', name: 'U' }, optional: false, rest: false },
                     { name: 'others', type: anyType, optional: true, rest: true },
                 ],
-                returnType: { kind: 'intersection', members: [{ kind: 'typeRef', name: 'T' }, { kind: 'typeRef', name: 'U' }] } as any,
+                returnType: { kind: 'intersection', members: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }] } as any,
                 typeParams: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }] as any,
             },
             optional: false,
@@ -996,7 +996,7 @@ export const BuiltInTypes = {
     Record: {
         kind: 'generic',
         name: 'Record',
-        base: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: { keyType: { kind: 'typeRef', name: 'K' }, valueType: { kind: 'typeRef', name: 'V' } } },
+        base: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [], indexSignature: { keyType: { kind: 'typeParam', name: 'K' }, valueType: { kind: 'typeParam', name: 'V' } } },
         typeParams: [{ kind: 'typeParam', name: 'K' }, { kind: 'typeParam', name: 'V' }]
     },
     // `Iterable<T>`: what `for..of` accepts. Arrays, Sets and Maps are native, so a parameter typed so is an `Array<T>`;
@@ -1004,7 +1004,7 @@ export const BuiltInTypes = {
     Iterable: {
         kind: 'generic',
         name: 'Iterable',
-        base: { kind: 'typeRef', name: 'Array', typeArgs: [{ kind: 'typeRef', name: 'T' }] },
+        base: { kind: 'typeRef', name: 'Array', typeArgs: [{ kind: 'typeParam', name: 'T' }] },
         typeParams: [{ kind: 'typeParam', name: 'T' }]
     },
     // `Extract<T, U>`: the members of T assignable to U
@@ -1021,9 +1021,9 @@ export const BuiltInTypes = {
         typeParams: [{ kind: 'typeParam', name: 'TIn' }, { kind: 'typeParam', name: 'TExtract' }]
     },
     // `Partial<T>` / `Required<T>` / `Readonly<T>`: absence is not tracked (non-strict null) and readonly is not enforced, so they are `T`
-    Partial: { kind: 'generic', name: 'Partial', base: { kind: 'typeRef', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
-    Required: { kind: 'generic', name: 'Required', base: { kind: 'typeRef', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
-    Readonly: { kind: 'generic', name: 'Readonly', base: { kind: 'typeRef', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
+    Partial: { kind: 'generic', name: 'Partial', base: { kind: 'typeParam', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
+    Required: { kind: 'generic', name: 'Required', base: { kind: 'typeParam', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
+    Readonly: { kind: 'generic', name: 'Readonly', base: { kind: 'typeParam', name: 'T' }, typeParams: [{ kind: 'typeParam', name: 'T' }] },
     // read-only views are the collection itself (readonly is not enforced)
     ReadonlyMap: MapClassType,
     ReadonlySet: SetClassType,
@@ -1053,8 +1053,8 @@ export const BuiltInTypes = {
     /** `bitcast<u64>(x)`: the same bits seen as another type of the same size (`number` and `u64`, `u64` and `ptr` ...): llvm/plugins/parser/call-emit.ts */
     bitcast: {
         kind: 'function',
-        parameters: [{ name: 'value', optional: false, rest: false, type: { kind: 'typeRef', name: 'U' } }],
-        returnType: { kind: 'typeRef', name: 'T' },
+        parameters: [{ name: 'value', optional: false, rest: false, type: { kind: 'typeParam', name: 'U' } }],
+        returnType: { kind: 'typeParam', name: 'T' },
         typeParams: [{ kind: 'typeParam', name: 'T' }, { kind: 'typeParam', name: 'U' }],
     } as unknown as FunctionType<PrimitiveKind>,
 } satisfies Record<string, Type<any>>;

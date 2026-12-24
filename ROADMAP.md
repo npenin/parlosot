@@ -109,8 +109,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   (`_bind-type-params.ts`).
 - [ ] The language has no import for its side effects only (`import './x.js'`: "Expected 'from' keyword"), so the sources of the compiler cannot use
   one (2026-12-23).
-- [ ] `[2, 3].reduce((a, b) => a + b, 0)` gives 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
-  methods name their type parameters by reference, which finds the program's (2026-12-23).
+- [x] `[2, 3].reduce((a, b) => a + b, 0)` gave 2 instead of 5, with no error, in a program that declares its own `interface U`: the built-in Array
+  methods named their type parameters by reference, which found the program's (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`).
 - [ ] An optional `number` in an array literal is no longer `undefined`: `function two(a: number, b?: number): string { return [a, b].map(x => x ===
   undefined ? 'u' : 'v').join(''); }` gives `vv` for `two(1)`, Node gives `vu` (2026-12-23).
 - [ ] An exported `native class Box<T> { v: T; constructor(v: T); put(item: T): T }`, used in another module with `number`, `string`, `boolean` and

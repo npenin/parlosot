@@ -217,7 +217,7 @@ export function lowerSemanticType(
             resolvedType = property as Type<LLVMIRType>;
         }
         // `Partial<Options<T>>`: a generic alias applied to its arguments is what the alias stands for, with the parameters bound
-        else if (resolvedType.base?.kind === 'generic' && resolvedType.base.base && resolvedType.typeArgs?.length && resolvedType.base.base.kind === 'typeRef')
+        else if (resolvedType.base?.kind === 'generic' && resolvedType.base.base && resolvedType.typeArgs?.length && (resolvedType.base.base.kind === 'typeRef' || resolvedType.base.base.kind === 'typeParam'))
         {
             const generic = resolvedType.base as Extract<Type<LLVMIRType>, { kind: 'generic' }>;
             const args = resolvedType.typeArgs as Type<LLVMIRType>[];

@@ -43,8 +43,8 @@ export const identityOperators = ([['===', emitStrictEquals], ['==', emitLooseEq
     operator,
     emit,
     parameters: [
-        { name: 'left', rest: false, optional: false, type: { kind: 'typeRef', name: 'T' } },
-        { name: 'right', rest: false, optional: false, type: { kind: 'typeRef', name: 'T' } },
+        { name: 'left', rest: false, optional: false, type: { kind: 'typeParam', name: 'T' } },
+        { name: 'right', rest: false, optional: false, type: { kind: 'typeParam', name: 'T' } },
     ],
     typeParams: [{ kind: 'typeParam', name: 'T' }],
     returnType: i1,
@@ -62,7 +62,7 @@ export const identityOperators = ([['===', emitStrictEquals], ['==', emitLooseEq
 } as unknown as Operator<LLVMIRType, ExpressionLite>));
 
 /** `RawPointer<T>`, for the operators below */
-const pointerOfT = { kind: 'typeRef', name: 'RawPointer', typeArgs: [{ kind: 'typeRef', name: 'T' }] } as unknown as Type<LLVMIRType>;
+const pointerOfT = { kind: 'typeRef', name: 'RawPointer', typeArgs: [{ kind: 'typeParam', name: 'T' }] } as unknown as Type<LLVMIRType>;
 
 /**
  * `p + n` on a `RawPointer<T>` and an unsigned count (`u8`, `u16`, `u32`): the pointer `n` elements of `T` further (a `getelementptr`).

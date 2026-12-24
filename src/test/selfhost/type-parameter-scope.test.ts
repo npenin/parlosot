@@ -42,4 +42,19 @@ export function main(): i32
     return 0 as i32;
 }`), '5\n');
     });
+
+    it('does not stand in for the parameters of the built-in array methods', () =>
+    {
+        assert.equal(runProgram(`
+interface U { size: number; }
+interface T { size: number; }
+export function main(): i32
+{
+    const u: U = { size: 1 };
+    const t: T = { size: 4 };
+    const words = ['a', 'b'];
+    console.log([2, 3].reduce((a, b) => a + b, 0), u.size, t.size, words.map(word => word + '!').join(''), words.pop());
+    return 0 as i32;
+}`), '5 1 4 a!b! b\n');
+    });
 });
