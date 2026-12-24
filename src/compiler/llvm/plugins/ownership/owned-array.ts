@@ -3,7 +3,7 @@
  * holds. Its methods are followed by name; any other one is refused, like an unknown method of a destructible object.
  */
 import type { Node } from './ast.js';
-import type { ClassInfo } from './analysis.js';
+import type { ClassInfo } from './class-info.js';
 
 /** how many elements one `push` may be given */
 const rest = 16;
