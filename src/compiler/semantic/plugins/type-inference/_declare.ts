@@ -1,3 +1,4 @@
+import { registerAliasParameters } from './_alias-arguments.js';
 import path from 'node:path';
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
 import { memberNamesWithVisibility, StringClassType, booleanType, numberType, stringType, type ClassType, type ObjectType, type Type } from './_types.js';
@@ -135,9 +136,7 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
         // the members of `type K = A | B` that are bare names refer to declarations of THIS module (an importer cannot see them): bind them here
         const aliased = (declaration as unknown as { type: Type<any> }).type;
         // `type Can<N, T> = (n: N) => T`: the parameter names, so a use with type arguments (`Can<A, B>`) can be expanded
-        const aliasParams = (declaration as unknown as { source?: { typeParams?: { name?: string }[] } }).source?.typeParams;
-        if (aliasParams?.length)
-            registerTypeAliasParams(name, aliasParams.map(param => param.name ?? ''));
+        registerAliasParameters(name, (declaration as unknown as { source?: { typeParams?: { name?: string }[] } }).source?.typeParams ?? []);
         if (aliased?.kind !== 'union' && aliased?.kind !== 'intersection')
         {
             // `type A = B<X>` where `B` is declared here or imported by THIS module: bind it, the user of `A` cannot see this module's names

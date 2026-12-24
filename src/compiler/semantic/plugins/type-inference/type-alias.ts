@@ -1,3 +1,4 @@
+import { registerAliasParameters } from './_alias-arguments.js';
 import type { TypeAliasDeclaration } from '../../../plugins/ecmascript/type-alias-declaration.js';
 import type { TypeInferenceContext, TypeInferenceAnalyzer } from '../type-inference.js';
 import { extendWalker } from '../../../../pipeline/types.js';
@@ -5,7 +6,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { Type } from './_types.js';
 import type { Program } from '../../../../parser/statements/index.js';
-import { noteWrittenAlias, registerTypeAliasType, registerTypeAliasParams } from './_inheritance.js';
+import { noteWrittenAlias, registerTypeAliasType } from './_inheritance.js';
 import { bindModuleReferences } from './_declare.js';
 import { resolveTypeQuery } from './member.js';
 
@@ -35,7 +36,7 @@ export class TypeInferenceTypeAliasDeclarationPlugin
                     noteWrittenAlias(source, name);
                 const params = (statement.source as { typeParams?: { name?: string }[] }).typeParams;
                 if (params?.length)
-                    registerTypeAliasParams(name, params.map(param => param.name ?? ''));
+                    registerAliasParameters(name, params);
             }
             return context;
         })

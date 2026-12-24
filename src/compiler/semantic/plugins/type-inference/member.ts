@@ -1,3 +1,4 @@
+import { applyAliasArguments } from './_alias-arguments.js';
 import { arrayClassName, builtinValueOf, templateOf } from '../../../runtime-classes.js';
 import { chainHasOptional } from '../../../llvm/plugins/parser/optional-chain.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
@@ -800,9 +801,6 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 const found = TypeInferenceMemberExpressionWalkerPlugin.findMemberQuietly(sourceType, member, context, 0);
                 return found ?? anyType;
             }
-            case 'typeParam':
-                // `T`: nothing is known about its members
-                return anyType;
             case 'tuple':
             {
                 // `pair[0]`: the element at that position; `pair.length`
@@ -828,6 +826,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 const bound = lookupObjectConstraint(sourceType.name) as Type<any> | undefined;
                 if (bound)
                     return TypeInferenceMemberExpressionWalkerPlugin.getMember(bound, member, context, loc, isStaticAccess);
+                // `T`: nothing is known about its members
                 return anyType;
             }
             case 'typeRef': {
@@ -847,6 +846,9 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                 let classType: Type<any> | undefined = sourceType.name === 'Array' ? ArrayClassType : context.lookupVariable(sourceType.name!)?.type ?? declaredElsewhere(context, sourceType.name!)
                     // (a class this file does not name: `TypedArray$u8`, the type of `text.buffer` in a file that imports `Uint8Array` and never uses it; the compilation's own record of the class)
                     ?? (sourceType.typeArgs?.length ? undefined : lookupRegisteredClass(sourceType.name!));
+                // `Result` where `type Result<T = Output> = ..`
+                if (classType && !sourceType.typeArgs?.length)
+                    classType = applyAliasArguments(sourceType.name, classType, undefined);
                 if (classType?.kind !== 'class')
                 {
                     if (classType?.kind === 'typeRef')
@@ -894,15 +896,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                     classType = context.resolveGenericOf!(classType, sourceType.typeArgs);
                 // a generic interface applied to its arguments (`MatchingOperator<K, InfixOperator<K>>`): its members with the parameters bound
                 else if (classType?.kind === 'object' && sourceType.typeArgs?.length && sourceType.name)
-                {
-                    const interfaceParams = lookupTypeAliasParams(sourceType.name);
-                    if (interfaceParams?.length)
-                    {
-                        const env = new Map<string, Type<any>>();
-                        interfaceParams.forEach((param, i) => { if (sourceType.typeArgs![i]) bindAliasParam(env, param, sourceType.typeArgs![i]!); });
-                        classType = substituteTypeParams(classType, env);
-                    }
-                }
+                    classType = applyAliasArguments(sourceType.name, classType, sourceType.typeArgs);
 
                 return TypeInferenceMemberExpressionWalkerPlugin.getMember(classType, member, context, loc, isStaticAccess);
             }

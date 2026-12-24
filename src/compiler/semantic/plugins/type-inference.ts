@@ -29,7 +29,7 @@ import { TypeInferenceVariableDeclarationWalkerPlugin } from './type-inference/v
 import { TypeInferenceFunctionDeclarationWalkerPlugin } from './type-inference/function-declaration.js';
 import { TypeInferenceBlockStatementWalkerPlugin } from './type-inference/block.js';
 import { TypeInferenceReturnStatementWalkerPlugin } from './type-inference/return-statement.js';
-import { expandFunctionAlias, TypeInferenceCallExpressionWalkerPlugin } from './type-inference/call.js';
+import { TypeInferenceCallExpressionWalkerPlugin } from './type-inference/call.js';
 import { TypeInferenceBinaryExpressionWalkerPlugin } from './type-inference/binary.js';
 import { TypeInferenceUnaryExpressionWalkerPlugin } from './type-inference/unary.js';
 import { TypeInferenceTernaryExpressionWalkerPlugin } from './type-inference/ternary.js';
@@ -104,6 +104,138 @@ function constantDefaultType(parameter: { initializer?: { type?: string; value?:
 // ============================================================================
 // Type Inference Analyzer
 // ============================================================================
+
+// const operators: Operator<LLVMIRType>[] = [
+//     ...numberOperators,
+//     ...stringOperators,
+//     ...booleanOperators,
+//     ...u32Operators,
+//     ...i1Operators,
+//     ...u8Operators,
+//     {
+//         operator: '??',
+//         type: 'infix',
+//         associativity: 'left',
+//         parsingModes: ['expressions'],
+//         precedence: 5,
+//         associative: false,
+//         commutative: false,
+//         distributive: false,
+//         kind: 'function',
+//         typeParams: [
+//             { name: 'T1' },
+//             { name: 'T2' }
+//         ],
+//         parameters: [{
+//             name: 'left',
+//             type: { kind: 'typeRef', name: 'T1' },
+//             optional: false,
+//             rest: false
+//         }, {
+//             name: 'right',
+//             type: { kind: 'typeRef', name: 'T2' },
+//             optional: false,
+//             rest: false
+//         }],
+//         returnType: { kind: 'intersection', members: [{ kind: 'typeRef', name: 'T1' }, { kind: 'typeRef', name: 'T2' }] },
+//         replace(_context, left: Located & ExpressionLite, right: Located & ExpressionLite): Located & ExpressionLite
+//         {
+//             return {
+//                 type: ExpressionType.TernaryExpression,
+//                 operator: '?:',
+//                 first: left,
+//                 second: left,
+//                 third: right,
+//                 loc: { start: left.loc.start, end: right.loc.end }
+//             } as Located & TernaryExpression<Located & ExpressionLite>
+//         }
+//     },
+//     {
+//         operator: 'as',
+//         type: 'infix',
+//         associativity: 'left',
+//         parsingModes: ['expressions'],
+//         precedence: 5,
+//         kind: 'function',
+//         associative: false,
+//         commutative: false,
+//         distributive: false,
+//         typeParams: [
+//             { name: 'TIn' },
+//         ],
+//         parameters: [
+//             {
+//                 name: 'operand',
+//                 type: {
+//                     kind: 'typeRef',
+//                     name: 'TIn',
+//                 },
+//                 optional: false,
+//                 rest: false,
+//             },
+//             {
+//                 name: 'type',
+//                 type: MandatoryType,
+//                 optional: false,
+//                 rest: false
+//             }
+//         ],
+//         returnType: {
+//             kind: 'conditional',
+//             checkType: { kind: 'typeRef', name: 'TIn' },
+//             extendsType: undefinedType,
+//             trueType: neverType,
+//             falseType: { kind: 'typeRef', name: 'TIn' }
+//         }
+//     },
+//     {
+//         operator: '===',
+//         type: 'infix',
+//         associativity: 'left',
+//         parsingModes: ['expressions'],
+//         precedence: 45,
+//         parameters: [{
+//             name: 'left',
+//             type: undefinedType,
+//             optional: false,
+//             rest: false
+//         }, {
+//             name: 'right',
+//             type: { kind: 'typeRef', name: 'T' },
+//             optional: false,
+//             rest: false
+//         }],
+//         typeParams: [{ name: 'T' }],
+//         commutative: true,
+//         associative: true,
+//         distributive: false,
+//         kind: 'function',
+//         returnType: { kind: 'conditional', checkType: { kind: 'typeRef', name: 'T' }, extendsType: undefinedType, falseType: { kind: 'typeRef', name: 'T' }, trueType: undefinedType },
+//     },
+//     {
+//         operator: '!==',
+//         type: 'infix',
+//         associativity: 'left',
+//         parsingModes: ['expressions'],
+//         precedence: 45,
+//         parameters: [{
+//             name: 'left',
+//             type: undefinedType,
+//             optional: false,
+//             rest: false
+//         }, {
+//             name: 'right',
+//             type: { kind: 'typeRef', name: 'T' },
+//             optional: false,
+//             rest: false
+//         }],
+//         typeParams: [{ name: 'T' }],
+//         commutative: true,
+//         associative: true,
+//         distributive: false,
+//         kind: 'function',
+//         returnType: { kind: 'conditional', checkType: { kind: 'typeRef', name: 'T' }, extendsType: undefinedType, trueType: { kind: 'typeRef', name: 'T' }, falseType: undefinedType },
+//     }];
 
 
 /**
@@ -221,9 +353,6 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
                 {
                     return substituteTypeParams(func.base, new Map(func.base.typeParams.map((a, i) => [(a as TypeParam<TNative>).name, args[i] as Type<TNative>] as const))) as TType1;
                 }
-                // an alias applied to its arguments keeps its name on the base: `Same<T>` where `type Same<X> = (a: X, b: X) => boolean`
-                if (func.base?.kind === 'typeRef' && !func.name)
-                    return (expandFunctionAlias(semantic as never, { name: func.base.name, typeArgs: func.typeArgs }) ?? func) as TType1;
                 if (func.base?.kind === 'class')
                 {
                     if (args?.length && func.typeArgs?.length)
@@ -258,8 +387,8 @@ class InferenceSemanticContext<TNative> extends SemanticContext<'inferType', TNa
                     // a generic interface applied to its arguments (`PipelineRunResult<X>`)
                     const interfaceParams = lookupTypeAliasParams(func.name);
                     const declared = named?.kind === 'object' ? named : resolveDeclared(semantic as never, func as never) as Type<TNative> | undefined;
-                    // (or an alias of an intersection of object types: `type Support<P> = { [k in P]: .. } & { precedence?: number }`)
-                    if ((declared?.kind === 'object' || declared?.kind === 'intersection') && interfaceParams?.length && typeArgs?.length)
+                    // (or an alias of an intersection of object types, `type Support<P> = { [k in P]: .. } & { precedence?: number }`, or of a union)
+                    if ((declared?.kind === 'object' || declared?.kind === 'intersection' || declared?.kind === 'union') && interfaceParams?.length && typeArgs?.length)
                     {
                         const env = new Map<string, Type<TNative>>();
                         interfaceParams.forEach((param, i) => { if (typeArgs[i]) bindAliasParam(env, param, typeArgs[i]!); });

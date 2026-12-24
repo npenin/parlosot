@@ -1,3 +1,4 @@
+import { applyAliasArguments } from '../../../semantic/plugins/type-inference/_alias-arguments.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { classStructName } from '../../../semantic/plugins/type-inference/_inheritance.js';
@@ -195,11 +196,13 @@ export function lowerSemanticType(
         return element?.kind === 'native' ? { kind: 'native', native: { kind: 'array', elementType: element.native, count: type.fixedLength } } : undefined;
     }
 
-    let resolvedType: Type<LLVMIRType> = type;
+    let resolvedType: Type<LLVMIRType> = type, typeArgs: Type<LLVMIRType>[] | undefined;
     const seen = new Set<Type<LLVMIRType>>();
     while (resolvedType.kind === 'typeRef' && !seen.has(resolvedType))
     {
         seen.add(resolvedType);
+        // (`Alias<X>` may have its name on the base)
+        typeArgs = resolvedType.typeArgs?.length ? resolvedType.typeArgs : typeArgs;
         const indexed = (resolvedType as { indexedAccess?: { source: Type<LLVMIRType>; key: string } }).indexedAccess;
         if (indexed && context)
         {
@@ -228,15 +231,12 @@ export function lowerSemanticType(
         else if (context && resolvedType.name)
         {
             const referenceName = resolvedType.name as string;
-            let found: Type<LLVMIRType> | undefined = getActiveSemanticVariableType(context, referenceName);
-            if (!found)
-                found = getActiveSemanticVariableType(context, `#${referenceName}`);
-            if (!found && !isTypeParamName(referenceName))
-                found = exportedByName(context, referenceName) ?? exportedAliasByName(context, referenceName);
-            // an alias declared inside a function (`type Scope = Map<..>;`) is in no module's exports
-            if (!found && !isTypeParamName(referenceName))
-                found = aliasNamed(context, referenceName);
-            resolvedType = found ?? resolvedType;
+            const found: Type<LLVMIRType> | undefined = getActiveSemanticVariableType(context, referenceName) ?? getActiveSemanticVariableType(context, `#${referenceName}`)
+                ?? (isTypeParamName(referenceName) ? undefined : exportedByName(context, referenceName) ?? exportedAliasByName(context, referenceName))
+                // an alias declared inside a function (`type Scope = Map<..>;`) is in no module's exports
+                ?? aliasNamed(context, referenceName);
+            // `ParsedNode<A, B>`, an alias of a union: its members are lowered with the parameters bound
+            resolvedType = found?.kind === 'union' ? applyAliasArguments(referenceName, found, typeArgs) : found ?? resolvedType;
         }
         else
             break;

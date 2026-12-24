@@ -780,8 +780,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     if (present.length === 1)
                         type = present[0];
                 }
-                if (type?.kind === 'typeRef' && type.name && !type.base)
-                    type = expandFunctionAlias(context, { name: type.name, typeArgs: type.typeArgs ?? [] }) ?? type;
+                if (type?.kind === 'typeRef' && (type.name && !type.base || type.base?.kind === 'typeRef')) // (`Same<T>` has its name on the base)
+                    type = expandFunctionAlias(context, { name: type.name ?? (type.base as TypeReference<any>).name, typeArgs: type.typeArgs ?? [] }) ?? type;
                 if (type?.kind === 'function')
                 {
                     type = specializeGenericCall(type, expression, context);
