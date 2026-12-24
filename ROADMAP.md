@@ -99,10 +99,11 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
   signature for all (`closureSignature`, `closure-entry.ts`): the environment, 6 arguments, and a table of those after them.
-- [x] `sort` was an insertion sort, twice: about n²/4 comparisons (2026-12-23, `src/test/selfhost/array-sort.test.ts`). Now one stable merge sort
+- [x] `sort` was an insertion sort, twice: about n²/4 comparisons (2026-12-24, `src/test/selfhost/array-sort.test.ts`). Now one stable merge sort
   (`array-sort.tsn`, runs of 12 elements), for typed arrays and for arrays held as `any` (`any-sort.tsn`): 20,000 mixed numbers took 100,511,604
   comparisons, now 286,286. It sorts a copy, so a comparator that throws leaves the array as it was and one that changes its length loses nothing.
-  The default order converts each element to text once.
+  The default order converts each element to text once. CPU of the sort alone, 200,000 numbers: 42 s before (16.6 s with `-O`), now 0.08 s (0.04 s);
+  0.16 s (0.11 s) when held as `any`; Node 0.03 s. `hello-world` grows by 320 bytes.
 - [ ] `i32[]` (`TypedArray`) has no `sort` (`cannot access sort on TypedArray$i32`).
 - [x] A type parameter named like a class of the program broke it (2026-12-23, `src/test/selfhost/type-parameter-scope.test.ts`): `class Holder<Item>`
   next to `class Item` did not compile, and `new Holder<number>(5).value` was `NaN` next to a `class Box<T extends Shape>`. Marking the parameters of a
@@ -506,6 +507,9 @@ drop it here if it already passes.
     - [ ] A number held as `any` has no members where an object type is declared: `{ toFixed(n: number): string }` is a `TypeError`, Node calls it.
     - [x] A native object held as `any` knows the names of its members (2026-12-24, `native-names.tsn`): with `native class Token { value: string }`,
       `(token as any).absent` is `undefined` and `'value' in token` is true, as in Node; `(token as any).value` is a `TypeError`, as nothing can read it there.
+    - [ ] Since this change, `new Proxy(target, {})` with an array or a boolean as `target` can be refused at compile time ("cannot stand for"), where
+      it compiled and then failed or crashed: 10 results of test262 (8 `fail`, 2 `crash`, in `built-ins/Proxy` and
+      `built-ins/Array/prototype/concat/is-concat-spreadable-proxy.js`), none that passed (2026-12-24). An array is a valid target in JavaScript.
     - [ ] A native object, a `Map` or a `Set` stored in a `Map<.., any>` or a `Set<any>` is stored without what it is (`Value.toSlot`, so that keys keep their
       identity). With `const m = new Map<string, any>(); m.set('k', new Set<string>(['a']))`, `(m.get('k') as Has).has('a')` is a `TypeError`; in Node it is true.
     - [ ] An element of a `Token[]` read as `any` has no known names: `(tokens as any)[0].value` is `undefined`, not a `TypeError` (older).
