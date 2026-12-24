@@ -7,10 +7,10 @@ import { ECMAScriptString } from './string.js';
 import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { JSObject } from './js-object.js';
+import { FunctionObject, JSObject, PropertyAccessor } from './js-object.js';
+import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value, Symbol, SlotValues } from './value.js';
-import { FunctionObject, PropertyAccessor } from './js-object.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
@@ -255,7 +255,7 @@ export class AnyMembers
     {
         if (Value.tagOf(value as Value) === 5)
             return Value.fromBits(JSObject.functionProps(Value.toPointer(value as Value)).get(name));
-        return Value.lengthOf(value as Value);
+        return Value.tagOf(value as Value) === 6 ? AnyMembers.read(value, name) : Value.lengthOf(value as Value);
     }
 
     /** `value.name` */
@@ -304,6 +304,8 @@ export class AnyMembers
             return Value.fromNumber(ObjectRuntime.lastIndexOf(value as Value));
         if (tag === 13 && isMethodOf(property, regExpMethods))
             throw noValueYet(property, "a RegExp");
+        if (tag === 6)
+            return NativeNames.read(value as Value, property);
         if (property === "length")
             return Value.lengthOf(value as Value);
         if (property === "description" && tag === 12)
@@ -316,13 +318,10 @@ export class AnyMembers
             throw noValueYet(property, "a number");
         // a native object: what its class registered (collections.tsn)
         const members = Value.membersOf(value as Value);
-        if (members)
-        {
-            if (members.hasProperty(property))
-                return members.read(value, property);
-            if (members.hasMethod(property))
-                throw noValueYet(property, "an object of this kind");
-        }
+        if (members && members.hasProperty(property))
+            return members.read(value, property);
+        if (members && members.hasMethod(property))
+            throw noValueYet(property, "an object of this kind");
         return undefined;
     }
 

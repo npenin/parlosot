@@ -6,6 +6,7 @@ import { AnyMembers, arrayMethods, isMethodOf, objectMethods, regExpMethods, str
 import { TypeError } from './error.js';
 import { ForeignMembers } from './foreign-members.js';
 import { JSObject } from './js-object.js';
+import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value } from './value.js';
 
@@ -32,11 +33,11 @@ function boundMethod(self: any, key: ptr): any
     };
 }
 
-/** a class nothing says the members of: whether it has this one is not known, and `undefined` would be a guess */
+/** an object nothing says the members of: whether it has this one is not known, and `undefined` would be a guess */
 function refuseUnknown(value: Value, name: string): void
 {
     const tag = Value.tagOf(value);
-    if (tag === 6 || tag === 15 || tag === 13 && ObjectRuntime.builtinProperty(value, name) === 1)
+    if (tag === 6 && !NativeNames.known(value) || tag === 15 || tag === 13 && ObjectRuntime.builtinProperty(value, name) === 1)
         throw new TypeError("Cannot read '" + name + "' of a native object held as 'any' where an object type is declared");
 }
 
@@ -45,7 +46,7 @@ function readMember(self: JSValue, address: number): JSValue
     const key = bitcast<ptr>(bitcast<u64>(address));
     const value = Value.fromBits(self);
     const name = ObjectRuntime.fromKey(key) as unknown as string;
-    if (hasMethod(value, name))
+    if (!NativeNames.has(value, name) && hasMethod(value, name))
         return Value.bitsAsSlot(boundMethod(value as any, key) as Value);
     const found = AnyMembers.read(value as any, key) as Value;
     if (Value.tagOf(found) === 0)
@@ -57,7 +58,8 @@ function hasMember(self: JSValue, address: number): boolean
 {
     const key = bitcast<ptr>(bitcast<u64>(address));
     const value = Value.fromBits(self);
-    return hasMethod(value, ObjectRuntime.fromKey(key) as unknown as string) || Value.tagOf(AnyMembers.read(value as any, key) as Value) !== 0;
+    const name = ObjectRuntime.fromKey(key) as unknown as string;
+    return NativeNames.has(value, name) || hasMethod(value, name) || Value.tagOf(AnyMembers.read(value as any, key) as Value) !== 0;
 }
 
 /** Values that are no plain object, held where an object type is declared (DYNAMIC_CALL_PLAN.md: `JSNative` is the glue) */

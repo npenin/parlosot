@@ -4,6 +4,7 @@ import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { coercePlain } from '../numeric-convert.js';
 import { cast, isStringPointer, slotType } from './slots.js';
 import { holdValue } from './structural-emit.js';
+import { emitMemberNames } from './native-names-emit.js';
 import { declareRuntimeFunction } from './runtime-declare.js';
 import { boxTagOfStruct } from '../../runtime-classes.js';
 import { isBytePointer, isPointer } from '../../../llvm-adapter/llvm-ir-ast.js';
@@ -132,7 +133,11 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
         const arrayKinds = (value as { arrayKinds?: number }).arrayKinds;
         if (arrayKinds)
             callValue(context, 'stampArray', [raw, { kind: 'const-float', value: arrayKinds, type: f64Type }], { kind: 'void' });
-        return callValue(context, 'fromPointer', [{ kind: 'const-float', value: pointerTag(value.type), type: f64Type }, raw], valuePointer);
+        const tag = pointerTag(value.type);
+        const names = tag === TAG_OTHER && value.type.kind === 'ptr' && value.type.to.kind === 'struct' && dynamicMembersEnabled(context) ? emitMemberNames(context, value.type.to.name) : undefined;
+        if (names)
+            return callBoxRuntime(context, 'NativeNames.wrap', [raw, names], valuePointer);
+        return callValue(context, 'fromPointer', [{ kind: 'const-float', value: tag, type: f64Type }, raw], valuePointer);
     }
     const number = coercePlain(value, f64Type, context);
     return number ? callValue(context, 'fromNumber', [number], valuePointer) : undefined;

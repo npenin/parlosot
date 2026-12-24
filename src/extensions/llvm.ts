@@ -111,6 +111,7 @@ registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('Structural', runtimeSource('structural.tsn'));
 registerRuntimeModule('ForeignMembers', runtimeSource('foreign-members.tsn'));
+registerRuntimeModule('NativeNames', runtimeSource('native-names.tsn'));
 registerRuntimeModule('ExceptionRuntime', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('Error', runtimeSource('error.tsn'));
