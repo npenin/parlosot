@@ -499,7 +499,7 @@ export class ObjectRuntime
         if (Value.tagOf(descriptorValue) !== 4)
             throw new TypeError("Property description must be an object");
         const descriptor = Value.toPointer(descriptorValue) as JSObject;
-        const name = ObjectRuntime.keyOf(key);
+        const name = ObjectRuntime.keyOf(Value.propertyKeyText(key) as unknown as Value);
         const property = ObjectRuntime.fromKey(name) as unknown as string;
         const element = ObjectRuntime.isArrayValue(target) && (ObjectRuntime.indexOfName(name) >= 0 || property === "length");
         let object = undefined as JSObject;
@@ -615,7 +615,7 @@ export class ObjectRuntime
     /** `Object.getOwnPropertyDescriptor(target, key)`: undefined when there is no such own property */
     static getOwnPropertyDescriptor(target: Value, key: Value): Value
     {
-        const name = ObjectRuntime.keyOf(key);
+        const name = ObjectRuntime.keyOf(Value.propertyKeyText(key) as unknown as Value);
         // an element or the length of an array: not stored, made here
         if (ObjectRuntime.isArrayValue(target))
         {
