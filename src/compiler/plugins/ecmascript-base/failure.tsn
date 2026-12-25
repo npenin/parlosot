@@ -8,6 +8,7 @@ import { puts, exit } from 'std:libc';
 // `error.tsn` installs (a program that can catch anything links it), else by stopping the program as an uncaught error.
 
 let typeErrorHook: ((message: string) => void) | undefined;
+let rangeErrorHook: ((message: string) => void) | undefined;
 
 export class RuntimeFailure
 {
@@ -25,6 +26,23 @@ export class RuntimeFailure
             return;
         }
         puts("Uncaught TypeError: " + message);
+        exit(1 as u32);
+    }
+
+    static onRangeError(hook: (message: string) => void): void
+    {
+        rangeErrorHook = hook;
+    }
+
+    static rangeError(message: string): void
+    {
+        const hook = rangeErrorHook;
+        if (hook)
+        {
+            hook(message);
+            return;
+        }
+        puts("Uncaught RangeError: " + message);
         exit(1 as u32);
     }
 }

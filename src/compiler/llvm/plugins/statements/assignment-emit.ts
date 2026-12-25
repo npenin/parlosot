@@ -2,7 +2,8 @@ import { toSlot } from '../slots.js';
 import { boxingEnabled, callBoxRuntime, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { arrayElementType, emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData, unsignedIndex, checkTypedArrayIndex } from '../parser/array-emit.js';
+import { arrayElementType, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData, unsignedIndex, checkTypedArrayIndex } from '../parser/array-emit.js';
+import { arrayData, growToIndex } from '../parser/array-grow.js';
 import { isStructValue, structAddress } from '../value-types.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
@@ -334,6 +335,7 @@ export class AssignmentEmitter
 
                 let dataPointer = sourceResult.output;
                 let elementType = pointee;
+                let grownArray: LLVMIRValue | undefined;
                 let checkedArray: { source: LLVMIRValue; structType: LLVMIRType } | undefined;
                 if (pointee.kind === 'opaque')
                 {
@@ -359,12 +361,7 @@ export class AssignmentEmitter
                     const arrayElement = arrayElementType(context, expression.left.source);
                     if (!arrayElement)
                         return context.reportRecoverableError('Unable to determine array element type', expression.left.loc);
-                    const bytePointer = { kind: 'ptr', to: { kind: 'i8' } } as const;
-                    const dataField = emitArrayFieldPointer(context, sourceResult.output, 0, bytePointer);
-                    const dataValue = context.nextSSA();
-                    context.currentBlock!.instructions.push({ kind: 'load', result: dataValue, type: bytePointer, ptr: dataField });
-                    // every element is one slot: the store goes through `toSlot`
-                    dataPointer = { kind: 'ssa', name: dataValue, type: bytePointer };
+                    grownArray = sourceResult.output;
                     elementType = arrayElement;
                     slotStorage = true;
                 }
@@ -377,13 +374,16 @@ export class AssignmentEmitter
                     : indexResult.output;
                 // (a `number` index of a native array as 64 bits: above 2^31 it is a large index, not a negative one)
                 const assignIndex = rawAssignIndex.type.kind === 'double' || rawAssignIndex.type.kind === 'float'
-                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray ? 'i64' : 'i32' }, context) ?? rawAssignIndex
+                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray || grownArray ? 'i64' : 'i32' }, context) ?? rawAssignIndex
                     : unsignedIndex(context, rawAssignIndex);
                 if (checkedArray)
                     checkTypedArrayIndex(context, checkedArray.source, checkedArray.structType, assignIndex);
                 targetType = elementType;
-                if (slotStorage)
-                    pointer = slotAddress(context, dataPointer, assignIndex, elementType);
+                if (grownArray)
+                {
+                    growToIndex(context, grownArray, assignIndex, elementType);
+                    pointer = slotAddress(context, arrayData(context, grownArray), assignIndex, elementType);
+                }
                 else
                 {
                     const elementPointer = context.nextSSA();

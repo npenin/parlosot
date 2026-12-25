@@ -4,6 +4,7 @@
 
 import { realloc } from 'std:libc';
 import { Value } from './value.js';
+import { RuntimeFailure } from './failure.js';
 import { ArraySort } from './array-sort.js';
 
 // ECMAScript `Array`, written in the language itself.
@@ -114,6 +115,32 @@ export class ECMAScriptArray<T>
         slots[length] = item as JSValue;
         this.length = length + 1;
         return length + 1;
+    }
+
+    /** makes `items[index]` an element, where `index` is past the end: the new ones are `undefined` (`items[index] = value` is compiled to a call of this, then a store) */
+    static growTo(items: ECMAScriptArray<JSValue>, index: i64, gaps: boolean): void
+    {
+        const wanted = index as number;
+        if (wanted < 0)
+            RuntimeFailure.rangeError("Writing to a negative index of an array is not supported yet");
+        // (arrays are dense: a huge one cannot be allocated)
+        if (wanted >= 268435456)
+            RuntimeFailure.rangeError("An array of more than 268435456 elements is not supported yet");
+        if (!gaps && wanted > (items.length as number))
+            RuntimeFailure.typeError("This array cannot have a gap: its elements cannot be undefined");
+        const slots = items as ptr as JSValue[];
+        const count = wanted + 1;
+        if ((items.capacity as number) < count)
+        {
+            let capacity = 4;
+            while (capacity < count)
+                capacity = capacity * 2;
+            items.data = realloc(items.data, capacity * 8);
+            items.capacity = capacity as u32;
+        }
+        for (let i = items.length as number; i < count; i++)
+            slots[i] = undefined as JSValue;
+        items.length = count as u32;
     }
 
     pop(): T

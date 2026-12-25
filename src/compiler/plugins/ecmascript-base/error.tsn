@@ -140,3 +140,8 @@ RuntimeFailure.onTypeError((message: string): void =>
 {
     throw new TypeError(message);
 });
+
+RuntimeFailure.onRangeError((message: string): void =>
+{
+    throw new RangeError(message);
+});

@@ -402,8 +402,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A class method read through an `any` and run with `call`, `apply` or `bind` had no `this` and crashed (2026-12-25).
   - [x] `for..of` over an `any` (2026-12-25): arrays, strings, `Map`, `Set`, typed arrays, objects with `[Symbol.iterator]()`; anything else throws a
     TypeError (`any-iteration.tsn`). A `Map` or `Set` is walked while it changes, as in the typed loops.
-  - [ ] Seen on the way, older: a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`).
-  - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write of a typed array to it goes outside its elements.
+  - [x] A write past the end of an array (`const a = [1]; a[1] = 2`) makes it longer (2026-12-25), in `.tsn` too; it was lost, or written outside the memory
+    of the array. Every write compares the index with the length. A gap reads as `undefined` (NaN where a number is wanted); elements that cannot be
+    `undefined` (booleans, structs) allow no gap: a TypeError. `src/test/selfhost/array-writes-past-end.test.ts`.
+  - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write to it is a RangeError, as is an index of
+    268435456 or more (arrays are dense).
+  - [ ] Older: `console.log(a[7])` past the end of a `number[]` prints `NaN`, and `join` writes `undefined` for a missing element, where JavaScript writes nothing.
+  - [ ] Older: reading past the end of an array of structs stops the program (a null address), and such an array held as `any` does not say what it holds:
+    `u[0] as Point` reads wrong, and a write of anything is accepted.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).
   - [ ] Iteration, older: `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable
     (`for (const n of xs) fs.push(() => n)`); `for..of` over a value typed `string` does not compile; nor does `x[Symbol.iterator]()` on an `any`.
@@ -681,7 +687,7 @@ Stages 0 to 6 are done.
 - [x] 7a. Cross-module checks and destructors (2026-12-14). Left: `Lend` callbacks and `OwnedMap` stay per module.
 - [ ] 7b. Recursive types (`next: Node | null`).
 - [ ] 7c. Owned module globals: what happens at exit, and moving out of a global.
-- [ ] 7d, rest: owned `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`; `T[][]`; callbacks that read `this` or other objects of their scope; free the array `filter` returns and the ones `flatMap` empties (they leak with `--no-gc`); writing past the end of an owning array.
+- [ ] 7d, rest: owned `Text`, `Buffer`, `Arena`; iteration on `OwnedMap`; `T[][]`; callbacks that read `this` or other objects of their scope; free the array `filter` returns and the ones `flatMap` empties (they leak with `--no-gc`).
 - [ ] The wasm3 tests look for DialDeck at `../../../../dialdeck`, which resolves from `.claude/worktrees/<name>` only: elsewhere, the main checkout included, 9 tests are skipped without a word.
 - [ ] 7e. `take` / swap out of an owned field.
 - [ ] 7f. `Shared<T>`, and a handle on one part of a value (`dj_sub`).
