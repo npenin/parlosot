@@ -33,6 +33,18 @@ const everyOperator = `
     const big = id(9007199254740992);
     console.log(1 + big, big + 1, 1 - big, 2 * big, big - 1, 3 + id(0.5), id('3') + 1, 1 + id('3'));`;
 
+/** a BigInt of unknown type beside a number: a TypeError, but in a comparison */
+const mixedWithBigInt = `
+const b = id(3n), m = function (f) { try { console.log(typeof f()); } catch (e) { console.log(e.message); } };
+m(function () { return 2 * b; }); m(function () { return b * 2; }); m(function () { return b / 2; }); m(function () { return b % 2; });
+m(function () { return b - 1; }); m(function () { return 1 - b; }); m(function () { return b ** 2; }); m(function () { return b & 1; });
+m(function () { return 1 | b; }); m(function () { return b ^ 1; }); m(function () { return b << 1; }); m(function () { return b >> 1; });
+m(function () { let c = b; c -= 1; return c; }); m(function () { let c = b; c *= 2; return c; });
+console.log(2 < b, b < 2, b >= 3, 3 == b, 3 === b, b != 4);
+let s = b; s++; console.log(String(s)); --s; console.log(String(s), String(-b));
+const o = id({ valueOf: function () { return 7; } }), p = id({ valueOf: function () { return 7n; } });
+console.log(o * 2, 1 - o); m(function () { return p * 2; });`;
+
 /** what Node prints for the same program */
 function inNode(body: string): string[]
 {
@@ -74,4 +86,7 @@ describe('arithmetic on a value held as any', () =>
     let i = id(0);
     l[i++]++;
     console.log(l.join(), i);`), ['1 2 2.5 1.5 0.5 3', '2.5,2 1']));
+
+    it('refuses a BigInt beside a number', () =>
+        assert.deepStrictEqual(runJavaScript(mixedWithBigInt), inNode(mixedWithBigInt)));
 });

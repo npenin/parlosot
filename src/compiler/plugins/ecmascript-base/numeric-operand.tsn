@@ -1,0 +1,28 @@
+///<reference path="../../../llvm.d.ts" />
+
+// An operand known at run time only of an operator whose other operand is a number (`2 * x`): `Value.toDouble`, but a BigInt does not mix with a number
+'use native';
+
+import { RuntimeFailure } from './failure.js';
+import { Value } from './value.js';
+
+export class NumericOperand
+{
+    static of(value: Value): number
+    {
+        // (a number, the usual case, is read from the word alone, as `Value.toNumber` does: written out, as nothing is inlined from another module)
+        const bits = bitcast<u64>(value);
+        if (bits >= (562949953421312 as u64))
+            return bitcast<number>(bits - (562949953421312 as u64));
+        return NumericOperand.converted(value);
+    }
+
+    /** (on its own: in the function above it would cost the usual case eleven instructions) */
+    private static converted(value: Value): number
+    {
+        const primitive = Value.isObjectTag(Value.tagOf(value)) ? Value.toPrimitive(value, "number") : value;
+        if (Value.tagOf(primitive) === 14)
+            RuntimeFailure.typeError("Cannot mix BigInt and other types, use explicit conversions");
+        return Value.toNumberValue(primitive);
+    }
+}

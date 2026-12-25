@@ -1,4 +1,4 @@
-import { boxingEnabled, boxValue, callValueFunction, isValuePointer, valuePointer } from '../../llvm/plugins/value-emit.js';
+import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, isValuePointer, valuePointer } from '../../llvm/plugins/value-emit.js';
 import { ensureFunctionDeclared } from '../../llvm/plugins/statements/vtable.js';
 import { coerceNumeric } from '../../llvm/numeric-coerce.js';
 import { emitNumberBitOp, emitPower } from '../../llvm/int32.js';
@@ -55,7 +55,15 @@ function emitScalar(context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMI
     // a boxed operand (`number | undefined`, `any`) is a number here, not a word: `undefined < 1` is false, and `2 * x` keeps the fraction of `x`
     if (!kind.equality && boxingEnabled(context)
         && (isValuePointer(left.type) || isValuePointer(right.type)))
+    {
         operandType = f64Type;
+        // (`x++` is `x - -1`, which steps a BigInt too; a relation accepts the mix)
+        if (!kind.ordering && isValuePointer(left.type) !== isValuePointer(right.type) && !(expression as { steps?: boolean }).steps)
+        {
+            left = besideNumber(context, left);
+            right = besideNumber(context, right);
+        }
+    }
     if (!operandType)
         return context.reportRecoverableError(`Unable to determine operand type for '${expression.operator}'`, expression.loc);
 
@@ -93,6 +101,12 @@ function emitScalar(context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMI
         return context.reportRecoverableError(`Unable to determine result type for '${expression.operator}'`, expression.loc);
 
     return kind.emit({ context, expression, left, right, operandType, resultType, coercedLeft: coercedLeftValue, coercedRight: rightValue });
+}
+
+/** an operand only known at run time, where the other one is a number: a BigInt is refused there */
+function besideNumber(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMIRValue
+{
+    return isValuePointer(value.type) ? callBoxRuntime(context, 'NumericOperand.of', [value], f64Type) : value;
 }
 
 /** `Value.order` of the two boxes, then the relation against 0 (false for the NaN of an unordered pair) */

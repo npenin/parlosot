@@ -30,6 +30,7 @@ export function stepBy(step: 1 | -1, postfix: boolean)
                 operator: adds ? '+' : '-',
                 left: operand,
                 right: new ConstantExpression(adds ? 1 : -step),
+                steps: true,
                 loc,
             } as unknown as Located & BinaryExpression<ExpressionLite>,
             loc,

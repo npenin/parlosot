@@ -439,6 +439,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] Seen on the way, older: an `Int8Array` takes 8 bytes for each element and reads `undefined` (`RawPointer<i8>` is `i8*`, the compiler's pointer to anything); `Uint8Array.from` /
     `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` was empty (done, `any-spread.ts`).
   - [x] `2 * x` with `x` held as `any` read it as an integer (0 for 0.5), as did `/`, `-` and `%` with a whole number on the left (2026-12-25, `scalar.ts`, `any-arithmetic.test.ts`).
+    A BigInt held as `any` beside a number is a TypeError (`numeric-operand.tsn`), at no cost for a number.
+  - [ ] Older: two BigInts both held as `any` are computed as numbers, and so are `x++` and `-x` of one: `typeof (a * b)` is `number`, and digits are lost above 2^53.
   - [ ] Older: in JavaScript, `f('x', ...[1, 2])` with `function f(...a)` gives `1.0000000000000002`, `f(0, ...[1, 2])` gives `undefined`s, and `f(1, ...['a'])` crashes: the rest array takes
     its element type from the first argument (`emitRestArray`), and spread elements are not converted to it.
   - [ ] Older: `f(...x)` where `f` is itself held as `any` passes the array as one argument: the call counts its arguments when it is compiled.

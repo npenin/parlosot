@@ -105,6 +105,7 @@ import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.
 const runtimeSource = (file: string): string => runtimeFile(file);
 registerRuntimeModule('JSObject', runtimeSource('js-object.tsn'));
 registerRuntimeModule('Value', runtimeSource('value.tsn'));
+registerRuntimeModule('NumericOperand', runtimeSource('numeric-operand.tsn'));
 registerRuntimeModule('Symbol', runtimeSource('value.tsn'));
 registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
 registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
