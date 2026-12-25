@@ -347,7 +347,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A method read off a value held as `any` (`m.get`, `[].push`, `"a".trim`) is the one of its prototype, for a program that names that prototype
     somewhere (2026-12-25, `src/test/selfhost/instance-method-values.test.ts`); any other program still gets the refusal by name.
   - [x] `forEach` of a `Map` or a `Set` skipped an entry when its callback deleted one, typed and through `any` (2026-12-25, `collection-walk.tsn`,
-    `src/test/selfhost/collection-each-changes.test.ts`): `delete` and `clear` write down what they remove, and each walk catches up.
+    `src/test/selfhost/collection-each-changes.test.ts`): entries get numbers at the first removal after a walk, and a walk finds its place by them (`entry-order.tsn`).
   - [x] `for..of` over a `Map` or a `Set`, or over its `keys()`, `values()` or `entries()` written in the loop, walked a copy: it visited deleted entries and missed added ones.
     It walks the collection itself, typed, through `any` and in a generator (2026-12-25, `collection-loop.ts`, `collection-walk.tsn`,
     `src/test/selfhost/for-of-collection-changes.test.ts`). A loop left early leaves nothing behind.
@@ -421,8 +421,17 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `undefined` (booleans, structs) allow no gap: a TypeError. `src/test/selfhost/array-writes-past-end.test.ts`.
   - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write to it is a RangeError, as is an index of
     268435456 or more (arrays are dense).
+  - [ ] A `Map` or `Set` that was walked and is then used as a queue costs 26% to 30% more instructions (1 and 10 live entries, without `-O`): each removal also shifts the numbers of the
+    entries (`entry-order.tsn`). Not shifting the list when the first entry goes would lower it. Collections never walked, or never deleted from, pay nothing.
+  - [ ] Older: `const m: any = make()` (or `make() as any`) where `make` returns a `Map` or a `Set`: the call is emitted as if it returned an `any`, so the value is not wrapped and
+    `m.size` is `undefined`. Through a typed variable, a later assignment or an argument it is right.
   - [ ] Older: a `Map` held as `any` that is used as a queue (`q.set(i, i); q.delete(i - 1)`) keeps about 150 bytes a round, with the collector and without a loop
     over it (137 MB after 900,000 rounds). A typed one stays at 3 MB.
+  - [ ] With `-O` the check of a write (`array-grow.ts`) costs 12.9% more cycles on `for (i < n) a[i] = i + r`, whose body is ten instructions (`439ebed6` to `0ae4183b`, medians of 7 runs:
+    10.93 to 12.33 billion cycles); 0% to 1.3% on three other loops, and a bubble sort takes 10% less. A length kept in a register would leave 4.6%, marking the slow call `cold` gives nothing.
+  - [ ] An idea to lower it, not built: check once before the loop, and run a loop without checks when the whole range is inside the array, the checked one otherwise. More code for each loop.
+  - [ ] Tell LLVM (`!tbaa`) that an element never overlaps an array's own length and data pointer: 41% fewer cycles on that loop (10.92 to 6.42 billion, it is vectorized). Measured on
+    the loop without the check only, by editing its IR; with the check inside the loop it gains nothing there, so it goes with the entry above.
   - [ ] Older: `console.log(a[7])` past the end of a `number[]` prints `NaN`, and `join` writes `undefined` for a missing element, where JavaScript writes nothing.
   - [ ] Older: reading past the end of an array of structs stops the program (a null address), and such an array held as `any` does not say what it holds:
     `u[0] as Point` reads wrong, and a write of anything is accepted.
