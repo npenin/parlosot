@@ -7,54 +7,19 @@ import { ECMAScriptString } from './string.js';
 import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { AnySort } from './any-sort.js';
+import { ArrayMembers } from './array-members.js';
 import { FunctionObject, JSObject, PropertyAccessor } from './js-object.js';
+import { MemberCall } from './member-call.js';
 import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
-import { Value, Symbol, SlotValues } from './value.js';
+import { StringMembers } from './string-members.js';
+import { Value, Symbol } from './value.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
 
 // `x.name` and `x.name(..)` where `x` is `any`: only the value knows what it is. A plain object has its own properties
 // (the compiler calls those itself); everything else gets its built-in members here.
-
-function argument(args: any[], index: number): Value
-{
-    return index < args.length ? args[index] as Value : undefined as Value;
-}
-
-function integer(args: any[], index: number, missing: number): number
-{
-    const value = argument(args, index);
-    return Value.tagOf(value) === 0 ? missing : Value.toNumber(value);
-}
-
-/** a position counted from the end when negative, kept within `0 .. length` */
-function position(args: any[], index: number, length: number, missing: number): number
-{
-    let at = integer(args, index, missing);
-    if (at < 0)
-        at = length + at;
-    if (at < 0)
-        return 0;
-    return at > length ? length : at;
-}
-
-function text(args: any[], index: number): ECMAScriptString
-{
-    return Value.toString(argument(args, index)) as unknown as ECMAScriptString;
-}
-
-function boxText(value: ECMAScriptString): Value
-{
-    return Value.fromPointer(3, value as ptr);
-}
-
-function boxArray(items: any[]): Value
-{
-    return Value.fromPointer(8, items as ptr);
-}
 
 // the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
 export function isMethodOf(name: string, methods: string): boolean
@@ -73,39 +38,6 @@ export const regExpMethods = "constructor exec test toString";
 function noValueYet(name: string, kind: string): Error
 {
     return new Error("Reading the method '" + name + "' of " + kind + " as a value is not supported yet");
-}
-
-function notAFunction(name: string): Error
-{
-    return new TypeError(name + " is not a function");
-}
-
-/** `value` as a slot of an array whose header says `shape`: a typed array cannot hold anything else */
-function slotFor(shape: number, value: Value): JSValue
-{
-    if (!SlotValues.fits(shape, value))
-        throw new Error("a typed array, Map or Set held as 'any' cannot take a value of another type");
-    return SlotValues.slot(shape, value);
-}
-
-function indexIn(items: ECMAScriptArray<JSValue>, wanted: Value): number
-{
-    return SlotValues.indexIn(items, wanted);
-}
-
-function joined(items: ECMAScriptArray<JSValue>, separator: string): string
-{
-    return Value.joined(items, separator, undefined);
-}
-
-function copy(items: ECMAScriptArray<JSValue>, from: number, to: number): any[]
-{
-    return SlotValues.copy(items, from, to);
-}
-
-function removeAt(items: ECMAScriptArray<JSValue>, index: number): void
-{
-    SlotValues.removeAt(items, index);
 }
 
 /** the array index `name` reads as (digits, no leading zero), else -1 */
@@ -204,7 +136,7 @@ export class AnyMembers
     static callable(value: any, name: ptr): ptr
     {
         if (Value.tagOf(value as Value) !== 5)
-            throw notAFunction(ObjectRuntime.fromKey(name) as unknown as string);
+            throw MemberCall.notAFunction(ObjectRuntime.fromKey(name) as unknown as string);
         return Value.toPointer(value as Value);
     }
 
@@ -487,7 +419,7 @@ export class AnyMembers
         {
             const held = readBagProperty(value as Value, name);
             if (Value.tagOf(held) !== 5)
-                throw notAFunction(method);
+                throw MemberCall.notAFunction(method);
             const given: any[] = [value];
             for (let i = 0; i < args.length; i++)
                 given.push(args[i]);
@@ -497,20 +429,20 @@ export class AnyMembers
         if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")
             return AnyMembers.onObject(value, name, method, args);
         if (method === "toString" && tag !== 8)
-            return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
+            return MemberCall.boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);
         if (tag === 5 && (method === "call" || method === "apply" || method === "bind"))
             return AnyMembers.onFunction(value, method, args);
         if (tag === 8)
-            return AnyMembers.onArray(pointer as ECMAScriptArray<JSValue>, method, args);
+            return ArrayMembers.call(pointer as ECMAScriptArray<JSValue>, method, args);
         if (tag === 3)
-            return AnyMembers.onString(pointer as ECMAScriptString, method, args);
+            return StringMembers.call(pointer as ECMAScriptString, method, args);
         const members = Value.membersOf(value as Value);
         if (members && members.hasMethod(method))
             return members.call(value, method, args);
         if (method === "valueOf" || method === "toLocaleString")
             return AnyMembers.onObject(value, name, method, args);
-        throw notAFunction(method);
+        throw MemberCall.notAFunction(method);
     }
 
     /** `value.name(args)` for a method of `Object.prototype`, `value` having no function of that name */
@@ -519,20 +451,20 @@ export class AnyMembers
         const tag = Value.tagOf(value as Value);
         // (a property of that name which is no function hides the built-in)
         if (tag === 4 && (Value.toPointer(value as Value) as JSObject).has(name))
-            throw notAFunction(method);
+            throw MemberCall.notAFunction(method);
         if (method === "valueOf")
             return value;
         if (method === "toLocaleString")
         {
             // (a number's is written for a locale: not supported)
             if (tag === 2)
-                throw notAFunction(method);
+                throw MemberCall.notAFunction(method);
             // the object's own `toString`, if it brings one
             if (AnyMembers.isOwnCall(value, ObjectRuntime.keyOf("toString" as unknown as Value)))
                 return AnyMembers.onFunction(Value.fromBits((Value.toPointer(value as Value) as JSObject).get(ObjectRuntime.keyOf("toString" as unknown as Value))), "call", [value]);
-            return boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
+            return MemberCall.boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
         }
-        const argued = argument(args, 0);
+        const argued = MemberCall.argument(args, 0);
         if (method === "isPrototypeOf")
         {
             if (tag !== 4 || Value.tagOf(argued) !== 4)
@@ -550,12 +482,12 @@ export class AnyMembers
     /** `fn.call(receiver, ...args)` / `fn.apply(receiver, list)` / `fn.bind(receiver, ...args)` where `fn` is only known at run time */
     private static onFunction(fn: any, method: string, args: any[]): any
     {
-        const receiver = argument(args, 0) as any;
+        const receiver = MemberCall.argument(args, 0) as any;
         let list: any[] = [];
         if (method === "apply")
         {
-            if (args.length > 1 && Value.tagOf(argument(args, 1)) === 8)
-                list = Value.toPointer(argument(args, 1)) as ECMAScriptArray<JSValue> as ptr as any[];
+            if (args.length > 1 && Value.tagOf(MemberCall.argument(args, 1)) === 8)
+                list = Value.toPointer(MemberCall.argument(args, 1)) as ECMAScriptArray<JSValue> as ptr as any[];
         }
         else
             for (let i = 1; i < args.length; i++)
@@ -580,14 +512,14 @@ export class AnyMembers
         }
         if (list.length > 8)
             throw new Error("Calling a function value with more than 8 arguments through call, apply or bind is not supported yet");
-        const a = argument(list, 0) as any;
-        const b = argument(list, 1) as any;
-        const c = argument(list, 2) as any;
-        const d = argument(list, 3) as any;
-        const e = argument(list, 4) as any;
-        const f = argument(list, 5) as any;
-        const g = argument(list, 6) as any;
-        const h = argument(list, 7) as any;
+        const a = MemberCall.argument(list, 0) as any;
+        const b = MemberCall.argument(list, 1) as any;
+        const c = MemberCall.argument(list, 2) as any;
+        const d = MemberCall.argument(list, 3) as any;
+        const e = MemberCall.argument(list, 4) as any;
+        const f = MemberCall.argument(list, 5) as any;
+        const g = MemberCall.argument(list, 6) as any;
+        const h = MemberCall.argument(list, 7) as any;
         if (((flags / (4 as u32)) % (2 as u32)) !== (0 as u32))
             tsn_set_this(Value.toSlot(receiver as Value) as ptr);
         // (the exact number: a rest parameter takes every argument it is given)
@@ -631,215 +563,5 @@ export class AnyMembers
         Object.defineProperty(made, "name", { value: boundName, configurable: true });
         Object.defineProperty(made, "length", { value: boundLength, configurable: true });
         return made;
-    }
-
-    private static onArray(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
-    {
-        const shape = items.kinds();
-        const length = items.length as number;
-        if (method === "push")
-        {
-            for (let i = 0; i < args.length; i++)
-                items.push(slotFor(shape, argument(args, i)));
-            return Value.fromNumber(items.length as number);
-        }
-        if (method === "pop" || method === "shift")
-        {
-            if (length === 0)
-                return undefined;
-            const at = method === "pop" ? length - 1 : 0;
-            const removed = Value.element(items, at);
-            removeAt(items, at);
-            return removed;
-        }
-        if (method === "at")
-        {
-            let at = integer(args, 0, 0);
-            if (at < 0)
-                at = length + at;
-            return at < 0 || at >= length ? undefined : Value.element(items, at);
-        }
-        if (method === "indexOf")
-            return Value.fromNumber(indexIn(items, argument(args, 0)));
-        if (method === "includes")
-            return Value.fromBoolean(indexIn(items, argument(args, 0)) >= 0);
-        if (method === "join" || method === "toString")
-        {
-            const separator = method === "join" && args.length > 0 ? Value.toString(argument(args, 0)) : ",";
-            return boxText(joined(items, separator) as unknown as ECMAScriptString);
-        }
-        // `[Symbol.iterator]()`: the array itself
-        if (method === "__iterator")
-            return Value.fromPointer(8, items as ptr);
-        if (method === "slice")
-            return boxArray(copy(items, position(args, 0, length, 0), position(args, 1, length, length)));
-        if (method === "concat")
-        {
-            const result = copy(items, 0, length);
-            for (let i = 0; i < args.length; i++)
-            {
-                const other = argument(args, i);
-                if (Value.tagOf(other) !== 8)
-                    result.push(other);
-                else
-                {
-                    const list = Value.toPointer(other) as ECMAScriptArray<JSValue>;
-                    for (let j = 0; j < list.length; j++)
-                        result.push(Value.element(list, j));
-                }
-            }
-            return boxArray(result);
-        }
-        if (method === "reverse")
-        {
-            const slots = items as ptr as JSValue[];
-            for (let i = 0; i < length - 1 - i; i++)
-            {
-                const first = slots[i];
-                slots[i] = slots[length - 1 - i];
-                slots[length - 1 - i] = first;
-            }
-            return Value.fromPointer(8, items as ptr);
-        }
-        if (method === "forEach" || method === "map" || method === "filter" || method === "some" || method === "every"
-            || method === "find" || method === "findIndex")
-            return AnyMembers.visit(items, method, args);
-        if (method === "reduce")
-        {
-            const combine: any = args[0];
-            let first = 0;
-            let total: any = argument(args, 1);
-            if (args.length < 2)
-            {
-                if (length === 0)
-                    throw new Error("Reduce of empty array with no initial value");
-                total = Value.element(items, 0);
-                first = 1;
-            }
-            for (let i = first; i < items.length; i++)
-                total = combine(total, Value.element(items, i), Value.fromNumber(i), Value.fromPointer(8, items as ptr));
-            return total;
-        }
-        if (method === "sort")
-        {
-            AnySort.sort(items, argument(args, 0));
-            return Value.fromPointer(8, items as ptr);
-        }
-        if (method === "valueOf")
-            return Value.fromPointer(8, items as ptr);
-        throw notAFunction(method);
-    }
-
-    /** the methods that hand each element to a callback */
-    private static visit(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
-    {
-        const callback: any = argument(args, 0);
-        const array = Value.fromPointer(8, items as ptr);
-        const results: any[] = [];
-        const length = items.length as number;
-        for (let i = 0; i < length && i < items.length; i++)
-        {
-            const element = Value.element(items, i);
-            const result: any = callback(element, Value.fromNumber(i), array);
-            if (method === "map")
-                results.push(result);
-            else if (method === "filter")
-            {
-                if (Value.truthy(result as Value))
-                    results.push(element);
-            }
-            else if (method === "some" || method === "every")
-            {
-                if (Value.truthy(result as Value) === (method === "some"))
-                    return Value.fromBoolean(method === "some");
-            }
-            else if (method !== "forEach" && Value.truthy(result as Value))
-                return method === "find" ? element : Value.fromNumber(i);
-        }
-        if (method === "map" || method === "filter")
-            return boxArray(results);
-        if (method === "some" || method === "every")
-            return Value.fromBoolean(method === "every");
-        if (method === "findIndex")
-            return Value.fromNumber(0 - 1);
-        return undefined;
-    }
-
-    private static onString(value: ECMAScriptString, method: string, args: any[]): any
-    {
-        const length = value.length as number;
-        if (method === "toUpperCase")
-            return boxText(value.toUpperCase());
-        if (method === "toLowerCase")
-            return boxText(value.toLowerCase());
-        if (method === "trim")
-            return boxText(value.trim());
-        if (method === "trimStart")
-            return boxText(value.trimStart());
-        if (method === "trimEnd")
-            return boxText(value.trimEnd());
-        if (method === "charAt")
-        {
-            const at = integer(args, 0, 0);
-            const from = at < 0 || at >= length ? length : at;
-            const to = from < length ? from + 1 : length;
-            return boxText(value.substring(from as u32, to as u32));
-        }
-        if (method === "slice")
-        {
-            const from = position(args, 0, length, 0);
-            const to = position(args, 1, length, length);
-            return boxText(value.substring(from as u32, (to < from ? from : to) as u32));
-        }
-        if (method === "substring")
-        {
-            let from = integer(args, 0, 0);
-            let to = integer(args, 1, length);
-            if (from < 0)
-                from = 0;
-            if (to < 0)
-                to = 0;
-            return boxText(value.substring(from as u32, to as u32));
-        }
-        if (method === "indexOf")
-        {
-            const found = value.indexOf(text(args, 0)) as number;
-            return Value.fromNumber(found > length ? 0 - 1 : found);
-        }
-        if (method === "includes")
-            return Value.fromBoolean(value.includes(text(args, 0)));
-        if (method === "startsWith")
-            return Value.fromBoolean(value.startsWith(text(args, 0)));
-        if (method === "endsWith")
-            return Value.fromBoolean(value.endsWith(text(args, 0)));
-        if (method === "repeat")
-            return boxText(value.repeat(integer(args, 0, 0) as u32));
-        if (method === "concat")
-        {
-            let result: string = value as unknown as string;
-            for (let i = 0; i < args.length; i++)
-                result = result + Value.toString(argument(args, i));
-            return boxText(result as unknown as ECMAScriptString);
-        }
-        if (method === "replace")
-            return boxText(value.replace(text(args, 0), text(args, 1)));
-        if (method === "replaceAll")
-            return boxText(value.replaceAll(text(args, 0), text(args, 1)));
-        if (method === "split")
-        {
-            const parts: any[] = [];
-            if (args.length === 0)
-                parts.push(boxText(value));
-            else
-            {
-                const found = value.split(text(args, 0));
-                for (let i = 0; i < found.length; i++)
-                    parts.push(boxText(found[i]!));
-            }
-            return boxArray(parts);
-        }
-        if (method === "valueOf" || method === "toLocaleString")
-            return boxText(value);
-        throw notAFunction(method);
     }
 }

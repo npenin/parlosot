@@ -1,0 +1,174 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { AnySort } from './any-sort.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { Error } from './error.js';
+import { MemberCall } from './member-call.js';
+import { ECMAScriptString } from './string.js';
+import { SlotValues, Value } from './value.js';
+
+/** `value` as a slot of an array whose header says `shape`: a typed array cannot hold anything else */
+function slotFor(shape: number, value: Value): JSValue
+{
+    if (!SlotValues.fits(shape, value))
+        throw new Error("a typed array, Map or Set held as 'any' cannot take a value of another type");
+    return SlotValues.slot(shape, value);
+}
+
+function indexIn(items: ECMAScriptArray<JSValue>, wanted: Value): number
+{
+    return SlotValues.indexIn(items, wanted);
+}
+
+function joined(items: ECMAScriptArray<JSValue>, separator: string): string
+{
+    return Value.joined(items, separator, undefined);
+}
+
+function copy(items: ECMAScriptArray<JSValue>, from: number, to: number): any[]
+{
+    return SlotValues.copy(items, from, to);
+}
+
+function removeAt(items: ECMAScriptArray<JSValue>, index: number): void
+{
+    SlotValues.removeAt(items, index);
+}
+
+/** the methods of an array held as `any` */
+export class ArrayMembers
+{
+    static call(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
+    {
+        const shape = items.kinds();
+        const length = items.length as number;
+        if (method === "push")
+        {
+            for (let i = 0; i < args.length; i++)
+                items.push(slotFor(shape, MemberCall.argument(args, i)));
+            return Value.fromNumber(items.length as number);
+        }
+        if (method === "pop" || method === "shift")
+        {
+            if (length === 0)
+                return undefined;
+            const at = method === "pop" ? length - 1 : 0;
+            const removed = Value.element(items, at);
+            removeAt(items, at);
+            return removed;
+        }
+        if (method === "at")
+        {
+            let at = MemberCall.integer(args, 0, 0);
+            if (at < 0)
+                at = length + at;
+            return at < 0 || at >= length ? undefined : Value.element(items, at);
+        }
+        if (method === "indexOf")
+            return Value.fromNumber(indexIn(items, MemberCall.argument(args, 0)));
+        if (method === "includes")
+            return Value.fromBoolean(indexIn(items, MemberCall.argument(args, 0)) >= 0);
+        if (method === "join" || method === "toString")
+        {
+            const separator = method === "join" && args.length > 0 ? Value.toString(MemberCall.argument(args, 0)) : ",";
+            return MemberCall.boxText(joined(items, separator) as unknown as ECMAScriptString);
+        }
+        // `[Symbol.iterator]()`: the array itself
+        if (method === "__iterator")
+            return Value.fromPointer(8, items as ptr);
+        if (method === "slice")
+            return MemberCall.boxArray(copy(items, MemberCall.position(args, 0, length, 0), MemberCall.position(args, 1, length, length)));
+        if (method === "concat")
+        {
+            const result = copy(items, 0, length);
+            for (let i = 0; i < args.length; i++)
+            {
+                const other = MemberCall.argument(args, i);
+                if (Value.tagOf(other) !== 8)
+                    result.push(other);
+                else
+                {
+                    const list = Value.toPointer(other) as ECMAScriptArray<JSValue>;
+                    for (let j = 0; j < list.length; j++)
+                        result.push(Value.element(list, j));
+                }
+            }
+            return MemberCall.boxArray(result);
+        }
+        if (method === "reverse")
+        {
+            const slots = items as ptr as JSValue[];
+            for (let i = 0; i < length - 1 - i; i++)
+            {
+                const first = slots[i];
+                slots[i] = slots[length - 1 - i];
+                slots[length - 1 - i] = first;
+            }
+            return Value.fromPointer(8, items as ptr);
+        }
+        if (method === "forEach" || method === "map" || method === "filter" || method === "some" || method === "every"
+            || method === "find" || method === "findIndex")
+            return ArrayMembers.visit(items, method, args);
+        if (method === "reduce")
+        {
+            const combine: any = args[0];
+            let first = 0;
+            let total: any = MemberCall.argument(args, 1);
+            if (args.length < 2)
+            {
+                if (length === 0)
+                    throw new Error("Reduce of empty array with no initial value");
+                total = Value.element(items, 0);
+                first = 1;
+            }
+            for (let i = first; i < items.length; i++)
+                total = combine(total, Value.element(items, i), Value.fromNumber(i), Value.fromPointer(8, items as ptr));
+            return total;
+        }
+        if (method === "sort")
+        {
+            AnySort.sort(items, MemberCall.argument(args, 0));
+            return Value.fromPointer(8, items as ptr);
+        }
+        if (method === "valueOf")
+            return Value.fromPointer(8, items as ptr);
+        throw MemberCall.notAFunction(method);
+    }
+
+    /** the methods that hand each element to a callback */
+    private static visit(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
+    {
+        const callback: any = MemberCall.argument(args, 0);
+        const array = Value.fromPointer(8, items as ptr);
+        const results: any[] = [];
+        const length = items.length as number;
+        for (let i = 0; i < length && i < items.length; i++)
+        {
+            const element = Value.element(items, i);
+            const result: any = callback(element, Value.fromNumber(i), array);
+            if (method === "map")
+                results.push(result);
+            else if (method === "filter")
+            {
+                if (Value.truthy(result as Value))
+                    results.push(element);
+            }
+            else if (method === "some" || method === "every")
+            {
+                if (Value.truthy(result as Value) === (method === "some"))
+                    return Value.fromBoolean(method === "some");
+            }
+            else if (method !== "forEach" && Value.truthy(result as Value))
+                return method === "find" ? element : Value.fromNumber(i);
+        }
+        if (method === "map" || method === "filter")
+            return MemberCall.boxArray(results);
+        if (method === "some" || method === "every")
+            return Value.fromBoolean(method === "every");
+        if (method === "findIndex")
+            return Value.fromNumber(0 - 1);
+        return undefined;
+    }
+}

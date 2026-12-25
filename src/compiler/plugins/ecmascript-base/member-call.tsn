@@ -1,0 +1,53 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Error, TypeError } from './error.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+/** what the built-in methods called on an `any` share (`receiver.method(args)`): their arguments, converted, and what they give back */
+export class MemberCall
+{
+    static argument(args: any[], index: number): Value
+    {
+        return index < args.length ? args[index] as Value : undefined as Value;
+    }
+
+    static integer(args: any[], index: number, missing: number): number
+    {
+        const value = MemberCall.argument(args, index);
+        return Value.tagOf(value) === 0 ? missing : Value.toNumber(value);
+    }
+
+    /** a position counted from the end when negative, kept within `0 .. length` */
+    static position(args: any[], index: number, length: number, missing: number): number
+    {
+        let at = MemberCall.integer(args, index, missing);
+        if (at < 0)
+            at = length + at;
+        if (at < 0)
+            return 0;
+        return at > length ? length : at;
+    }
+
+    static text(args: any[], index: number): ECMAScriptString
+    {
+        return Value.toString(MemberCall.argument(args, index)) as unknown as ECMAScriptString;
+    }
+
+    static boxText(value: ECMAScriptString): Value
+    {
+        return Value.fromPointer(3, value as ptr);
+    }
+
+    static boxArray(items: any[]): Value
+    {
+        return Value.fromPointer(8, items as ptr);
+    }
+
+    static notAFunction(name: string): Error
+    {
+        return new TypeError(name + " is not a function");
+    }
+}

@@ -9,7 +9,7 @@
  "src/compiler/llvm/plugins/statements/plain-class.ts": 937,
  "src/compiler/llvm/plugins/string-usage.ts": 829,
  "src/compiler/llvm/plugins/type-inference/inferred-type.ts": 512,
- "src/compiler/plugins/ecmascript-base/any-members.tsn": 845,
+ "src/compiler/plugins/ecmascript-base/any-members.tsn": 567,
  "src/compiler/plugins/ecmascript-base/collections.tsn": 799,
  "src/compiler/plugins/ecmascript-base/js-object.tsn": 1625,
  "src/compiler/plugins/ecmascript-base/number.operators.ts": 627,

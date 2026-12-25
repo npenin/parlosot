@@ -1,0 +1,89 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { MemberCall } from './member-call.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+/** the methods of a string held as `any` */
+export class StringMembers
+{
+    static call(value: ECMAScriptString, method: string, args: any[]): any
+    {
+        const length = value.length as number;
+        if (method === "toUpperCase")
+            return MemberCall.boxText(value.toUpperCase());
+        if (method === "toLowerCase")
+            return MemberCall.boxText(value.toLowerCase());
+        if (method === "trim")
+            return MemberCall.boxText(value.trim());
+        if (method === "trimStart")
+            return MemberCall.boxText(value.trimStart());
+        if (method === "trimEnd")
+            return MemberCall.boxText(value.trimEnd());
+        if (method === "charAt")
+        {
+            const at = MemberCall.integer(args, 0, 0);
+            const from = at < 0 || at >= length ? length : at;
+            const to = from < length ? from + 1 : length;
+            return MemberCall.boxText(value.substring(from as u32, to as u32));
+        }
+        if (method === "slice")
+        {
+            const from = MemberCall.position(args, 0, length, 0);
+            const to = MemberCall.position(args, 1, length, length);
+            return MemberCall.boxText(value.substring(from as u32, (to < from ? from : to) as u32));
+        }
+        if (method === "substring")
+        {
+            let from = MemberCall.integer(args, 0, 0);
+            let to = MemberCall.integer(args, 1, length);
+            if (from < 0)
+                from = 0;
+            if (to < 0)
+                to = 0;
+            return MemberCall.boxText(value.substring(from as u32, to as u32));
+        }
+        if (method === "indexOf")
+        {
+            const found = value.indexOf(MemberCall.text(args, 0)) as number;
+            return Value.fromNumber(found > length ? 0 - 1 : found);
+        }
+        if (method === "includes")
+            return Value.fromBoolean(value.includes(MemberCall.text(args, 0)));
+        if (method === "startsWith")
+            return Value.fromBoolean(value.startsWith(MemberCall.text(args, 0)));
+        if (method === "endsWith")
+            return Value.fromBoolean(value.endsWith(MemberCall.text(args, 0)));
+        if (method === "repeat")
+            return MemberCall.boxText(value.repeat(MemberCall.integer(args, 0, 0) as u32));
+        if (method === "concat")
+        {
+            let result: string = value as unknown as string;
+            for (let i = 0; i < args.length; i++)
+                result = result + Value.toString(MemberCall.argument(args, i));
+            return MemberCall.boxText(result as unknown as ECMAScriptString);
+        }
+        if (method === "replace")
+            return MemberCall.boxText(value.replace(MemberCall.text(args, 0), MemberCall.text(args, 1)));
+        if (method === "replaceAll")
+            return MemberCall.boxText(value.replaceAll(MemberCall.text(args, 0), MemberCall.text(args, 1)));
+        if (method === "split")
+        {
+            const parts: any[] = [];
+            if (args.length === 0)
+                parts.push(MemberCall.boxText(value));
+            else
+            {
+                const found = value.split(MemberCall.text(args, 0));
+                for (let i = 0; i < found.length; i++)
+                    parts.push(MemberCall.boxText(found[i]!));
+            }
+            return MemberCall.boxArray(parts);
+        }
+        if (method === "valueOf" || method === "toLocaleString")
+            return MemberCall.boxText(value);
+        throw MemberCall.notAFunction(method);
+    }
+}
