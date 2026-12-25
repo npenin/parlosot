@@ -8,8 +8,8 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
-import type { Type } from './_types.js';
-import { applyFacts, discriminantFact, widen } from './_narrowing.js';
+import { neverType, type Type } from './_types.js';
+import { applyFacts, discriminantFact, widen, type NarrowingFact } from './_narrowing.js';
 import { resolveDeclared } from './interface.js';
 import { declareFromAnyModule } from './_declare.js';
 
@@ -46,6 +46,8 @@ export class TypeInferenceSwitchStatementPlugin
                     }
                 };
 
+                // the kinds that reach the body: its own label and those of the clauses that run into it
+                let reaching: (NarrowingFact<any> | undefined)[] = [];
                 const switchClauses = statement.cases;
                 for (let clauseIndex = 0; clauseIndex < switchClauses.length; clauseIndex++)
                 {
@@ -67,15 +69,20 @@ export class TypeInferenceSwitchStatementPlugin
                         if (test.success)
                             (clause as { pattern: ExpressionLite }).pattern = (test.output ?? comparison) as ExpressionLite;
                     }
-                    const baseKey = key?.slice(0, dot) ?? '';
+                    // (`switch (x?.kind)`: the key reads `x?.kind`, the narrowed value is `x`)
+                    const baseKey = key?.slice(0, dot).replace(/\?$/, '') ?? '';
                     const fact = key && dot > 0 && lit
                         ? discriminantFact(baseKey, TypeInferenceMemberExpressionWalkerPlugin.lookupKeyType(baseKey, context), key.slice(dot + 1), lit, t => resolveDeclared(context, t), false)
                         : undefined;
-                    // an empty body falls through to the next case: the narrowing would be wrong there
+                    reaching.push(fact);
+                    const reached = anyOf(reaching);
+                    if (clause.body.length > 0 && leaves(clause.body[clause.body.length - 1]!))
+                        reaching = [];
+                    // an empty body falls through to the next case: nothing to narrow
                     // every body has its own scope: a guard-clause narrowing in one case must not leak into the next
                     const scoped = clause.body.length > 0;
                     if (scoped)
-                        applyFacts(context, clause as never, fact ? [fact] : [], 'whenTrue');
+                        applyFacts(context, clause as never, reached ? [reached] : [], 'whenTrue');
                     try
                     {
                         inferBody(clause.body);
@@ -103,6 +110,33 @@ export class TypeInferenceSwitchStatementPlugin
             }
         )
 {
+}
+
+/** whether nothing runs from the end of `statement` into the next case */
+function leaves(statement: Statement): boolean
+{
+    const written = statement as { statementKind?: string; statements?: Statement[] };
+    if (written.statementKind === 'block' && written.statements?.length)
+        return leaves(written.statements[written.statements.length - 1]!);
+    return written.statementKind === 'break' || written.statementKind === 'return' || written.statementKind === 'throw' || written.statementKind === 'continue';
+}
+
+/** what holds when one of `facts` does (nothing, when one of them is not known) */
+function anyOf(facts: (NarrowingFact<any> | undefined)[]): NarrowingFact<any> | undefined
+{
+    const first = facts[0];
+    if (!first || facts.length === 1)
+        return first;
+    const members: Type<any>[] = [];
+    for (const fact of facts)
+    {
+        if (!fact)
+            return undefined;
+        for (const member of fact.whenTrue.kind === 'union' ? fact.whenTrue.members : [fact.whenTrue])
+            if (!members.includes(member) && !(member.kind === 'primitive' && member.name === neverType.name))
+                members.push(member);
+    }
+    return { key: first.key, whenTrue: members.length === 1 ? members[0]! : { kind: 'union', members }, whenFalse: first.whenFalse };
 }
 
 /** `any` / `unknown` and unions that mix kinds are tagged boxes at run time: no LLVM `switch` on a pointer */
