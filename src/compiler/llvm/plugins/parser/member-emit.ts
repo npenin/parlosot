@@ -1,6 +1,5 @@
 import { boxedTypeOf, emitBuiltinValue } from '../builtin-values.js';
-import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
-import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
+import { hiddenConstructorArgumentsOf, propertyKeyFunctionOf, templateOf } from '../../../runtime-classes.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
 import type { FunctionType } from '../../../semantic/plugins/type-inference/_types.js';
 import { LLVMEmitPlugin, type CompilerResult, type IEmitPlugin, type ILLVMEmitPlugin, type LLVMOutput, type LLVMTypeInferenceContext } from '../../emit-plugin.js';
@@ -21,6 +20,7 @@ import { boxingEnabled, boxValue, callBoxRuntime, callValueFunction, dynamicMemb
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { erasedSlotType, getActiveSemanticVariableType, getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import { ensureFunctionDeclared, emitMethodCallOn } from '../statements/vtable.js';
+import { staticMethodSymbol } from '../statements/static-method-symbol.js';
 import { definingStaticClass, isBoxedTypeParamName, lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { closurePointer, emitFunctionValue, restShape } from '../statements/closure.js';
@@ -145,7 +145,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         // a static method of a built-in is the runtime function its type names
         const own = this.builtInMethod(expression, context);
         if (own)
-            return this.emitStaticMethodValue(expression, context, source.name, fieldName, own);
+            return this.emitStaticMethodValue(expression, context, `${source.name}.${fieldName}`, own);
         // a built-in class is not registered: its type is what the name was inferred as
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
         const inferred = typeContext ? getSemanticType(typeContext, expression.source as ASTNode as LocatedASTNode) : undefined;
@@ -176,7 +176,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return undefined;
         // (a static method is its function, also in a plain class: the closure on the constructor object expects a receiver)
         if (descriptor.type.kind === 'function' && !cls.staticFields?.has(fieldName))
-            return this.emitStaticMethodValue(expression, context, definer!.name, fieldName, descriptor.type);
+            return this.emitStaticMethodValue(expression, context, staticMethodSymbol(cls, fieldName), descriptor.type);
         const type = context.getType(expression);
         if (!type)
             return context.reportRecoverableError(`Unable to determine type of static '${cls.name}.${fieldName}'`, expression.loc);
@@ -199,7 +199,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
     }
 
     /** `const f = C.method`: a closure around the static method, like a named function used as a value */
-    private emitStaticMethodValue(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext, className: string, method: string, signature: FunctionType<any>): CompilerResult
+    private emitStaticMethodValue(expression: Located & MemberExpression<any, any, any>, context: LLVMCodeGenContext, symbol: string, signature: FunctionType<any>): CompilerResult
     {
         const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext;
         const lower = (type: Type<any>): LLVMIRType | undefined =>
@@ -210,12 +210,12 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const returnType = lower(signature.returnType);
         const parameters = signature.parameters.map(parameter => ({ name: String(parameter.name), type: lower(parameter.type) }));
         if (!returnType || parameters.some(parameter => !parameter.type))
-            return context.reportRecoverableError(`Unable to take '${className}.${method}' as a value`, expression.loc);
+            return context.reportRecoverableError(`Unable to take '${symbol}' as a value`, expression.loc);
         // a built-in static method names the runtime function that implements it
         const implementation = (signature as { implementation?: string }).implementation;
         if (implementation && !declareRuntimeFunction(context, implementation))
             return context.reportRecoverableError(`Runtime function ${implementation} is not available`, expression.loc);
-        return context.pass(emitFunctionValue(context, implementation ?? `${className}.${method}`, returnType, parameters as { name: string; type: LLVMIRType }[], restShape(signature.parameters)));
+        return context.pass(emitFunctionValue(context, implementation ?? symbol, returnType, parameters as { name: string; type: LLVMIRType }[], restShape(signature.parameters)));
     }
 
     /**
