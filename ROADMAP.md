@@ -433,6 +433,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] Tell LLVM (`!tbaa`) that an element never overlaps an array's own length and data pointer: 41% fewer cycles on that loop (10.92 to 6.42 billion, it is vectorized). Measured on
     the loop without the check only, by editing its IR; with the check inside the loop it gains nothing there, so it goes with the entry above.
   - [ ] Older: `console.log(a[7])` past the end of a `number[]` prints `NaN`, and `join` writes `undefined` for a missing element, where JavaScript writes nothing.
+  - [x] `new Uint8Array(x)` where `x` is no length and no buffer (2026-12-25, `typed-array-argument.ts`, `typed-array-source.tsn`, `src/test/selfhost/typed-array-sources.test.ts`): an
+    array was read as a buffer, a `Set` crashed, and another typed array shared its memory. The elements of an array, a typed array, an iterable or an object with a `length` are copied
+    and converted, typed and through `any`; a negative length held as `any` is a RangeError.
+  - [ ] Seen on the way, older: an `Int8Array` takes 8 bytes for each element and reads `undefined` (`RawPointer<i8>` is `i8*`, the compiler's pointer to anything); `Uint8Array.from` /
+    `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` is empty; a native object without members held as `any`
+    is taken for a buffer.
   - [ ] Older: reading past the end of an array of structs stops the program (a null address), and such an array held as `any` does not say what it holds:
     `u[0] as Point` reads wrong, and a write of anything is accepted.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).

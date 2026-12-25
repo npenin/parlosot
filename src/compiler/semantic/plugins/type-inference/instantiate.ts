@@ -18,6 +18,7 @@ import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
 import { ConstantExpression, MemberExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { widen } from './_narrowing.js';
 import { protocolElementType } from './for-statement.js';
+import { bufferForElements } from '../../../plugins/ecmascript-base/typed-array-argument.js';
 import { iterableAsArray } from '../../../plugins/ecmascript-base/collection-argument.js';
 
 /** `new RegExp(re, flags)` and `RegExp(re)` copy the pattern of an existing expression: `RegExp(re.source, flags)` */
@@ -146,19 +147,27 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
             }
             // `new Set(set)` / `new Map(map)`: the constructors take an array, so the collection is handed over as its `values()` / `entries()`
             const copied = templateOf(String(constructed.name ?? constructed.value));
+            const infer = (node: ExpressionLite): ExpressionLite =>
+            {
+                const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
+                augmentResults(context, result);
+                return (result.output ?? node) as ExpressionLite;
+            };
             if ((copied === 'Map' || copied === 'Set') && expression.callExpression.arguments.length === 1)
             {
                 const data = expression.callExpression.arguments[0] as unknown as ExpressionLite;
-                const infer = (node: ExpressionLite): ExpressionLite =>
-                {
-                    const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
-                    augmentResults(context, result);
-                    return (result.output ?? node) as ExpressionLite;
-                };
                 const asArray = collectionAsArray(data, context.getType(data), context, infer)
                     ?? iterableAsArray(data, context.getType(data), () => iteratedElement(context.getType(data), context, data), copied, context, infer);
                 if (asArray)
                     expression.callExpression.arguments[0] = asArray as never;
+            }
+            else if (!expression.callExpression.source && expression.callExpression.arguments.length)
+            {
+                const first = expression.callExpression.arguments[0] as unknown as ExpressionLite;
+                const buffer = bufferForElements(context.lookupVariable(String(constructed.name ?? constructed.value))?.type, first, context.getType(first), context, infer,
+                    () => collectionAsArray(first, context.getType(first), context, infer));
+                if (buffer)
+                    expression.callExpression.arguments[0] = buffer as never;
             }
             if (specializesClass)
             {

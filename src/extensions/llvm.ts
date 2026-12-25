@@ -110,6 +110,7 @@ registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
 registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('AnyIteration', runtimeSource('any-iteration.tsn'));
+registerRuntimeModule('TypedArraySource', runtimeSource('typed-array-source.tsn'));
 registerRuntimeModule('Structural', runtimeSource('structural.tsn'));
 registerRuntimeModule('ForeignMembers', runtimeSource('foreign-members.tsn'));
 registerRuntimeModule('NativeNames', runtimeSource('native-names.tsn'));
