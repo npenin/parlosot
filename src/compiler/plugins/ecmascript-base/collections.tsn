@@ -345,7 +345,7 @@ export native class Map<K, V>
     // how the slots read as values (`any`: collection-members.tsn; -1: not known, they are values already)
     keyShape: number;
     valueShape: number;
-    // only once there are more than a few keys
+    // only once there are more than a few keys (dropped by a write through `any`, collection-members.tsn)
     private index: KeyIndex;
 
     // `entries` are written by the program (`new Map(pairs)`), the rest is added by the compiler from the type arguments

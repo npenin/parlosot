@@ -88,6 +88,7 @@ function mapMember(self: any, method: string, args: any[]): any
             SlotValues.removeAt(keys, at);
             SlotValues.removeAt(values, at);
             map.size = map.size - 1;
+            map.index = undefined as ptr;
             return Value.fromBoolean(true);
         }
         const slot = slotOf(map.valueShape, SlotValues.argument(args, 1));
@@ -96,6 +97,7 @@ function mapMember(self: any, method: string, args: any[]): any
             keys.push(slotOf(map.keyShape, key));
             values.push(slot);
             map.size = map.size + 1;
+            map.index = undefined as ptr;
         }
         else
             (values as ptr as JSValue[])[at] = slot;
@@ -109,6 +111,7 @@ function mapMember(self: any, method: string, args: any[]): any
             values.pop();
             map.size = map.size - 1;
         }
+        map.index = undefined as ptr;
         return undefined;
     }
     if (method === "keys")
@@ -144,6 +147,7 @@ function setMember(self: any, method: string, args: any[]): any
         {
             values.push(slotOf(set.valueShape, wanted));
             set.size = set.size + 1;
+            set.index = undefined as ptr;
         }
         return Value.fromPointer(11, target);
     }
@@ -154,6 +158,7 @@ function setMember(self: any, method: string, args: any[]): any
             return Value.fromBoolean(false);
         SlotValues.removeAt(values, at);
         set.size = set.size - 1;
+        set.index = undefined as ptr;
         return Value.fromBoolean(true);
     }
     if (method === "clear")
@@ -163,6 +168,7 @@ function setMember(self: any, method: string, args: any[]): any
             values.pop();
             set.size = set.size - 1;
         }
+        set.index = undefined as ptr;
         return undefined;
     }
     // `values()`, `keys()` and `[Symbol.iterator]()`
