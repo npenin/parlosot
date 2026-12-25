@@ -115,7 +115,7 @@
  "src/compiler/llvm/plugins/statements/plain-class.ts 'object' (type)": 2,
  "src/compiler/llvm/plugins/statements/plain-class.ts 'string' (type)": 1,
  "src/compiler/llvm/plugins/statements/plain-class.ts 'undefined' (type)": 2,
- "src/compiler/llvm/plugins/statements/try-emit.ts 'pop' (method)": 3,
+ "src/compiler/llvm/plugins/statements/try-emit.ts 'pop' (method)": 2,
  "src/compiler/llvm/plugins/statements/try-emit.ts 'push' (method)": 2,
  "src/compiler/llvm/plugins/string-usage.ts 'ECMAScriptString' (runtime class)": 4,
  "src/compiler/llvm/plugins/string-usage.ts 'Map' (runtime class)": 3,

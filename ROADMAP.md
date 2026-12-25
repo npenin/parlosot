@@ -357,6 +357,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `_setjmp` / `_longjmp` (2026-12-25, `src/shared/exception-jumps.ts`, `src/test/exception-jumps.test.ts`): about 830 and 900. The driver renames both in the IR text of every module, as
     it does for the collector's allocator, so WebAssembly (where they are imports from `env`) and the IR written without `--arch` keep `setjmp` / `longjmp`.
     Not run: Linux, glibc and musl (both provide the pair).
+  - [x] The `finally` of a `try` did not run when its `catch` body threw, and one that always returns did not compile without a `catch` (2026-12-25, `try-emit.ts`,
+    `src/test/selfhost/catch-throws-finally.test.ts`).
   - [ ] An `--object` whose program makes an `Error` (`throw new Error("x")`) crashes when a C program calls it (macOS; `throw "x"` works): a runtime module's initialiser
     (`TypedArray$u8.constructor`, called before `main`) reads what another one has not set yet. Two such objects do not link together either: each defines the runtime.
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
