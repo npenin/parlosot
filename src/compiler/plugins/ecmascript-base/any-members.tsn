@@ -367,6 +367,12 @@ export class AnyMembers
         return JSObject.create(undefined as JSObject);
     }
 
+    /** `fn(...list)` */
+    static spread(fn: any, receiver: any, list: any[]): any
+    {
+        return FunctionMembers.invoke(fn, receiver, list);
+    }
+
     /** `value.name(args)` for anything that is not a function held by a plain object */
     static call(value: any, name: ptr, args: any[]): any
     {

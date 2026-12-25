@@ -779,7 +779,7 @@ export function emitPlainClassSupport(
                 continue;
             // a closure flagged as a method: called through a property it receives the receiver as `this`
             // (the `__get_x` / `__set_x` halves too: a read of `x` through a class the compiler knows calls them by name)
-            const closure = emitMethodClosure(context, { name: fn.name, returnType: fn.returnType, parameters: fn.parameters });
+            const closure = emitMethodClosure(context, { name: fn.name, returnType: fn.returnType, parameters: fn.parameters }, (cls.instanceType as { properties?: Map<PropertyKey, { type: unknown }> }).properties?.get(method)?.type);
             call(context, 'JSObject.defineOwn', [prototype, emitKey(context, method), toPropertySlot(context, closure), methodAttributes]);
         }
         // `get x()` / `set x(v)`: the accessor property `x`, which any read or write of `x` finds (also where the class is not known)

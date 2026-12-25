@@ -17,7 +17,7 @@ import { bytePointer, closureSize, closureStruct, closurePointer, returnKindOf, 
 export { slotName } from './closure-entry.js';
 export { restShape } from './closure-rest.js';
 import { cast, emitSlotEntry, slotName } from './closure-entry.js';
-import { callEntry, callEntryOneByOne, restFlag } from './closure-rest.js';
+import { callEntry, callEntryOneByOne, restFlag, restShape } from './closure-rest.js';
 import { closureHeader } from '../../object-header.js';
 
 export function ensureClosureType(context: LLVMCodeGenContext): void
@@ -392,10 +392,10 @@ function emitOneFunctionValue(context: LLVMCodeGenContext, symbol: string, usesT
     return load();
 }
 
-/** a method (`Foo.m(this, ...)`) as a closure object for a class prototype: called through a property it receives the receiver as `this` */
-export function emitMethodClosure(context: LLVMCodeGenContext, fn: { name: string; returnType: LLVMIRType; parameters: { name: string; type: LLVMIRType }[] }): LLVMIRValue
+/** a method (`Foo.m(this, ...)`) as a closure object for a class prototype: called through a property it receives the receiver as `this`; `signature`: its type */
+export function emitMethodClosure(context: LLVMCodeGenContext, fn: { name: string; returnType: LLVMIRType; parameters: { name: string; type: LLVMIRType }[] }, signature?: unknown): LLVMIRValue
 {
-    return emitClosure(context, fn, [], true);
+    return emitClosure(context, fn, [], true, restShape((signature as { parameters?: { rest?: boolean }[] } | undefined)?.parameters ?? []));
 }
 
 

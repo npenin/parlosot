@@ -162,8 +162,14 @@ const objectAttributeFunctions = new Set(['defineProperty', 'getOwnPropertyDescr
  * A call through `(...args: any[]) => any`: the callee's real shape is in its closure flags. A callee with a packed `...rest` parameter gets
  * the trailing arguments collected into an array, any other callee gets them one by one (missing ones as null, extra ones ignored).
  */
-export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, given: LLVMIRValue[], receiver?: LLVMIRValue): LLVMIRValue | undefined
+export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, given: LLVMIRValue[], receiver?: LLVMIRValue, spread: Set<LLVMIRValue> = new Set()): LLVMIRValue | undefined
 {
+    // `f(...xs)`: how many arguments there are is known at run time only
+    if (spread.size)
+    {
+        const self = receiver ? boxValue(context, receiver)! : undefinedFor(valuePointer);
+        return callBoxRuntime(context, 'AnyMembers.spread', [boxValue(context, closure)!, self, emitRestArray(context, given, spread, valuePointer)], valuePointer);
+    }
     // the callee was compiled for its parameter types: each argument is checked against what the closure says it takes
     const args = dynamicChecks(context) ? given.map((value, index) => callBoxRuntime(context, 'AnyMembers.argument',
         [asPointer(context, closure, bytePointer), { kind: 'const-float', value: index, type: f64Type }, value], valuePointer)) : given;
@@ -1053,20 +1059,6 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 actualValue = coerced;
             }
 
-            // const importMap = getStdlibImportMap(context);
-            // const importInfo = importMap?.get(methodName);
-            // const paramType = importInfo?.params?.[argValues.length];
-            // const expectsCString = typeof paramType === 'string' && paramType.includes('i8*');
-            // const isStringLiteral = arg instanceof ConstantExpression && typeof arg.value === 'string';
-            // const isStringValue = isStringLiteral || (context.getType(arg)?.internalType?.includes('%class.ECMAScriptString') ?? false);
-            // if (expectsCString && isStringValue)
-            // {
-            //     const conversionResult = context.nextSSA();
-            //     context.emit(`${conversionResult} = call i8* @__ecmascript_string_to_cstring(%class.ECMAScriptString* ${argValue})`);
-            //     actualValue = conversionResult;
-            //     argType = 'i8*';
-            // }
-
             argValues.push(actualValue);
         }
 
@@ -1283,13 +1275,13 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             if (!emitted?.success || !emitted.output || !isValue(emitted.output))
                 return emitted ?? context.reportRecoverableError(`Failed to emit argument ${i}`, expression.loc);
             let value = emitted.output;
+            if (isSpreadArgument(expression.arguments[i]))
+                spreadValues.add(value);
             if (box || foreign)
-                boxes.push(isValuePointer(value.type) ? value : convertArgument(context, concreteForSlot(context, value, getSemanticType(typeContext, argument)), valuePointer));
+                boxes.push(isValuePointer(value.type) || spreadValues.has(value) ? value : convertArgument(context, concreteForSlot(context, value, getSemanticType(typeContext, argument)), valuePointer));
             if (restIndex >= 0 && i >= restIndex)
             {
-                if (isSpreadArgument(expression.arguments[i]))
-                    spreadValues.add(value);
-                else
+                if (!spreadValues.has(value))
                     value = concreteForSlot(context, value, getSemanticType(typeContext, argument));
                 restValues.push(value);
                 continue;
@@ -1311,18 +1303,18 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         }
         const callHeld = () => callClosure(context, closure!, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), asPointer(context, object, jsObjectPointer), restIndex < 0 ? args.length : undefined);
         // (on an object seen as `any`, nothing says what the function takes: called as a value of unknown type)
-        const result = box ? this.emitBoxedCall(context, box, name, boxes, returnType, () =>
+        const result = box ? this.emitBoxedCall(context, box, name, boxes, spreadValues, returnType, () =>
         {
             closure = readProperty(context, object, name, closurePointer);
-            return emitAnyFunctionCall(context, closure, valuePointer, boxes, asPointer(context, object, jsObjectPointer));
-        }) : foreign ? this.emitBoxedCall(context, boxValue(context, object)!, name, boxes, returnType, callHeld) : callHeld();
+            return emitAnyFunctionCall(context, closure, valuePointer, boxes, asPointer(context, object, jsObjectPointer), spreadValues);
+        }) : foreign ? this.emitBoxedCall(context, boxValue(context, object)!, name, boxes, spreadValues, returnType, callHeld) : callHeld();
         if (!result)
             return context.pass({ kind: 'const-int', value: 0, type: i32Type });
         return context.pass(convertResult(context, result, (context.getType(expression) ?? returnType) as LLVMIRType));
     }
 
     /** `box.name(..)`: a function held by a plain object is called as such, anything else is up to the runtime (`AnyMembers`) */
-    private emitBoxedCall(context: LLVMCodeGenContext, box: LLVMIRValue, name: string, boxes: LLVMIRValue[], returnType: LLVMIRType, callHeld: () => LLVMIRValue | undefined): LLVMIRValue | undefined
+    private emitBoxedCall(context: LLVMCodeGenContext, box: LLVMIRValue, name: string, boxes: LLVMIRValue[], spread: Set<LLVMIRValue>, returnType: LLVMIRType, callHeld: () => LLVMIRValue | undefined): LLVMIRValue | undefined
     {
         const instructions = () => context.currentBlock!.instructions;
         const key = emitKey(context, name);
@@ -1340,7 +1332,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (slot && held)
             instructions().push({ kind: 'store', value: convertResult(context, held, returnType), ptr: slot });
         instructions().push({ kind: 'br', label: doneLabel }, { kind: 'label', text: builtinLabel });
-        const builtin = callBoxRuntime(context, 'AnyMembers.call', [box, key, emitArrayValues(context, boxes, valuePointer)], valuePointer);
+        const builtin = callBoxRuntime(context, 'AnyMembers.call', [box, key, emitRestArray(context, boxes, spread, valuePointer)], valuePointer);
         if (slot)
             instructions().push({ kind: 'store', value: convertResult(context, builtin, returnType), ptr: slot });
         instructions().push({ kind: 'br', label: doneLabel }, { kind: 'label', text: doneLabel });
@@ -1408,19 +1400,26 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         // `(...args: any[]) => any` (a function value cast to the type of "any function"): the callee is only known at run time, so the
         // arguments go in one by one, boxed, as in a call through a computed name
         const anyFunction = boxingEnabled(context) && calleeSemantic.parameters.length === 1 && calleeSemantic.parameters[0]!.rest === true
-            && parameters[0]!.type !== undefined && isRestOfAny(calleeSemantic.parameters[0]!.type, typeContext);
+            && parameters[0]!.type !== undefined && isRestOfAny(calleeSemantic.parameters[0]!.type, typeContext) && !(calleeSemantic.parameters[0]!.type as { unwritten?: boolean }).unwritten;
         if (anyFunction)
         {
+            const spread = new Set<LLVMIRValue>();
             for (let i = 0; i < expression.arguments.length; i++)
             {
-                const argument = expression.arguments[i] as ASTNode as LocatedASTNode;
+                const argument = argumentNode(expression.arguments[i]);
                 const emitted = walker.emit(argument, context, walker);
                 if (!emitted?.success || !emitted.output || !isValue(emitted.output))
                     return emitted ?? context.reportRecoverableError(`Failed to emit argument ${i}`, expression.loc);
+                if (isSpreadArgument(expression.arguments[i]))
+                {
+                    spread.add(emitted.output);
+                    args.push(emitted.output);
+                    continue;
+                }
                 const boxed = isValuePointer(emitted.output.type) ? emitted.output : convertArgument(context, concreteForSlot(context, emitted.output, getSemanticType(typeContext, argument)), valuePointer);
                 args.push(boxed);
             }
-            const dynamicResult = emitAnyFunctionCall(context, closure.output, returnType, args);
+            const dynamicResult = emitAnyFunctionCall(context, closure.output, returnType, args, undefined, spread);
             if (!dynamicResult)
                 return context.pass({ kind: 'const-int', value: 0, type: i32Type });
             return context.pass(convertResult(context, dynamicResult, (context.getType(expression) ?? returnType) as LLVMIRType));
