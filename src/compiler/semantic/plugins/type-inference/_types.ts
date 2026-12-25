@@ -809,6 +809,8 @@ for (const [name, descriptor] of Object.entries({
 // `[Symbol.iterator]()`: what `for..of` walks (collections.tsn hands out its values; set apart like Map's)
 (SetClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf(typeParamRef('T'))));
 
+/** `RegExpExecArray`, what `exec` returns (regexp.tsn): the groups plus the offset of the match */
+const regExpExecArrayType: Type<PrimitiveKind> = { kind: 'intersection', members: [{ kind: 'typeRef', name: 'string[]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [stringType] }, { kind: 'object', properties: new Map([['index', { type: numberType, optional: false, readonly: false }]]), callSignatures: [], indexSignature: undefined }] };
 /** `RegExp`: typing surface of the runtime class in `ecmascript-base/regexp.tsn` (like `Map`). */
 export const RegExpClassType: ClassType<PrimitiveKind> = {
     kind: 'class',
@@ -828,10 +830,8 @@ RegExpClassType.constructors.push({
 {
     const props = (RegExpClassType.instanceType as ObjectType<PrimitiveKind>).properties;
     const matchArray: Type<PrimitiveKind> = { kind: 'union', members: [{ kind: 'typeRef', name: 'string[]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [stringType] }, undefinedType] };
-    // `exec` returns a `RegExpExecArray` (regexp.tsn): the groups plus the offset of the match
-    const execArray: Type<PrimitiveKind> = { kind: 'union', members: [{ kind: 'intersection', members: [{ kind: 'typeRef', name: 'string[]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [stringType] }, { kind: 'object', properties: new Map([['index', { type: numberType, optional: false, readonly: false }]]), callSignatures: [], indexSignature: undefined }] }, undefinedType] };
     props.set('test', method([['input', stringType]], booleanType));
-    props.set('exec', method([['input', stringType]], execArray));
+    props.set('exec', method([['input', stringType]], { kind: 'union', members: [regExpExecArrayType, undefinedType] }));
     const stringArrays: Type<PrimitiveKind> = { kind: 'typeRef', name: 'string[][]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [{ kind: 'typeRef', name: 'string[]', base: ArrayClassType as Type<PrimitiveKind>, typeArgs: [stringType] }] };
     props.set('matchAll', method([['input', stringType]], stringArrays));
     props.set('match', method([['input', stringType]], matchArray));
@@ -1032,7 +1032,7 @@ export const BuiltInTypes = {
     RawPointer: PointerClassType,
     Error: ErrorClassType,
     RegExp: RegExpClassType,
-    RegExpExecArray: stringArrayType,
+    RegExpExecArray: regExpExecArrayType,
     Map: MapClassType,
     CollectionIterator: CollectionIteratorClassType,
     Set: SetClassType,
