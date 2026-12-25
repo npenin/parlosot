@@ -171,7 +171,23 @@ export native class TypedArray<T>
     /** a view over the first `length` elements of the buffer from this array's start (which may reach past its own length: a block filled up to `length` later) */
     view(length: u32): TypedArray<T>
     {
-        return new TypedArray<T>(this.buffer, this.byteOffset, length);
+        return this.sharing(this.byteOffset, length);
+    }
+
+    /** a view over `length` elements of the same buffer from `byteOffset` on (not through the constructor, which takes any value: the buffer would be boxed) */
+    private sharing(byteOffset: u32, length: u32): TypedArray<T>
+    {
+        const stride = this.data.stride;
+        if (byteOffset > this.buffer.byteLength || length > (this.buffer.byteLength - byteOffset) / stride)
+            TypedArrayRange.outsideBuffer(byteOffset + length * stride, this.buffer.byteLength);
+        const result = new TypedArray<T>(0 as u32);
+        result.buffer.release();
+        result.buffer = this.buffer;
+        result.byteOffset = byteOffset;
+        result.length = length;
+        result.isView = true;
+        result.data = ((this.buffer.address() as RawPointer<u8>) + byteOffset) as ptr as RawPointer<T>;
+        return result;
     }
 
     fill(value: T): TypedArray<T>
@@ -211,7 +227,7 @@ export native class TypedArray<T>
         const from = TypedArrayRange.relative(start, this.length);
         const to = end === undefined ? this.length : TypedArrayRange.relative(end, this.length);
         const count = to > from ? to - from : 0 as u32;
-        return new TypedArray<T>(this.buffer, this.byteOffset + from * this.data.stride, count);
+        return this.sharing(this.byteOffset + from * this.data.stride, count);
     }
 
     /** copies the elements of `source` into this array, from `offset` on; past the end, the program ends */
