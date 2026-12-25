@@ -20,8 +20,8 @@ import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_
 import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
 import { widen, wrapNarrow } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
 import { propertyFact } from '../compiler/semantic/plugins/type-inference/_property-fact.js';
-import { NumberLiteralTypePlugin } from '../parser/plugins/type/number-literal-plugin.js';
-import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
+import { literalTypePlugins } from './literal-types.js';
+import { SingleQuotedStringPlugin, BacktickStringPlugin } from '../parser/plugins/string-plugin.js';
 
 // Member access and call expressions
 import { MemberPlugin } from '../parser/plugins/member-plugin.js';
@@ -166,14 +166,7 @@ export const TypeScriptExtension: Extension<any> = {
         // String literals
         new SingleQuotedStringPlugin(),
         new BacktickStringPlugin(),
-        new DoubleQuotedTypeStringPlugin(),
-        new SingleQuotedTypeStringPlugin(),
-        new BacktickTypeStringPlugin(),
-        new NumberLiteralTypePlugin('type'),
-        new NumberLiteralTypePlugin('type-definition'),
-        new DoubleQuotedTypeDefinitionStringPlugin(),
-        new SingleQuotedTypeDefinitionStringPlugin(),
-        new BacktickTypeDefinitionStringPlugin(),
+        ...literalTypePlugins,
         new SpreadWalkerPlugin(),
         new ImportResolverAnalyzer(),
         new RegexPlugin(),
