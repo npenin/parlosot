@@ -9,7 +9,9 @@ import { ECMAScriptString } from './string.js';
 import { Error, TypeError } from './error.js';
 import { JSObject } from './js-object.js';
 import { ArrayPrototype } from './prototype-array.js';
+import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { MapPrototype, SetPrototype, WeakMapPrototype, WeakSetPrototype } from './prototype-collections.js';
 import { BigIntPrototype, BooleanPrototype, NumberPrototype, SymbolPrototype } from './prototype-primitives.js';
 import { StringPrototype } from './prototype-string.js';
 import { FunctionPrototype } from './prototype-function.js';
@@ -51,6 +53,15 @@ export class PrototypeOf
             return SymbolPrototype.value();
         if (tag === 14)
             return BigIntPrototype.value();
+        const kind = KindPrototypes.kindOf(value as Value);
+        if (kind === 10)
+            return MapPrototype.value();
+        if (kind === 11)
+            return SetPrototype.value();
+        if (kind === KindPrototypes.weakMap)
+            return WeakMapPrototype.value();
+        if (kind === KindPrototypes.weakSet)
+            return WeakSetPrototype.value();
         throw new Error("Object.getPrototypeOf of this kind of value is not supported yet");
     }
 }

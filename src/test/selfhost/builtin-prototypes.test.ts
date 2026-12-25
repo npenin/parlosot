@@ -152,7 +152,7 @@ ${body}
     console.log(typeof p.bind);`), ['true [object Object] [object Array]', 'function']));
 
     it('still refuses the prototype of a built-in that has none yet', () =>
-        assert.throws(() => tsn(`console.log(typeof Map.prototype);`), /prototype/));
+        assert.throws(() => tsn(`console.log(typeof Uint8Array.prototype);`), /prototype/));
 });
 
 describe('the modules of the built-in prototypes', () =>

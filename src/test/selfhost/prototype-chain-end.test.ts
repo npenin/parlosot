@@ -104,7 +104,7 @@ describe('Object.getPrototypeOf', () =>
     console.log(Object.getPrototypeOf(Object.create(o)) === o, Object.getPrototypeOf(Object.create(Object.prototype)) === Object.prototype);
     console.log(of(o) === Object.prototype);
     report(function () { return Object.getPrototypeOf(null); });
-    report(function () { return Object.getPrototypeOf(new Map()); });`), [
+    report(function () { return Object.getPrototypeOf(new Uint8Array(1)); });`), [
             'true true true',
             'true true true',
             'true true true',

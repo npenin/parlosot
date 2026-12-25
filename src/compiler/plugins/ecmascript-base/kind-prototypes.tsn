@@ -3,6 +3,9 @@
 // The prototype objects of the values that are no plain objects (arrays, strings, numbers), once the program made them: such a value has no link of its own to its prototype.
 'use native';
 
+import { NativeMembers } from './native-members.js';
+import { Value } from './value.js';
+
 /** (objects are plain addresses here, as in chain-end.tsn) */
 class KindPrototype
 {
@@ -18,20 +21,33 @@ let kinds: KindPrototype[];
 
 export class KindPrototypes
 {
-    /** the prototype of the values whose tag is `tag` (value.tsn), undefined while the program has none */
-    static of(tag: number): ptr
+    /** the kinds of `WeakMap` and `WeakSet`, which have the tags of a `Map` and a `Set` */
+    static weakMap: number = 16;
+    static weakSet: number = 17;
+
+    /** the kind of a value: its tag (value.tsn), or one of the two above */
+    static kindOf(value: Value): number
     {
-        if (!kinds || tag >= kinds.length)
-            return undefined as ptr;
-        return kinds[tag]!.object;
+        const tag = Value.tagOf(value);
+        if (tag !== 10 && tag !== 11 || !NativeMembers.isVariant(Value.membersOf(value)))
+            return tag;
+        return tag === 10 ? KindPrototypes.weakMap : KindPrototypes.weakSet;
     }
 
-    static set(tag: number, object: ptr): void
+    /** the prototype of the values of a kind, undefined while the program has none */
+    static of(kind: number): ptr
+    {
+        if (!kinds || kind >= kinds.length)
+            return undefined as ptr;
+        return kinds[kind]!.object;
+    }
+
+    static set(kind: number, object: ptr): void
     {
         if (!kinds)
             kinds = [];
-        while (kinds.length <= tag)
+        while (kinds.length <= kind)
             kinds.push(new KindPrototype(undefined as ptr));
-        kinds[tag]!.object = object;
+        kinds[kind]!.object = object;
     }
 }

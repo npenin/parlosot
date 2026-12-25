@@ -334,6 +334,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     position of `indexOf` / `includes` / `startsWith` / `endsWith` and the limit of `split`. `src/test/selfhost/string-prototype.test.ts`,
     `primitive-prototypes.test.ts`, `any-string-methods.test.ts`. Refused by name: `localeCompare`, `normalize`, `substr`, `isWellFormed`, `toWellFormed`,
     `toLocaleLowerCase` / `UpperCase`, `toFixed`, `toExponential`, `toPrecision`, `toLocaleString` of a number or a BigInt.
+  - [x] `Map.prototype`, `Set.prototype`, `WeakMap.prototype` and `WeakSet.prototype` are objects (2026-12-25, `prototype-collections.tsn`,
+    `src/test/selfhost/collection-prototypes.test.ts`): `size` is a getter, a receiver of another kind is a TypeError, `Object.getPrototypeOf`, methods the program adds;
+    `forEach` and the `entries` of a `Set` on one held as `any`. Refused by name: `union`, `intersection` and the other set methods. A `WeakMap` held as `any` is no `Map` any more,
+    nor a `WeakSet` a `Set` (`weak-collections.test.ts`); their keys may still be primitives, and they still hold their keys.
+  - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
+    `src/test/selfhost/collection-any-writes.test.ts`).
   - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the
     same at each read, with their `this` under `call` / `apply`, and may be given again where the property cannot change. Copying the descriptor of an object
     literal's getter to another object crashed. `this` in a function of a descriptor written in the call is an `any` (`membersThis`, as `ThisType<any>` in
@@ -351,7 +357,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     ("Missing parameter type 1"), only through `any` does it.
   - [ ] Not yet: the other prototypes; `Object.getPrototypeOf` of a native object, a string or a number and of a class that extends another
     (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
-    `Object.prototype.toString` gives `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`,
+    `Object.prototype.toString` gives `Object` for a typed array and a promise; `__proto__`,
     `__defineGetter__` and the like are refused by name.
   - [x] An array literal of mixed values keeps what each element is (2026-12-25): `[1, Math][1]`, `[/a/, 1][0] instanceof RegExp`, also spread into one.
     `src/test/selfhost/mixed-array-values.test.ts`.

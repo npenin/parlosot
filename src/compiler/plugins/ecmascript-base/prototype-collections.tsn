@@ -1,0 +1,104 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Map.prototype`, `Set.prototype`, `WeakMap.prototype` and `WeakSet.prototype`, each built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { NativeMembers } from './native-members.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { Symbol, Value } from './value.js';
+
+let mapPrototype: any;
+let setPrototype: any;
+let weakMapPrototype: any;
+let weakSetPrototype: any;
+
+export class MapPrototype
+{
+    static value(): any
+    {
+        if (!mapPrototype)
+        {
+            const made: any = built(10, "Map", BuiltinMap.value(), "clear 0 delete 1 entries 0 forEach 1 get 1 has 1 keys 0 set 2 values 0");
+            mapPrototype = made;
+            defineSize(made, 10, "Map");
+            Object.defineProperty(made, Symbol.iterator, { value: made.entries, writable: true, configurable: true });
+        }
+        return mapPrototype;
+    }
+}
+
+export class SetPrototype
+{
+    static value(): any
+    {
+        if (!setPrototype)
+        {
+            const made: any = built(11, "Set", BuiltinSet.value(), "add 1 clear 0 delete 1 entries 0 forEach 1 has 1 values 0");
+            setPrototype = made;
+            defineSize(made, 11, "Set");
+            Intrinsics.method(made, "keys", made.values);
+            Object.defineProperty(made, Symbol.iterator, { value: made.values, writable: true, configurable: true });
+            Intrinsics.method(made, "__missing", "difference intersection isDisjointFrom isSubsetOf isSupersetOf symmetricDifference union");
+        }
+        return setPrototype;
+    }
+}
+
+export class WeakMapPrototype
+{
+    static value(): any
+    {
+        if (!weakMapPrototype)
+            weakMapPrototype = built(KindPrototypes.weakMap, "WeakMap", BuiltinWeakMap.value(), "delete 1 get 1 has 1 set 2");
+        return weakMapPrototype;
+    }
+}
+
+export class WeakSetPrototype
+{
+    static value(): any
+    {
+        if (!weakSetPrototype)
+            weakSetPrototype = built(KindPrototypes.weakSet, "WeakSet", BuiltinWeakSet.value(), "add 1 delete 1 has 1");
+        return weakSetPrototype;
+    }
+}
+
+/** the prototype of the collections of the kind `kind`; `methods` gives each method with its `length` */
+function built(kind: number, name: string, owner: any, methods: string): any
+{
+    const made: any = {};
+    ObjectPrototype.value();
+    Intrinsics.prototypeOf(owner, made);
+    const words = methods.split(" ");
+    for (let i = 0; i < words.length; i += 2)
+        defineOne(made, kind, name, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
+    Object.defineProperty(made, Symbol.toStringTag, { value: name, configurable: true });
+    KindPrototypes.set(kind, Value.toPointer(made as Value));
+    return made;
+}
+
+function defineOne(made: any, kind: number, name: string, method: string, length: number): void
+{
+    Intrinsics.method(made, method, Intrinsics.named(function (...args: any[]): any { const self: any = this; return membersOf(self, kind, name, method).call(self, method, args); }, method, length));
+}
+
+function defineSize(made: any, kind: number, name: string): void
+{
+    Object.defineProperty(made, "size", { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return membersOf(self, kind, name, "size").read(self, "size"); }, "get size", 0), configurable: true });
+}
+
+/** the members of the receiver, which must be a collection of that kind */
+function membersOf(self: any, kind: number, name: string, method: string): NativeMembers
+{
+    if (KindPrototypes.kindOf(self as Value) !== kind)
+        throw new TypeError("Method " + name + ".prototype." + method + " called on incompatible receiver");
+    return Value.membersOf(self as Value);
+}

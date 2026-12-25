@@ -8,7 +8,8 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { Error } from './error.js';
+import { Error, TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
 import { NativeMembers } from './native-members.js';
 import { Value, SlotValues } from './value.js';
 
@@ -45,14 +46,14 @@ export class CollectionMembers
     static ofMap(): NativeMembers
     {
         return new NativeMembers("Map", mapMember)
-            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("__iterator")
+            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("forEach").add("__iterator")
             .withVariant(new NativeMembers("WeakMap", mapMember).add("get").add("has").add("delete").add("set"), (target: JSValue): boolean => (target as ptr as MapFields).kind < 0);
     }
 
     static ofSet(): NativeMembers
     {
         return new NativeMembers("Set", setMember)
-            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("__iterator")
+            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("entries").add("forEach").add("__iterator")
             .withVariant(new NativeMembers("WeakSet", setMember).add("has").add("add").add("delete"), (target: JSValue): boolean => (target as ptr as SetFields).kind < 0);
     }
 }
@@ -63,6 +64,14 @@ function slotOf(shape: number, value: Value): JSValue
     if (!SlotValues.fits(shape, value))
         throw new Error("a typed array, Map or Set held as 'any' cannot take a value of another type");
     return SlotValues.slot(shape, value);
+}
+
+function callbackOf(args: any[]): any
+{
+    const callback = SlotValues.argument(args, 0);
+    if (Value.tagOf(callback) !== 5)
+        throw new TypeError(Value.toString(callback) + " is not a function");
+    return callback as any;
 }
 
 function mapMember(self: any, method: string, args: any[]): any
@@ -114,6 +123,14 @@ function mapMember(self: any, method: string, args: any[]): any
             map.size = map.size - 1;
         }
         map.index = undefined as ptr;
+        return undefined;
+    }
+    if (method === "forEach")
+    {
+        const callback = callbackOf(args);
+        // (`size` and the slots are read each time: what the callback adds is visited too)
+        for (let i = 0; i < map.size; i++)
+            FunctionMembers.invoke(callback, SlotValues.argument(args, 1) as any, [Value.element(map.valueSlots as ECMAScriptArray<JSValue>, i), Value.element(map.keySlots as ECMAScriptArray<JSValue>, i), self]);
         return undefined;
     }
     if (method === "keys")
@@ -172,6 +189,26 @@ function setMember(self: any, method: string, args: any[]): any
         }
         set.index = undefined as ptr;
         return undefined;
+    }
+    if (method === "forEach")
+    {
+        const callback = callbackOf(args);
+        for (let i = 0; i < set.size; i++)
+        {
+            const value = Value.element(set.valueSlots as ECMAScriptArray<JSValue>, i);
+            FunctionMembers.invoke(callback, SlotValues.argument(args, 1) as any, [value, value, self]);
+        }
+        return undefined;
+    }
+    if (method === "entries")
+    {
+        const pairs: any[] = [];
+        for (let i = 0; i < set.size; i++)
+        {
+            const pair: any[] = [Value.element(values, i), Value.element(values, i)];
+            pairs.push(SlotValues.boxArray(pair));
+        }
+        return SlotValues.boxArray(pairs);
     }
     // `values()`, `keys()` and `[Symbol.iterator]()`
     return SlotValues.boxArray(SlotValues.copy(values, 0, set.size));
