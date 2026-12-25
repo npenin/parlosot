@@ -215,7 +215,7 @@ export interface ClassType<TNative>
     staticType: ObjectType<TNative>;     // the shape of `C` itself
     constructors: FunctionType<TNative>[];
     /** the `length` of the class as a function: what its declared constructor takes */
-    constructorLength?: number;
+    constructorLength?: number; constructorRest?: boolean;
     /** a specialization (`Array<number>`): the type arguments it was made with, in the order of the declaration's type parameters */
     appliedTypeArgs?: Type<TNative>[];
     /** a specialization: the generic declaration it was made from (so free parameters in `appliedTypeArgs` can be bound later) */

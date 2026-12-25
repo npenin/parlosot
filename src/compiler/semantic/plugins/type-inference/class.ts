@@ -23,6 +23,7 @@ import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { writeUnwrittenTypes } from './_unwritten-parameter.js';
+import { forwardedArgument } from './_call-spreads.js';
 import { nameStaticReceivers, superUsesAreStatic } from './_static-receivers.js';
 import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerClassType, resolveClassType } from './_inheritance.js';
 
@@ -81,7 +82,7 @@ export class TypeInferenceClassDeclarationPlugin
                 kind: 'class',
                 constructors: [],
                 // (the forwarding constructor of a subclass that declares none takes nothing, as in JavaScript)
-                constructorLength: (classDecl.constructor as { implicit?: boolean }).implicit ? 0 : declaredLength(classDecl.constructor!.parameters ?? []),
+                constructorRest: !!classDecl.constructor!.parameters?.some(parameter => parameter.rest), constructorLength: (classDecl.constructor as { implicit?: boolean }).implicit ? 0 : declaredLength(classDecl.constructor!.parameters ?? []),
                 instanceType: {
                     kind: 'object',
                     callSignatures: [],
@@ -622,7 +623,7 @@ function forwardingConstructor(classDecl: Located & ClassDeclaration<Type<any>>,
     const superCall = Object.assign(new CallExpression(
         undefined as any,
         Object.assign(new ParameterExpression('super'), { loc }) as any,
-        parameters.map(parameter => Object.assign(new ParameterExpression(String(parameter.name)), { loc })) as any,
+        parameters.map(parameter => forwardedArgument(parameter, loc)) as any,
         false), { loc });
     return {
         type: 'function-declaration',
@@ -635,7 +636,6 @@ function forwardingConstructor(classDecl: Located & ClassDeclaration<Type<any>>,
         loc,
     };
 }
-
 
 /** `constructor(public readonly x: T)`: declares property `x` and the constructor starts with `this.x = x;` */
 function desugarParameterProperties(classDecl: Located & ClassDeclaration<Type<any>>, context: TypeInferenceContext<any>): void

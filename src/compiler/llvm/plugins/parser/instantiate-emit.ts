@@ -14,6 +14,7 @@ import type { ASTNode } from '../../../../shared/extensions.js';
 import { asPointer, call as callRuntime, emitKey, emitNewObject, ensureJSObjectRuntime, isPlainClass, jsObjectPointer, toPropertySlot } from '../statements/plain-class.js';
 import { bytePointer, closurePointer } from '../statements/closure-types.js';
 import { emitAnyFunctionCall } from './call-emit.js';
+import { argumentNode, isSpreadArgument, RestCollector } from './rest-arguments.js';
 import { slotCodeOf } from '../../array-kinds.js';
 import { concreteForSlot, convertArgument, convertResult, isSlotType, padArguments } from '../erasure.js';
 import { callBoxRuntime, isValuePointer, valuePointer, textArgument } from '../value-emit.js';
@@ -137,20 +138,24 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
         closure = asPointer(context, closure, closurePointer);
 
         const args: LLVMIRValue[] = [];
-        for (const argument of callExpr.arguments as ASTNode[])
+        const spread = new Set<LLVMIRValue>();
+        for (const written of callExpr.arguments as ASTNode[])
         {
-            const value = walker.emit(argument as LocatedASTNode, context, walker);
+            const argument = argumentNode(written);
+            const value = walker.emit(argument, context, walker);
             if (!value?.success || !value.output || !isValue(value.output))
                 return value ?? context.reportRecoverableError('Constructor arguments must produce a value', (expression as unknown as Located).loc);
-            args.push(isValuePointer(value.output.type) ? value.output
-                : convertArgument(context, concreteForSlot(context, value.output, getSemanticType(typeContext, argument as LocatedASTNode)), valuePointer));
+            if (isSpreadArgument(written))
+                spread.add(value.output);
+            args.push(isValuePointer(value.output.type) || spread.has(value.output) ? value.output
+                : convertArgument(context, concreteForSlot(context, value.output, getSemanticType(typeContext, argument)), valuePointer));
         }
 
         const bytes = asPointer(context, closure, bytePointer);
         const object = callRuntime(context, 'JSObject.createFrom',
             [bytes, toPropertySlot(context, closure), emitKey(context, 'prototype'), emitKey(context, 'constructor')], jsObjectPointer)!;
         const entry = asPointer(context, callRuntime(context, 'JSObject.constructEntry', [bytes], bytePointer)!, closurePointer);
-        const result = emitAnyFunctionCall(context, entry, valuePointer, args, object);
+        const result = emitAnyFunctionCall(context, entry, valuePointer, args, object, spread);
         const boxedObject = convertArgument(context, object, valuePointer);
         const made = result ? callBoxRuntime(context, 'JSObject.constructed', [result, boxedObject], valuePointer) : boxedObject;
         const semantic = getSemanticType(typeContext, expression as unknown as LocatedASTNode);
@@ -255,15 +260,19 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
         const declaredConstructor = ensureFunctionDeclared(context, `${className}.constructor`) ?? context.module.functions.find(func => func.name === `${className}.constructor`);
         const argValues: LLVMIRValue[] = [instanceValue];
 
-        for (const arg of callExpr.arguments)
+        // `constructor(p, ...rest)`: the trailing arguments are collected into one array
+        const rest = RestCollector.ofConstructor(expression);
+        for (const [index, arg] of callExpr.arguments.entries())
         {
-            const argValue = walker.emit(arg as ASTNode as LocatedASTNode, context, walker);
+            const argValue = walker.emit(argumentNode(arg), context, walker);
             if (argValue === undefined)
             {
                 return context.reportRecoverableError('Constructor arguments must produce a value');
             }
             if (!argValue.output || !isValue(argValue.output))
                 return context.reportRecoverableError('Constructor arguments must produce a value');
+            if (rest?.takes(index, arg, argValue.output))
+                continue;
 
             // convert to the constructor's declared parameter type (e.g. an `i32` literal to a `number`)
             const declaredParameter = declaredConstructor?.parameters[argValues.length]?.type;
@@ -274,6 +283,9 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
                     : argValue.output, declaredParameter)
                 : argValue.output);
         }
+
+        if (rest && declaredConstructor)
+            argValues.push(...rest.remaining(context, declaredConstructor.parameters, argValues.length, 1));
 
         const constructorName = `${className}.constructor`;
         const hiddenArguments = hiddenConstructorArgumentsOf(className);

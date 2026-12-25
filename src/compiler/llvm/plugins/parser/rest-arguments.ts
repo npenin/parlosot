@@ -5,6 +5,8 @@ import { ArrayClassType, type Type } from '../../../semantic/plugins/type-infere
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
+import type { WithConstructorRest } from '../../../semantic/plugins/type-inference/_call-spreads.js';
+import { padArguments } from '../erasure.js';
 import { bytePointer } from '../statements/closure-types.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 import { callTypedArray, emitAppendAll, emitArrayPush, emitArrayValues, isTypedArrayStruct } from './array-emit.js';
@@ -88,4 +90,40 @@ export function restElementSemantic(type: Type<any>): Type<any> | undefined
     if (isArrayReference)
         return type.typeArgs?.[0];
     return type.typeArgs?.length || type.base ? type : undefined;
+}
+
+/** Collects the arguments from position `index` on, which a `...rest` parameter of type `type` takes */
+export class RestCollector
+{
+    private readonly values: LLVMIRValue[] = [];
+    private readonly spread = new Set<LLVMIRValue>();
+
+    constructor(private readonly index: number, private readonly type: Type<any>)
+    {
+    }
+
+    /** the collector for a `new` or `super(..)` whose constructor takes `...rest` */
+    static ofConstructor(expression: object): RestCollector | undefined
+    {
+        const rest = (expression as WithConstructorRest).constructorRest;
+        return rest ? new RestCollector(rest.index, rest.type) : undefined;
+    }
+
+    /** whether argument `position`, written as `argument`, is one of them: then it is kept */
+    takes(position: number, argument: unknown, value: LLVMIRValue): boolean
+    {
+        if (position < this.index)
+            return false;
+        if (isSpreadArgument(argument))
+            this.spread.add(value);
+        this.values.push(value);
+        return true;
+    }
+
+    /** what is still to be passed after `given` values to a function of `parameters` (`hidden` of them before the written ones): what was left out, then the array */
+    remaining(context: LLVMCodeGenContext, parameters: readonly { type: LLVMIRType }[], given: number, hidden: number): LLVMIRValue[]
+    {
+        const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext;
+        return [...padArguments([], parameters.slice(given, this.index + hidden)), emitRestArgument(context, this.values, this.spread, this.type, typeContext, this.values[0]?.type)];
+    }
 }

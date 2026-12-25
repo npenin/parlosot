@@ -30,7 +30,7 @@ import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import { calledMember } from './_builtin-members.js';
 import { isJavaScriptModule } from './_javascript.js';
-import { expandTupleSpreads } from './_call-spreads.js';
+import { expandTupleSpreads, noteRestParameter } from './_call-spreads.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
 import { bindAliasParam, findClassDeclaration, resolveClassType, lookupTypeAliasParams, lookupRegisteredAlias } from './_inheritance.js';
 import { resolveDeclared } from './interface.js';
@@ -1045,13 +1045,13 @@ function inferSuperCall(expression: Located & CallExpression<any, any>, context:
         if (inferred.output)
             expression.arguments[i] = inferred.output as any;
         const argument = expression.arguments[i] as ExpressionLite;
-        expression.arguments[i] = insertImplicitCast(argument, context.getType(argument), parameters[i]?.declaredType, context) as never;
+        expression.arguments[i] = insertImplicitCast(argument, context.getType(argument), parameters[i]?.rest ? undefined : parameters[i]?.declaredType, context) as never;
     }
     (expression as { superTarget?: string }).superTarget = base.name;
+    noteRestParameter(expression, parameters.map(parameter => ({ type: parameter.declaredType, rest: parameter.rest })));
     context.setType(expression, voidType as Type<any>);
     return context;
 }
-
 
 /** `T` in `x: T` / `xs: Array<T>` bound from the argument types (first binding of a name wins) */
 export function bindTypeParams(parameter: Type<any>, argument: Type<any>, names: Set<string>, bindings: Map<string, Type<any>>): void

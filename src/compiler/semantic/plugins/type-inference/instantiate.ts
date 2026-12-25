@@ -12,6 +12,7 @@ import { anyType, instanceOfClassValue, unknownType, type ClassType, type Type, 
 import { memberTypeOf } from './member.js';
 import { bindTypeParams } from './call.js';
 import { needsClassSpecialization, specializeInstantiatedClass } from './_generic-calls.js';
+import { noteRestParameter } from './_call-spreads.js';
 import { resolveTypeReference, collectionAsArray, contextualizeObjectLiteral } from './_implicit-casts.js';
 import { substituteTypeParams } from './_type-match.js';
 import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
@@ -304,6 +305,7 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                     {
                         const declared: { type?: Type<any> | undefined; rest?: boolean | undefined }[] = type.constructors[0]?.parameters
                             ?? (findClassDeclaration(context, type.name, importedFrom)?.constructor?.parameters ?? []).map(parameter => ({ type: parameter.declaredType as Type<any> | undefined, rest: parameter.rest }));
+                        noteRestParameter(expression, declared);
                         expression.callExpression.arguments.forEach((argument, index) =>
                         {
                             if (!declared[index]?.rest)

@@ -39,7 +39,7 @@ import { bufferAddress } from '../c-buffers.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { pairArgumentAliasOf, singleArgumentAliasOf } from '../../../runtime-classes.js';
 import { arrayElementType } from './array-emit.js';
-import { argumentNode, convertElement, emitRestArgument, emitRestArray, isSpreadArgument, numericRestElement, restElementSemantic } from './rest-arguments.js';
+import { argumentNode, convertElement, emitRestArgument, emitRestArray, isSpreadArgument, numericRestElement, RestCollector, restElementSemantic } from './rest-arguments.js';
 import { isComputedCallee, isLayoutIntrinsic } from '../../../semantic/plugins/type-inference/call.js';
 import { emitLayoutIntrinsic, emitPointerAdd } from './layout-emit.js';
 import { irKind, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -1347,21 +1347,15 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         }
         // `...rest` parameter: the trailing arguments are collected into one array
         const restIndex = calleeSemantic.parameters.findIndex(parameter => parameter.rest);
-        const restValues: LLVMIRValue[] = [];
-        const spreadValues = new Set<LLVMIRValue>();
+        const rest = restIndex >= 0 ? new RestCollector(restIndex, calleeSemantic.parameters[restIndex]!.type) : undefined;
         for (let i = 0; i < expression.arguments.length; i++)
         {
             const argument = argumentNode(expression.arguments[i]);
             const emitted = walker.emit(argument, context, walker);
             if (!emitted?.success || !emitted.output || !isValue(emitted.output))
                 return emitted ?? context.reportRecoverableError(`Failed to emit argument ${i}`, expression.loc);
-            if (restIndex >= 0 && i >= restIndex)
-            {
-                if (isSpreadArgument(expression.arguments[i]))
-                    spreadValues.add(emitted.output);
-                restValues.push(emitted.output);
+            if (rest?.takes(i, expression.arguments[i], emitted.output))
                 continue;
-            }
             const parameterType = parameters[i]?.type;
             if (!parameterType)
                 return context.reportRecoverableError(`Too many arguments for function value '${name}'`, expression.loc);
@@ -1372,13 +1366,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 value = this.coerceIntegerArgument(value, parameterType, context) ?? value;
             args.push(value);
         }
-        if (restIndex >= 0)
-        {
-            while (args.length < restIndex)
-                args.push(undefinedFor(parameters[args.length]!.type!));
-            const restType = calleeSemantic.parameters[restIndex]!.type;
-            args.push(emitRestArgument(context, restValues, spreadValues, restType, typeContext, restValues[0]?.type));
-        }
+        if (rest)
+            args.push(...rest.remaining(context, parameters as { type: LLVMIRType }[], args.length, 0));
         const result = callClosure(context, closure.output, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), undefined, restIndex < 0 ? args.length : undefined);
         if (!result)
             return context.pass({ kind: 'const-int', value: 0, type: i32Type });
@@ -1494,11 +1483,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         }
 
         const args: LLVMIRValue[] = [this.upcastPointer(thisResult.output, constructor.parameters[0]!.type, context)];
+        const rest = RestCollector.ofConstructor(expression);
         for (let i = 0; i < expression.arguments.length; i++)
         {
-            const argResult = walker.emit(expression.arguments[i] as ASTNode as LocatedASTNode, context, walker);
+            const argResult = walker.emit(argumentNode(expression.arguments[i]), context, walker);
             if (!argResult?.success || !argResult.output || !isValue(argResult.output))
                 return argResult ?? context.reportRecoverableError(`Failed to emit super argument ${i}`, expression.loc);
+            if (rest?.takes(i, expression.arguments[i], argResult.output))
+                continue;
             const parameterType = constructor.parameters[i + 1]?.type;
             if (!parameterType)
                 return context.reportRecoverableError(`'${baseName}' constructor does not accept argument ${i}`, expression.loc);
@@ -1509,6 +1501,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 value = this.coerceIntegerArgument(value, parameterType, context) ?? value;
             args.push(value);
         }
+        if (rest)
+            args.push(...rest.remaining(context, constructor.parameters, args.length, 1));
         // missing trailing arguments are `undefined` (an optional parameter of the base constructor)
         const padded = padArguments(args, constructor.parameters);
         context.currentBlock!.instructions.push({

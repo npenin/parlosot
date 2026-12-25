@@ -634,7 +634,7 @@ export function createClassFunction(context: LLVMCodeGenContext, className: stri
  * that does not know their types, so a native integer arrives boxed and is converted here (absent: -1, what the
  * constructor's default test looks for).
  */
-function createConstructClosure(context: LLVMCodeGenContext, className: string): LLVMIRValue
+function createConstructClosure(context: LLVMCodeGenContext, className: string, rest: boolean): LLVMIRValue
 {
     const target = context.module.functions.find(func => func.name === `${className}.constructor`);
     const name = `${className}.construct`;
@@ -668,7 +668,7 @@ function createConstructClosure(context: LLVMCodeGenContext, className: string):
             context.currentBlock = outer;
         }
     }
-    return emitClosure(context, { name, returnType: llvmVoidType, parameters }, [], true, { arity: parameters.length - 1, rest: false });
+    return emitClosure(context, { name, returnType: llvmVoidType, parameters }, [], true, { arity: parameters.length - 1, rest });
 }
 
 function isNativeInteger(type: LLVMIRType): boolean
@@ -798,7 +798,7 @@ export function emitPlainClassSupport(
     defineSingleton(context, className, '__value', () => createClassFunction(context, className, displayName), value =>
     {
         const statics = emitSingletonAccessor(context, className, '__ctor');
-        call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), asPointer(context, createConstructClosure(context, className), bytePointer), statics]);
+        call(context, 'JSObject.classValue', [asPointer(context, value, bytePointer), asPointer(context, createConstructClosure(context, className, !!cls.constructorRest), bytePointer), statics]);
         const prototype = toPropertySlot(context, emitSingletonAccessor(context, className, '__proto'));
         call(context, 'JSObject.defineOwn', [statics, emitKey(context, 'prototype'), prototype, { kind: 'const-int', value: 0, type: i32Type }]);
     });
