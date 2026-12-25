@@ -52,8 +52,8 @@ function emitScalar(context: LLVMCodeGenContext, left: LLVMIRValue, right: LLVMI
     if (kind.ordering && boxingEnabled(context) && (isValuePointer(left.type) || isValuePointer(right.type))
         && isPointer(left.type) && isPointer(right.type))
         return boxedOrdering(context, expression, left, right, kind);
-    // `<` on a boxed operand (`number | undefined`, `any`) compares numbers, not the words: `undefined < 1` is false
-    if (kind.ordering && boxingEnabled(context)
+    // a boxed operand (`number | undefined`, `any`) is a number here, not a word: `undefined < 1` is false, and `2 * x` keeps the fraction of `x`
+    if (!kind.equality && boxingEnabled(context)
         && (isValuePointer(left.type) || isValuePointer(right.type)))
         operandType = f64Type;
     if (!operandType)
@@ -133,17 +133,19 @@ function comparison(operation: ScalarOperation, integer: (unsigned: boolean) => 
 function instruction(operation: ScalarOperation, choose: (type: LLVMIRType) => LLVMIRBinaryOp['op']): CompilerResult
 {
     const { context, expression, operandType, resultType, coercedLeft, coercedRight } = operation;
+    // numbers whose result is stored as an integer (`const j: i32 = i / x`, `x` an `any`): computed as the numbers they are, then cut
+    const type = isFloatingPoint(operandType) && !isFloatingPoint(resultType) ? operandType : resultType;
     // `0 - 1` (int literals) typed `number`: the instruction is chosen by the result type
-    const op = choose(isFloatingPoint(resultType) ? resultType : operandType);
+    const op = choose(isFloatingPoint(type) ? type : operandType);
     // (e.g. an i32 variable used in an expression inferred as i64)
-    const left = coerceNumeric(coercedLeft, resultType, context);
-    const right = coerceNumeric(coercedRight, resultType, context);
+    const left = coerceNumeric(coercedLeft, type, context);
+    const right = coerceNumeric(coercedRight, type, context);
     if (!left || !right)
-        return context.reportRecoverableError(`Operands of '${expression.operator}' cannot be converted to ${resultType.kind}`, expression.loc);
+        return context.reportRecoverableError(`Operands of '${expression.operator}' cannot be converted to ${type.kind}`, expression.loc);
     // Allocated after the casts above: unnamed LLVM values must be numbered in definition order.
     const result = context.nextSSA();
-    context.currentBlock!.instructions.push({ kind: 'binop', op, result, type: resultType, left, right });
-    return context.pass({ kind: 'ssa', name: result, type: resultType });
+    context.currentBlock!.instructions.push({ kind: 'binop', op, result, type, left, right });
+    return type === resultType ? context.pass({ kind: 'ssa', name: result, type }) : computed(operation, { kind: 'ssa', name: result, type });
 }
 
 function computed(operation: ScalarOperation, value: LLVMIRValue | undefined): CompilerResult

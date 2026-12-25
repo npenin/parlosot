@@ -156,7 +156,7 @@ export class AssignmentEmitter
                 return previousResult;
             if (isValue(previousResult.output))
             {
-                previousValue = previousResult.output;
+                previousValue = (expression as { computes?: boolean }).computes ? coerceNumeric(previousResult.output, f64Type, context) ?? previousResult.output : previousResult.output;
                 context.precomputed.set(expression.left as object, previousValue);
             }
         }

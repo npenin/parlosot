@@ -1,3 +1,4 @@
+import { numbersBesideDynamic } from './_dynamic-operands.js';
 import { isHeldReference } from '../../../../parser/expressions/held-reference-expression.js';
 import { TypeInferenceMemberExpressionWalkerPlugin } from './member.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -110,6 +111,11 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                 if (!operators.length)
                     return context.reportRecoverableError(`The operator ${expression.operator} is not defined`);
 
+                numbersBesideDynamic(expression, operators as Operator<any, ExpressionLite>[], context, node =>
+                {
+                    const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
+                    return (result.output ?? node) as ExpressionLite;
+                });
                 let inferredType = context.findOverloadOf!(expression, operators, [expression.left, expression.right]) as Operator<any, ExpressionLite>;
 
                 inferredType = context.resolveGenericOf!(inferredType, [expression.left, expression.right]);

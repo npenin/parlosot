@@ -1,9 +1,8 @@
-import { heldReference } from "../../../parser/expressions/held-reference-expression.js";
+import { stepBy } from "./step-operators.js";
 import { emitAdd, emitSubtract, emitMultiply, emitDivide, emitRemainder, emitBitAnd, emitBitOr, emitLessThan, emitLessOrEqual, emitGreaterThan, emitGreaterOrEqual, emitLooseEquals, emitStrictEquals, emitLooseNotEquals, emitStrictNotEquals } from '../operator-emit/scalar.js';
 import type { LLVMIRType } from "../../../llvm-adapter/llvm-ir-ast.js";
-import type { AssignmentExpression } from "../../../parser/expressions/assignment-expression.js";
 import type { ExpressionLite } from "../../../parser/expressions/expression.js";
-import { ConstantExpression, ExpressionType, UnaryExpression, type BinaryExpression } from "../../../parser/expressions/index.js";
+import { ConstantExpression, UnaryExpression, type BinaryExpression } from "../../../parser/expressions/index.js";
 import type { TypeExpression } from "../../../parser/types.js";
 import type { Located } from "../../../shared/extensions.js";
 import { numberType, u32, type FunctionType, type NativeType, type Operator, type Type } from "../../semantic/plugins/type-inference/_types.js";
@@ -260,23 +259,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         precedence: 25,
         associativity: 'left',
         parsingModes: ['expressions'],
-        replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
-        {
-            return heldReference(arg.operand, {
-                type: ExpressionType.AssignmentExpression,
-                postfix: true,
-                left: arg.operand,
-                right:
-                    {
-                        type: ExpressionType.BinaryExpression,
-                        operator: '+',
-                        left: arg.operand,
-                        right: new ConstantExpression(1),
-                        loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-                    } as Located & BinaryExpression<ExpressionLite>,
-                loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>);
-        }
+        replace: stepBy(1, true),
     },
     {
         ...unaryFunction, operator: '++',
@@ -285,22 +268,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         precedence: 25,
         associativity: 'right',
         parsingModes: ['expressions'],
-        replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
-        {
-            return heldReference(arg.operand, {
-                type: ExpressionType.AssignmentExpression,
-                left: arg.operand,
-                right:
-                    {
-                        type: ExpressionType.BinaryExpression,
-                        operator: '+',
-                        left: arg.operand,
-                        right: new ConstantExpression(1),
-                        loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-                    } as Located & BinaryExpression<ExpressionLite>,
-                loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>);
-        }
+        replace: stepBy(1, false),
     },
     {
         ...unaryFunction, operator: '--',
@@ -309,23 +277,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         precedence: 25,
         associativity: 'left',
         parsingModes: ['expressions'],
-        replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
-        {
-            return heldReference(arg.operand, {
-                type: ExpressionType.AssignmentExpression,
-                postfix: true,
-                left: arg.operand,
-                right:
-                    {
-                        type: ExpressionType.BinaryExpression,
-                        operator: '-',
-                        left: arg.operand,
-                        right: new ConstantExpression(1),
-                        loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-                    } as Located & BinaryExpression<ExpressionLite>,
-                loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>);
-        }
+        replace: stepBy(-1, true),
     },
     {
         ...unaryFunction, operator: '--',
@@ -334,22 +286,7 @@ export function integerOperators(integer: NativeType<LLVMIRType>): Operator<any,
         precedence: 25,
         associativity: 'right',
         parsingModes: ['expressions'],
-        replace(_context, arg: Located & UnaryExpression): Located & ExpressionLite
-        {
-            return heldReference(arg.operand, {
-                type: ExpressionType.AssignmentExpression,
-                left: arg.operand,
-                right:
-                    {
-                        type: ExpressionType.BinaryExpression,
-                        operator: '-',
-                        left: arg.operand,
-                        right: new ConstantExpression(1),
-                        loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-                    } as Located & BinaryExpression<ExpressionLite>,
-                loc: { start: arg!.loc.end, end: { ...arg!.loc.end, column: arg!.loc.end.column + 2 } }
-            } as Located & AssignmentExpression<ExpressionLite>);
-        }
+        replace: stepBy(-1, false),
     },
     {
         ...unaryFunction, operator: '-',

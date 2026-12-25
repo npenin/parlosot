@@ -1,5 +1,6 @@
 import type { Type } from './_types.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
+import { isHeldReference } from '../../../../parser/expressions/held-reference-expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { UnaryExpression } from '../../../../parser/expressions/unary-expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
@@ -73,6 +74,19 @@ export class TypeInferenceUnaryExpressionWalkerPlugin
             {
                 const replaceHook = operator.replace as unknown as (context: unknown, operand: unknown) => ExpressionLite;
                 const newExp = replaceHook(context, inferredExpression);
+                // `x++` with a value only known at run time is typed like what it assigns, as `a op= b` is (binary.ts)
+                const assignment = (isHeldReference(newExp) ? newExp.body : newExp) as unknown as { computes?: boolean; right: LocatedASTNode };
+                if (assignment.computes)
+                {
+                    const walked = walker.inferType(assignment.right, context, walker);
+                    augmentResults(context, walked);
+                    if (!context.success)
+                        return context;
+                    assignment.right = walked.output ?? assignment.right;
+                    const computed = context.getType(assignment.right as never)!;
+                    context.setType(assignment as never, computed);
+                    context.setType(newExp, computed);
+                }
 
                 if (newExp !== inferredExpression && !context.getType(newExp))
                     context.setType(newExp, operator.returnType ?? operator);
