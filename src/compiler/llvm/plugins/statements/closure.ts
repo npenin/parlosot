@@ -175,7 +175,8 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
     const slotArgs = args.map((arg, i) =>
     {
         const converted = parameters[i] ? convertArgument(context, arg, parameters[i]!.type) : arg;
-        return isSlotType(converted.type) ? converted : toSlot(context, converted) ?? converted;
+        // (a `ptr` is already the word: only its type changes, as in `toSlot`)
+        return isSlotType(converted.type) ? { ...converted, type: slotType } : toSlot(context, converted) ?? converted;
     });
     const fn: LLVMIRValue = { kind: 'ssa', name: rawFn, type: bytePointer };
     const register = given !== undefined
