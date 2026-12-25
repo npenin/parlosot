@@ -20,6 +20,9 @@ export class FunctionMembers
     {
         const closure = Value.toPointer(fn as Value) as FunctionObject;
         const flags = closure.flags as u32;
+        // (a method of a class takes the receiver where another function takes what it captured)
+        if (flags % (2 as u32) === (1 as u32) && Value.tagOf(receiver as Value) === 4)
+            fn = FunctionMembers.methodOf(closure, receiver);
         // a function that takes the receiver as its first parameter (an accessor) is handed it there, one that reads `this` through the call convention
         if (((flags / (8 as u32)) % (2 as u32)) !== (0 as u32))
         {
@@ -59,6 +62,19 @@ export class FunctionMembers
         if (list.length === 7)
             return fn(a, b, c, d, e, f, g);
         return fn(a, b, c, d, e, f, g, h);
+    }
+
+    /** the method `closure` as a function that already has its receiver */
+    private static methodOf(closure: FunctionObject, receiver: any): any
+    {
+        const made = new FunctionObject();
+        made.header = closure.header;
+        made.fn = closure.fn;
+        made.env = Value.toPointer(receiver as Value);
+        // (the first bit says it is a method)
+        made.flags = closure.flags - (1 as i32);
+        made.takes = closure.takes;
+        return Value.fromPointer(5, made as ptr) as any;
     }
 
     /** `fn.bind(receiver, ...preset)`: its `name` and `length` as JavaScript gives them */
