@@ -40,6 +40,7 @@ export class ObjectPrototype
             Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return "[object " + kindOf(self) + "]"; }, "toString", 0));
             Intrinsics.method(made, "valueOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "valueOf", args); }, "valueOf", 0));
             Intrinsics.method(made, "__missing", "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__");
+            Intrinsics.watch(made);
         }
         return objectPrototype;
     }

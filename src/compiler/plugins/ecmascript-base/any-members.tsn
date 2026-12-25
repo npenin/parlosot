@@ -8,8 +8,9 @@ import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ArrayMembers } from './array-members.js';
-import { arrayMethods, functionMethods, isMethodOf, numberMethods, objectMethods, regExpMethods, stringMethods } from './builtin-method-names.js';
 import { ChainEnd } from './chain-end.js';
+import { arrayMethods, functionMethods, isMethodOf, methodsOf, numberMethods, objectMethods, regExpMethods, stringMethods } from './builtin-method-names.js';
+import { builtinMethodsChanged } from './changed-methods.js';
 import { FunctionMembers } from './function-members.js';
 import { FunctionObject, JSObject } from './js-object.js';
 import { PropertyAccessor } from './property-accessor.js';
@@ -20,7 +21,7 @@ import { NativeMembers } from './native-members.js';
 import { NativeNames } from './native-names.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
-import { ownAttributes, hasBagProperty, readBagProperty, readInherited } from './held-properties.js';
+import { ownAttributes, hasBagProperty, isMethodChanged, readBagProperty, readInherited } from './held-properties.js';
 import { KindPrototypes } from './kind-prototypes.js';
 import { StringMembers } from './string-members.js';
 import { Value, Symbol } from './value.js';
@@ -381,6 +382,13 @@ export class AnyMembers
             for (let i = 0; i < args.length; i++)
                 given.push(args[i]);
             return AnyMembers.onFunction(held, "call", given);
+        }
+        if (builtinMethodsChanged && isMethodChanged(value as Value, name, method, isMethodOf(method, methodsOf(value as Value))) && !ObjectCreation.isBare(value))
+        {
+            const now = readInherited(value as Value, name);
+            if (Value.tagOf(now) !== 5)
+                throw MemberCall.notAFunction(method);
+            return FunctionMembers.invoke(now as any, value, args);
         }
         // the methods every value has from `Object.prototype`, which no class of ours has a version of
         if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")

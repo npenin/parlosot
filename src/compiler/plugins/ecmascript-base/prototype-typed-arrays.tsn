@@ -44,6 +44,7 @@ export class TypedArrayPrototype
             Object.defineProperty(made, Symbol.toStringTag, { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return tagged(self); }, "get [Symbol.toStringTag]", 0), configurable: true });
             Intrinsics.method(made, "__missing", "toLocaleString");
             KindPrototypes.set(15, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
         }
         return shared;
     }
@@ -65,6 +66,7 @@ export class TypedArrayPrototype
             Intrinsics.prototypeOf(owner, made);
             Intrinsics.constant(made, "BYTES_PER_ELEMENT", TypedArrayElements.widthOf(format));
             KindPrototypes.set(KindPrototypes.typedArray + format, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
             prototypes[format] = made;
         }
         return prototypes[format];
@@ -94,6 +96,7 @@ export class ArrayBufferPrototype
             Object.defineProperty(made, Symbol.toStringTag, { value: "ArrayBuffer", configurable: true });
             Intrinsics.method(made, "__missing", "detached maxByteLength resizable resize transfer transferToFixedLength");
             KindPrototypes.set(KindPrototypes.arrayBuffer, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
         }
         return bufferPrototype;
     }

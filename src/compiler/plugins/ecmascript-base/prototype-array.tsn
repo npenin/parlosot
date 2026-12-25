@@ -41,6 +41,7 @@ export class ArrayPrototype
             Object.defineProperty(made, Symbol.iterator, { value: made.values, writable: true, configurable: true });
             Intrinsics.method(made, "__missing", "copyWithin fill findLast findLastIndex flat keys reduceRight toReversed toSorted toSpliced with");
             KindPrototypes.set(8, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
         }
         return arrayPrototype;
     }

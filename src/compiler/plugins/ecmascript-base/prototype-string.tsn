@@ -43,6 +43,7 @@ export class StringPrototype
             // (what `Object.prototype.toString` calls it: it is a string in JavaScript)
             Intrinsics.method(made, "__builtinTag", (): string => "String");
             KindPrototypes.set(3, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
         }
         return stringPrototype;
     }

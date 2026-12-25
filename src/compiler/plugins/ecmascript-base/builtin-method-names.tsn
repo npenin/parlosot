@@ -3,6 +3,7 @@
 'use native';
 
 import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
 
 // the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
 export function isMethodOf(name: string, methods: string): boolean
@@ -16,3 +17,16 @@ export const arrayMethods = "at concat constructor copyWithin entries every fill
 export const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
 export const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
 export const regExpMethods = "constructor exec test toString";
+
+/** the methods the runtime has for the kind of `value`, when they are listed above (a native object has a table) */
+export function methodsOf(value: Value): string
+{
+    const tag = Value.tagOf(value);
+    if (tag === 8 || tag === 3)
+        return tag === 8 ? arrayMethods : stringMethods;
+    if (tag === 2 || tag === 5)
+        return tag === 2 ? numberMethods : functionMethods;
+    if (tag === 1 || tag === 12 || tag === 14)
+        return "toString valueOf";
+    return tag === 13 ? regExpMethods : "";
+}

@@ -85,6 +85,7 @@ function built(kind: number, name: string, owner: any, methods: string): any
         defineOne(made, kind, name, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
     Object.defineProperty(made, Symbol.toStringTag, { value: name, configurable: true });
     KindPrototypes.set(kind, Value.toPointer(made as Value));
+    Intrinsics.watch(made);
     const adder = kind === 10 || kind === KindPrototypes.weakMap ? "set" : "add";
     KindPrototypes.setAdder(kind, JSObject.ownSlot(made as JSObject, ObjectRuntime.keyOf(adder as unknown as Value)));
     return made;

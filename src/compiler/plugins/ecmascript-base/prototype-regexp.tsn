@@ -40,6 +40,7 @@ export class RegExpPrototype
             Object.defineProperty(made, "flags", { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return flagsOf(self); }, "get flags", 0), configurable: true });
             Intrinsics.method(made, "__missing", "compile dotAll hasIndices unicode unicodeSets");
             KindPrototypes.set(13, Value.toPointer(made as Value));
+            Intrinsics.watch(made);
         }
         return regExpPrototype;
     }

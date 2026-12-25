@@ -1314,7 +1314,7 @@ export class JSObject
      * overwritten, a setter (own or inherited) is called, an inherited read-only property or a getter alone refuse; otherwise the object gets
      * the property, if it is extensible.
      */
-    private trySet(key: ptr, value: JSValue): u32
+    trySet(key: ptr, value: JSValue): u32
     {
         const own = this.findOwn(key);
         if (own >= 0)

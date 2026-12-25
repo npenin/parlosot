@@ -86,6 +86,7 @@ function built(tag: number, name: string, owner: any, textLength: number): any
     if (tag < 3)
         Intrinsics.method(made, "__builtinTag", (): string => name);
     KindPrototypes.set(tag, Value.toPointer(made as Value));
+    Intrinsics.watch(made);
     return made;
 }
 

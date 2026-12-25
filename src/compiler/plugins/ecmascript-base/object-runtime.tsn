@@ -14,6 +14,7 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { JSObject } from './js-object.js';
 import { Accessors } from './accessors.js';
+import { ChangedMethods } from './changed-methods.js';
 import { PropertyAccessor } from './property-accessor.js';
 import { TypeError, RangeError } from './error.js';
 import { Value, SlotValues } from './value.js';
@@ -448,9 +449,7 @@ export class ObjectRuntime
         const name = ObjectRuntime.keyOf(Value.propertyKeyText(key) as unknown as Value);
         const property = ObjectRuntime.fromKey(name) as unknown as string;
         const element = ObjectRuntime.isArrayValue(target) && (ObjectRuntime.indexOfName(name) >= 0 || property === "length");
-        let object = undefined as JSObject;
-        if (!element)
-            object = ObjectRuntime.propsOf(target, true);
+        const object = element ? undefined as JSObject : ObjectRuntime.propsOf(target, true);
         if (!element && (!object || ObjectRuntime.builtinProperty(target, property) !== 0))
             throw new TypeError("Defining '" + property + "' on this kind of value is not supported yet");
         const hasValue = descriptor.has(ObjectRuntime.field(0));
@@ -494,6 +493,8 @@ export class ObjectRuntime
             return target;
         }
 
+        if (object.has(name))
+            ChangedMethods.note(object as ptr, property);
         const current = JSObject.attributesOf(object, name);
         if (current < 0)
         {
@@ -506,7 +507,6 @@ export class ObjectRuntime
                 JSObject.defineOwn(object, name, Value.bitsAsSlot(value), (attributes + (writable ? ObjectRuntime.writable : 0)) as u32);
             return target;
         }
-
         const was = current as u32;
         const wasAccessor = (was & (ObjectRuntime.accessor as u32)) !== (0 as u32);
         const wasConfigurable = (was & (ObjectRuntime.configurable as u32)) !== (0 as u32);

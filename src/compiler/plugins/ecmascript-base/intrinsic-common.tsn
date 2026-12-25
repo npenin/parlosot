@@ -6,8 +6,10 @@
 // uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
+import { ChangedMethods } from './changed-methods.js';
 import { JSObject } from './js-object.js';
 import { InstanceTests } from './instance-tests.js';
+import { ObjectRuntime } from './object-runtime.js';
 import { Symbol, Value, SlotValues } from './value.js';
 
 /** the argument `index` of a call, `undefined` past the last */
@@ -26,6 +28,13 @@ export function numberGiven(args: any[], index: number): number
 export function textGiven(args: any[], index: number): string
 {
     return Value.toString(SlotValues.argument(args, index));
+}
+
+/** (a name the prototype gets hides the one it inherits: `Uint8Array.prototype.at = f`; a name nothing has is no change) */
+function noteChange(object: JSObject, key: ptr): void
+{
+    if (object.has(key))
+        ChangedMethods.note(object as ptr, ObjectRuntime.fromKey(key) as unknown as string);
 }
 
 export class Intrinsics
@@ -65,6 +74,32 @@ export class Intrinsics
     {
         Intrinsics.method(made, "constructor", owner);
         Intrinsics.constant(owner, "prototype", made);
+    }
+
+    /**
+     * `made`, a prototype with all it has, is the program's from here on: calls look up again the methods it loses or that are written over.
+     * (Hooks, as a `Proxy` has: the writes the compiled code does itself go through them too.)
+     */
+    static watch(made: any): void
+    {
+        const object = Value.toPointer(made as Value) as JSObject;
+        ChangedMethods.watch(object as ptr);
+        JSObject.makeExotic(object, undefined,
+            (key: ptr, value: JSValue): boolean =>
+            {
+                noteChange(object, key);
+                const refused = object.trySet(key, value);
+                if (refused !== (0 as u32))
+                    JSObject.refuse(key, refused);
+                return true;
+            }, undefined,
+            (key: ptr): boolean =>
+            {
+                noteChange(object, key);
+                if (!JSObject.deleteProperty(object, key))
+                    JSObject.refuse(key, 4 as u32);
+                return true;
+            }, undefined);
     }
 
     /**

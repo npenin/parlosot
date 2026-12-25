@@ -1,0 +1,61 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of the built-in prototypes the program has overwritten, redefined or deleted. Objects are plain addresses here: object-runtime.tsn needs this module.
+'use native';
+
+import { ECMAScriptString } from './string.js';
+
+/** whether there is one: all a call of a built-in method has to test in a program that changes none. Never cleared: putting the original back is a change too */
+export let builtinMethodsChanged: boolean = false;
+
+class WatchedPrototype
+{
+    object: ptr;
+    /** the names of its properties that changed */
+    changed: string[];
+
+    constructor(object: ptr)
+    {
+        this.object = object;
+        this.changed = [];
+    }
+}
+
+/** (none in a program without a prototype) */
+let watched: WatchedPrototype[];
+
+function entryOf(object: ptr): WatchedPrototype
+{
+    if (watched)
+        for (let i = 0; i < watched.length; i++)
+            if (watched[i]!.object === object)
+                return watched[i]!;
+    return undefined as ptr as WatchedPrototype;
+}
+
+export class ChangedMethods
+{
+    /** `prototype` is a built-in one, complete: what happens to its properties from here on is the program's doing */
+    static watch(prototype: ptr): void
+    {
+        if (!watched)
+            watched = [];
+        watched.push(new WatchedPrototype(prototype));
+    }
+
+    /** the own property `name` of `object` is about to change */
+    static note(object: ptr, name: string): void
+    {
+        const entry = entryOf(object);
+        if (!entry || entry.changed.includes(name))
+            return;
+        entry.changed.push(name);
+        builtinMethodsChanged = true;
+    }
+
+    static has(object: ptr, name: string): boolean
+    {
+        const entry = entryOf(object);
+        return entry ? entry.changed.includes(name) : false;
+    }
+}

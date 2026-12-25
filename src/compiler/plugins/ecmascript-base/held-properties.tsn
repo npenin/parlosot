@@ -8,6 +8,7 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ChainEnd } from './chain-end.js';
+import { ChangedMethods } from './changed-methods.js';
 import { JSObject } from './js-object.js';
 import { PropertyAccessor } from './property-accessor.js';
 import { KindPrototypes } from './kind-prototypes.js';
@@ -91,6 +92,25 @@ export function readInherited(value: Value, name: ptr): Value
         return readHeld(shared, value, name);
     const root = ChainEnd.root() as JSObject;
     return root && root.hasOwn(name) ? readHeld(root, value, name) : undefined as Value;
+}
+
+/**
+ * Whether the program changed the method `method` (`name` as a key) a built-in value inherits: a call of it must then look at the prototypes.
+ * `builtin`: whether the runtime has a version of it for this kind of value, which hides the one of `Object.prototype`
+ */
+export function isMethodChanged(value: Value, name: ptr, method: string, builtin: boolean): boolean
+{
+    const isArray = ObjectRuntime.isArrayValue(value);
+    const kind = KindPrototypes.of(isArray ? 8 : KindPrototypes.kindOf(value));
+    // (the `toString` of an array calls its `join`)
+    if (kind && (ChangedMethods.has(kind, method) || isArray && method === "toString" && ChangedMethods.has(kind, "join")))
+        return true;
+    if (kind && (kind as JSObject).hasOwn(name))
+        return false;
+    const shared = Value.tagOf(value) === 15 ? KindPrototypes.of(15) : undefined as ptr;
+    if (shared && ChangedMethods.has(shared, method))
+        return true;
+    return !builtin && ChangedMethods.has(ChainEnd.root(), method);
 }
 
 /** the property `name` of the bag of `value`: a getter defined there is called with `value` as `this`, not the bag */
