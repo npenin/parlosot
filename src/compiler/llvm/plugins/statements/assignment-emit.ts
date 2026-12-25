@@ -181,6 +181,10 @@ export class AssignmentEmitter
             emitFree(context, previous.output, releasedField);
         }
 
+        // (it is a property of the class whose member runs that JavaScript writes, not one of the parent)
+        if (expression.left instanceof MemberExpression && (expression.left.source as { namedBySuper?: boolean }).namedBySuper)
+            return context.reportRecoverableError("Cannot assign through 'super' in a static member: name the class", expression.left.loc);
+
         let pointer: LLVMIRValue | undefined;
         let targetType: LLVMIRType | undefined;
         let storedValue: LLVMIRValue | undefined;

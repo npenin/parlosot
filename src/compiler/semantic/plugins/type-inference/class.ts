@@ -22,6 +22,7 @@ import { anyType, declaredLength, enclosingClassVariable, memberNamesWithVisibil
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { nameStaticReceivers, superUsesAreStatic } from './_static-receivers.js';
 import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerClassType, resolveClassType } from './_inheritance.js';
 
 export class TypeInferenceClassDeclarationPlugin
@@ -48,7 +49,9 @@ export class TypeInferenceClassDeclarationPlugin
             desugarParameterProperties(classDecl, context);
             desugarFieldInitializers(classDecl, context);
             const accessors = desugarAccessors(classDecl);
-            desugarStaticThis(classDecl);
+            const superUses = nameStaticReceivers(classDecl, context);
+            if (!superUses)
+                return context;
             const isNative = !!classDecl.modifiers?.isNative;
             for (const member of [...classDecl.methods, classDecl.constructor, ...classDecl.accessors])
                 if (member)
@@ -60,7 +63,7 @@ export class TypeInferenceClassDeclarationPlugin
                 return context.reportRecoverableError(`${isNative ? 'native' : modifiers?.isOwned ? 'owned' : 'value'} class '${(classDecl as { sourceName?: string }).sourceName ?? classDecl.name}' cannot use variables of its function`, (classDecl as unknown as { loc?: never }).loc as never);
             const typeParamNames = new Set(((classDecl.types ?? []) as { name?: string }[]).map(param => param.name));
             const base = inheritFromBase(classDecl, context, composer, isNative);
-            if (base?.failed)
+            if (base?.failed || !superUsesAreStatic(superUses, base?.type, context))
                 return context;
             if (!classDecl.constructor)
                 (classDecl as { constructor: unknown }).constructor = {
@@ -390,38 +393,6 @@ export class TypeInferenceClassDeclarationPlugin
         })
 {
 
-}
-
-/**
- * `this` in a static member is the class that declares it: `this.count` -> `Counter.count`.
- * Unlike JavaScript, it stays that class when a subclass calls the inherited member.
- */
-function desugarStaticThis(classDecl: Located & ClassDeclaration<Type<any>>): void
-{
-    const rename = (node: unknown, seen: Set<unknown>): void =>
-    {
-        if (!node || typeof node !== 'object' || seen.has(node))
-            return;
-        seen.add(node);
-        if (Array.isArray(node))
-            return node.forEach(item => rename(item, seen));
-        const record = node as Record<string, unknown>;
-        if (record['type'] === ExpressionType.ParameterExpression && record['name'] === 'this')
-            record['name'] = classDecl.name;
-        // a nested function or class has a `this` of its own; an arrow shares ours
-        if (record['type'] === 'function-declaration' && !record['isArrow'] || record['statementKind'] === 'class-declaration')
-            return;
-        for (const key of Object.keys(record))
-            if (key !== 'loc' && key !== 'declaredType' && key !== 'returnType')
-                rename(record[key], seen);
-    };
-    const seen = new Set<unknown>();
-    for (const method of classDecl.methods)
-        if (method.static)
-            rename(method.body, seen);
-    for (const property of classDecl.properties)
-        if (property.static)
-            rename(property.initializer, seen);
 }
 
 /**

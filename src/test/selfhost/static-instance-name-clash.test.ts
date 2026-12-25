@@ -24,4 +24,21 @@ export function main(): i32
 `);
         assert.strictEqual(out.trim(), 'static\ninstance');
     });
+
+    it('are told apart when one of them is inherited', () =>
+    {
+        const out = runProgram(`
+class G { static far(): string { return "static far"; } }
+class A extends G { m(): number { return 1; } far(): number { return 2; } static own(): string { return "static own"; } own(): number { return 3; } }
+class B extends A { static m(): string { return "static m"; } }
+export function main(): i32
+{
+    const held = B.own;
+    console.log(B.m(), B.far(), B.own(), held());
+    console.log(new B().m(), new B().far(), new B().own());
+    return 0 as i32;
+}
+`);
+        assert.strictEqual(out, 'static m static far static own static own\n1 2 3\n');
+    });
 });

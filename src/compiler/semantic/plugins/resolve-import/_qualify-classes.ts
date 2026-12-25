@@ -331,7 +331,7 @@ export function renameReferences(root: unknown, renames: Map<string, string>): v
 }
 
 /** `renames` without the names that `node` declares for its own scope: its parameters, and the variables and functions of its statements */
-function withoutShadowed(node: object, renames: Map<string, string>): Map<string, string>
+export function withoutShadowed(node: object, renames: Map<string, string>): Map<string, string>
 {
     const scope = node as { parameters?: unknown; statements?: unknown };
     const declared: string[] = [];
