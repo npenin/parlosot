@@ -9,8 +9,9 @@ import { TypedArray } from './typed-array.js';
 import { ECMAScriptString } from './string.js';
 import { SlotTable } from './js-object.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { Value, SlotValues } from './value.js'; import { NativeMembers } from './native-members.js';
+import { Value } from './value.js';
 import { Error } from './error.js';
+import { CollectionMembers } from './collection-members.js';
 
 // Runtime behind `Map<K, V>` and `Set<T>`.
 //
@@ -341,7 +342,7 @@ export native class Map<K, V>
     valueSlots: JSValue[];
     kind: number;
     size: number;
-    // how the slots read as values (`any`: the member table at the end of this file; -1: not known, they are values already)
+    // how the slots read as values (`any`: collection-members.tsn; -1: not known, they are values already)
     keyShape: number;
     valueShape: number;
     // only once there are more than a few keys
@@ -660,140 +661,6 @@ export native class Set<T>
     }
 }
 
-// What `any` reaches on a map or a set (`w.get(k)`, `u.size`, `console.log(m)`): the members of `Map` / `Set` through their slots,
-// read and written as values through the shapes the compiler gave. Every copy of a class has this layout, so one table serves all.
-// (registered when the program starts: a value made from a map or a set then carries it, value.tsn)
-
-/** `value` as a slot of that shape: a typed map or set cannot hold anything else */
-function slotOf(shape: number, value: Value): JSValue
-{
-    if (!SlotValues.fits(shape, value))
-        throw new Error("a typed array, Map or Set held as 'any' cannot take a value of another type");
-    return SlotValues.slot(shape, value);
-}
-
-function mapMember(target: ptr, method: string, args: any[]): any
-{
-    const map = target as Map<JSValue, JSValue>;
-    const keys = map.keySlots as ptr as ECMAScriptArray<JSValue>;
-    const values = map.valueSlots as ptr as ECMAScriptArray<JSValue>;
-    Value.stampArray(keys as ptr, map.keyShape);
-    Value.stampArray(values as ptr, map.valueShape);
-    if (method === "size")
-        return Value.fromNumber(map.size);
-    const key = SlotValues.argument(args, 0);
-    if (method === "get" || method === "has" || method === "delete" || method === "set")
-    {
-        const at = SlotValues.indexIn(keys, key);
-        if (method === "get")
-            return at < 0 ? undefined : Value.element(values, at);
-        if (method === "has")
-            return Value.fromBoolean(at >= 0);
-        if (method === "delete")
-        {
-            if (at < 0)
-                return Value.fromBoolean(false);
-            SlotValues.removeAt(keys, at);
-            SlotValues.removeAt(values, at);
-            map.size = map.size - 1;
-            return Value.fromBoolean(true);
-        }
-        const slot = slotOf(map.valueShape, SlotValues.argument(args, 1));
-        if (at < 0)
-        {
-            keys.push(slotOf(map.keyShape, key));
-            values.push(slot);
-            map.size = map.size + 1;
-        }
-        else
-            (values as ptr as JSValue[])[at] = slot;
-        return Value.fromPointer(10, target);
-    }
-    if (method === "clear")
-    {
-        while (map.size > 0)
-        {
-            keys.pop();
-            values.pop();
-            map.size = map.size - 1;
-        }
-        return undefined;
-    }
-    if (method === "keys")
-        return SlotValues.boxArray(SlotValues.copy(keys, 0, map.size));
-    if (method === "values")
-        return SlotValues.boxArray(SlotValues.copy(values, 0, map.size));
-    // `[Symbol.iterator]()` too: the entries, each a `[key, value]` array
-    const entries: any[] = [];
-    for (let i = 0; i < map.size; i++)
-    {
-        const pair: any[] = [];
-        pair.push(Value.element(keys, i));
-        pair.push(Value.element(values, i));
-        entries.push(SlotValues.boxArray(pair));
-    }
-    return SlotValues.boxArray(entries);
-}
-
-function setMember(target: ptr, method: string, args: any[]): any
-{
-    const set = target as Set<JSValue>;
-    const values = set.valueSlots as ptr as ECMAScriptArray<JSValue>;
-    Value.stampArray(values as ptr, set.valueShape);
-    if (method === "size")
-        return Value.fromNumber(set.size);
-    const wanted = SlotValues.argument(args, 0);
-    if (method === "has")
-        return Value.fromBoolean(SlotValues.indexIn(values, wanted) >= 0);
-    if (method === "add")
-    {
-        if (SlotValues.indexIn(values, wanted) < 0)
-        {
-            values.push(slotOf(set.valueShape, wanted));
-            set.size = set.size + 1;
-        }
-        return Value.fromPointer(11, target);
-    }
-    if (method === "delete")
-    {
-        const at = SlotValues.indexIn(values, wanted);
-        if (at < 0)
-            return Value.fromBoolean(false);
-        SlotValues.removeAt(values, at);
-        set.size = set.size - 1;
-        return Value.fromBoolean(true);
-    }
-    if (method === "clear")
-    {
-        while (set.size > 0)
-        {
-            values.pop();
-            set.size = set.size - 1;
-        }
-        return undefined;
-    }
-    // `values()`, `keys()` and `[Symbol.iterator]()`
-    return SlotValues.boxArray(SlotValues.copy(values, 0, set.size));
-}
-
-const mapMembers: NativeMembers = Value.registerMembers(10, new NativeMembers("Map")
-    .getter("size", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "size", args))
-    .add("get", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "get", args))
-    .add("has", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "has", args))
-    .add("delete", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "delete", args))
-    .add("set", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "set", args))
-    .add("clear", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "clear", args))
-    .add("keys", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "keys", args))
-    .add("values", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "values", args))
-    .add("entries", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "entries", args))
-    .add("__iterator", (self: any, args: any[]): any => mapMember(Value.nativeTarget(self as Value), "entries", args)));
-
-const setMembers: NativeMembers = Value.registerMembers(11, new NativeMembers("Set")
-    .getter("size", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "size", args))
-    .add("has", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "has", args))
-    .add("add", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "add", args))
-    .add("delete", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "delete", args))
-    .add("clear", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "clear", args))
-    .add("keys", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "values", args))
-    .add("values", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "values", args))
-    .add("__iterator", (self: any, args: any[]): any => setMember(Value.nativeTarget(self as Value), "values", args)));
+// (when the program starts: a value made from a map or a set then carries its table, value.tsn)
+Value.registerMembers(10, CollectionMembers.ofMap());
+Value.registerMembers(11, CollectionMembers.ofSet());
