@@ -328,6 +328,18 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     held as `any` got `lastIndexOf`, `splice`, `unshift`, `flatMap`, `entries`, the start position of `indexOf` / `includes` and the callbacks' `this`.
     `src/test/selfhost/array-prototype.test.ts`, `any-array-methods.test.ts`. The methods that write (`push`, `pop`, `shift`, `unshift`, `splice`, `reverse`, `sort`) change such a
     value in place, with the `length` they set, and throw where a write is refused: `array-prototype-writes.test.ts`.
+  - [x] `String.prototype`, `Number.prototype`, `Boolean.prototype`, `Symbol.prototype` and `BigInt.prototype` are objects (2026-12-25): the string methods
+    convert any receiver but `undefined` and `null`, the others take a value of their own kind only; `Object.getPrototypeOf` of a primitive; a method the
+    program adds is found by a primitive held as `any`. A string held as `any` got `at`, `charCodeAt`, `codePointAt`, `lastIndexOf`, `padStart`, `padEnd`, the
+    position of `indexOf` / `includes` / `startsWith` / `endsWith` and the limit of `split`. `src/test/selfhost/string-prototype.test.ts`,
+    `primitive-prototypes.test.ts`, `any-string-methods.test.ts`. Refused by name: `localeCompare`, `normalize`, `substr`, `isWellFormed`, `toWellFormed`,
+    `toLocaleLowerCase` / `UpperCase`, `toFixed`, `toExponential`, `toPrecision`, `toLocaleString` of a number or a BigInt.
+  - [ ] The getter in a descriptor is not the function given to `Object.defineProperty` (`userGetter`, `object-runtime.tsn`): `d.get === f` is false, and
+    `d.get.call(x)` runs without `this` (`Object.getOwnPropertyDescriptor(Symbol.prototype, 'description').get.call(s)` throws). Needed before `Map` / `Set` / `RegExp`.
+  - [ ] Seen on the way: a BigInt has no radix; `String.prototype == ''` and `Number.prototype == 0` are false; an array of built-in constructors (`[Number, Symbol]`) is typed as
+    an array of their instances, so `prototype` is not found on its elements; the functions of the built-ins have a `prototype` (`String.prototype.concat.prototype`), where JavaScript
+    has none; `trim` leaves Unicode spaces and line separators; `'ß'.toUpperCase()` and the final sigma of `toLowerCase`; `$\`` in a replacement; a symbol
+    given as an argument where a string or a number is taken does not throw.
   - [ ] Its limits: it is a plain object (`Array.isArray(Array.prototype)` is false); a replaced or deleted method is not seen by a call on an array yet;
     `values`, `entries` and `[Symbol.iterator]` give arrays, not iterators; on a typed array a clear error; no `Symbol.species`; with more than 8 arguments
     through `call` an error. `flat`, `fill` and the others the runtime lacks are refused by name.
@@ -409,7 +421,9 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] A running generator that calls its own `next()` crashes instead of throwing `TypeError` (16 runs).
   - [ ] Generator objects have no prototype: no iterator helpers (`map`, `find`, ..), `GeneratorPrototype`, `instanceof`.
   - [ ] `for-of` over an `any` value (so a generator held in a `var`) is not supported.
-  - [ ] A `.js` method reading a field only the constructor assigns (`this.v = 5`): "cannot access v".
+  - [ ] A `.js` method reading a field only the constructor assigns: "cannot access v on Box" (reduced 2026-12-25). Shortest program:
+    `class Box { constructor(v) { this.v = v; } get() { return this.v; } }`. The order of the two and what is assigned (`v`, `2`) make no difference;
+    declaring the field without a type (`v;`) gives "Could not determine the type of property 'v'" instead.
   - [x] `made[key]` on a class instance in `.js`, `key` known at run time: "Cannot set type" (2026-12-25, `src/test/selfhost/computed-key-on-instance.test.ts`).
   - [ ] `made[key]()` there: "cannot access undefined on A".
   - [ ] `new class { .. }` crashes the compiler (`instantiate.ts`, "reading 'name'"; 14 runs).

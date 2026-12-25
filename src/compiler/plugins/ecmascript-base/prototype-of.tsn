@@ -10,6 +10,8 @@ import { Error, TypeError } from './error.js';
 import { JSObject } from './js-object.js';
 import { ArrayPrototype } from './prototype-array.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { BigIntPrototype, BooleanPrototype, NumberPrototype, SymbolPrototype } from './prototype-primitives.js';
+import { StringPrototype } from './prototype-string.js';
 import { FunctionPrototype } from './prototype-function.js';
 import { ObjectPrototype } from './prototype-object.js';
 import { Value } from './value.js';
@@ -39,6 +41,16 @@ export class PrototypeOf
         }
         if (ObjectRuntime.isArrayValue(value as Value))
             return ArrayPrototype.value();
+        if (tag === 3)
+            return StringPrototype.value();
+        if (tag === 2)
+            return NumberPrototype.value();
+        if (tag === 1)
+            return BooleanPrototype.value();
+        if (tag === 12)
+            return SymbolPrototype.value();
+        if (tag === 14)
+            return BigIntPrototype.value();
         throw new Error("Object.getPrototypeOf of this kind of value is not supported yet");
     }
 }

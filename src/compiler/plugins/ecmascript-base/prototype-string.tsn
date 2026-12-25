@@ -1,0 +1,88 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `String.prototype`, built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinString } from './intrinsic-constructors.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { MemberCall } from './member-call.js';
+import { StringPatterns } from './string-patterns.js';
+import { Symbol, Value } from './value.js';
+
+let stringPrototype: any;
+
+/** each method with its `length` */
+const methods = "at 1 charAt 1 charCodeAt 1 codePointAt 1 concat 1 endsWith 1 includes 1 indexOf 1 lastIndexOf 1 match 1 matchAll 1 padEnd 1 padStart 1 repeat 1 replace 2 replaceAll 2 search 1 slice 2 split 2 startsWith 1 substring 2 toLowerCase 0 toUpperCase 0 trim 0 trimEnd 0 trimStart 0";
+
+export class StringPrototype
+{
+    static value(): any
+    {
+        if (!stringPrototype)
+        {
+            const made: any = {};
+            stringPrototype = made;
+            ObjectPrototype.value();
+            Intrinsics.prototypeOf(BuiltinString.value(), made);
+            Object.defineProperty(made, "length", { value: 0 });
+            const words = methods.split(" ");
+            for (let i = 0; i < words.length; i += 2)
+                defineOne(made, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
+            // (these two take a string only: no conversion of the receiver)
+            Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOnly(self, "toString"); }, "toString", 0));
+            Intrinsics.method(made, "valueOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOnly(self, "valueOf"); }, "valueOf", 0));
+            // (an array of the characters, as the iterator of an array is an array)
+            Object.defineProperty(made, Symbol.iterator, { value: Intrinsics.named(function (...args: any[]): any { const self: any = this; return characters(self); }, "[Symbol.iterator]", 0), writable: true, configurable: true });
+            Intrinsics.method(made, "__missing", "isWellFormed localeCompare normalize substr toLocaleLowerCase toLocaleUpperCase toWellFormed");
+            // (what `Object.prototype.toString` calls it: it is a string in JavaScript)
+            Intrinsics.method(made, "__builtinTag", (): string => "String");
+            KindPrototypes.set(3, Value.toPointer(made as Value));
+        }
+        return stringPrototype;
+    }
+}
+
+function defineOne(made: any, name: string, length: number): void
+{
+    Intrinsics.method(made, name, Intrinsics.named(function (...args: any[]): any { const self: any = this; return run(self, name, args); }, name, length));
+}
+
+/** (the receiver is converted before any argument is) */
+function run(self: any, method: string, args: any[]): any
+{
+    return StringPatterns.call(textOf(self, method), method, args);
+}
+
+function textOnly(self: any, method: string): any
+{
+    if (self === stringPrototype)
+        return "";
+    if (typeof self !== 'string')
+        throw new TypeError("String.prototype." + method + " requires that 'this' be a String");
+    return self;
+}
+
+function textOf(self: any, method: string): ECMAScriptString
+{
+    if (self === undefined || self === null)
+        throw new TypeError("String.prototype." + method + " called on null or undefined");
+    if (Value.tagOf(self as Value) === 12)
+        throw new TypeError("Cannot convert a Symbol value to a string");
+    return Value.toString(self as Value) as unknown as ECMAScriptString;
+}
+
+function characters(self: any): any
+{
+    const text = textOf(self, "[Symbol.iterator]");
+    const length = text.length as number;
+    const list: any[] = [];
+    for (let i = 0; i < length; i++)
+        list.push(MemberCall.boxText(text.charAt(i)));
+    return MemberCall.boxArray(list);
+}

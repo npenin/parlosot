@@ -1,0 +1,116 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Number.prototype`, `Boolean.prototype`, `Symbol.prototype` and `BigInt.prototype`, each built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Error, TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinBigInt, BuiltinBoolean, BuiltinSymbol } from './intrinsic-constructors.js';
+import { BuiltinNumber } from './intrinsic-globals.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { MemberCall } from './member-call.js';
+import { NumberMembers } from './number-members.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { Symbol, Value } from './value.js';
+
+let numberPrototype: any;
+let booleanPrototype: any;
+let symbolPrototype: any;
+let bigIntPrototype: any;
+
+export class NumberPrototype
+{
+    static value(): any
+    {
+        if (!numberPrototype)
+        {
+            numberPrototype = built(2, "Number", BuiltinNumber.value(), 1);
+            Intrinsics.method(numberPrototype, "__missing", "toExponential toFixed toLocaleString toPrecision");
+        }
+        return numberPrototype;
+    }
+}
+
+export class BooleanPrototype
+{
+    static value(): any
+    {
+        if (!booleanPrototype)
+            booleanPrototype = built(1, "Boolean", BuiltinBoolean.value(), 0);
+        return booleanPrototype;
+    }
+}
+
+export class SymbolPrototype
+{
+    static value(): any
+    {
+        if (!symbolPrototype)
+        {
+            const made: any = built(12, "Symbol", BuiltinSymbol.value(), 0);
+            symbolPrototype = made;
+            Object.defineProperty(made, "description", { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return Value.symbolOf(held(self, 12, "Symbol", "description") as Value).description; }, "get description", 0), configurable: true });
+            Object.defineProperty(made, Symbol.toPrimitive, { value: Intrinsics.named(function (...args: any[]): any { const self: any = this; return held(self, 12, "Symbol", "[Symbol.toPrimitive]"); }, "[Symbol.toPrimitive]", 1), configurable: true });
+            Object.defineProperty(made, Symbol.toStringTag, { value: "Symbol", configurable: true });
+        }
+        return symbolPrototype;
+    }
+}
+
+export class BigIntPrototype
+{
+    static value(): any
+    {
+        if (!bigIntPrototype)
+        {
+            bigIntPrototype = built(14, "BigInt", BuiltinBigInt.value(), 0);
+            Object.defineProperty(bigIntPrototype, Symbol.toStringTag, { value: "BigInt", configurable: true });
+            Intrinsics.method(bigIntPrototype, "__missing", "toLocaleString");
+        }
+        return bigIntPrototype;
+    }
+}
+
+/** the prototype of the values of the tag `tag`, with the two methods they all have */
+function built(tag: number, name: string, owner: any, textLength: number): any
+{
+    const made: any = {};
+    ObjectPrototype.value();
+    Intrinsics.prototypeOf(owner, made);
+    Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOf(receiverOf(self, made, tag, name, "toString"), tag, args); }, "toString", textLength));
+    Intrinsics.method(made, "valueOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return receiverOf(self, made, tag, name, "valueOf"); }, "valueOf", 0));
+    // (what `Object.prototype.toString` calls it: these two are a number and a boolean in JavaScript)
+    if (tag < 3)
+        Intrinsics.method(made, "__builtinTag", (): string => name);
+    KindPrototypes.set(tag, Value.toPointer(made as Value));
+    return made;
+}
+
+/** (`Number.prototype` is itself a number, 0, and `Boolean.prototype` is `false`) */
+function receiverOf(self: any, prototype: any, tag: number, name: string, method: string): any
+{
+    if (self === prototype && tag === 2)
+        return 0;
+    if (self === prototype && tag === 1)
+        return false;
+    return held(self, tag, name, method);
+}
+
+function held(self: any, tag: number, name: string, method: string): any
+{
+    if (Value.tagOf(self as Value) !== tag)
+        throw new TypeError(name + ".prototype." + method + " requires that 'this' be a " + name);
+    return self;
+}
+
+function textOf(value: any, tag: number, args: any[]): any
+{
+    if (tag === 2)
+        return NumberMembers.text(value as Value, args);
+    if (tag === 14 && MemberCall.integer(args, 0, 10) !== 10)
+        throw new Error("BigInt.prototype.toString with a radix is not supported yet");
+    return MemberCall.boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
+}

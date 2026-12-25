@@ -238,7 +238,7 @@ describe('built-ins as values', () =>
     it('says what has no value yet instead of giving undefined', () =>
     {
         assert.deepStrictEqual(javascript(`
-    var S = String;
+    var S = RegExp;
     report(function () { return typeof S.prototype; });
     var O = Object;
     report(function () { return typeof O.fromEntries; });`), [

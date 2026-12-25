@@ -159,6 +159,9 @@ for (const { name, file, factory, staticMembers } of builtinValueTable)
     registerBuiltinValue(name, runtimeSource(`${file}.tsn`), `${factory}.value`, staticMembers);
 registerBuiltinPrototype('Object', runtimeSource('prototype-object.tsn'), 'ObjectPrototype.value');
 registerBuiltinPrototype('Array', runtimeSource('prototype-array.tsn'), 'ArrayPrototype.value');
+registerBuiltinPrototype('String', runtimeSource('prototype-string.tsn'), 'StringPrototype.value');
+for (const name of ['Number', 'Boolean', 'Symbol', 'BigInt'])
+    registerBuiltinPrototype(name, runtimeSource('prototype-primitives.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');

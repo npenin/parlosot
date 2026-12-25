@@ -40,7 +40,7 @@ export class ArrayPrototype
             Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOf(self); }, "toString", 0));
             Object.defineProperty(made, Symbol.iterator, { value: made.values, writable: true, configurable: true });
             Intrinsics.method(made, "__missing", "copyWithin fill findLast findLastIndex flat keys reduceRight toReversed toSorted toSpliced with");
-            KindPrototypes.setArrays(Value.toPointer(made as Value));
+            KindPrototypes.set(8, Value.toPointer(made as Value));
         }
         return arrayPrototype;
     }

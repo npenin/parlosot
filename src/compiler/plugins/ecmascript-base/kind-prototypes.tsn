@@ -1,21 +1,37 @@
 ///<reference path="../../../llvm.d.ts" />
 
-// The prototype objects of the values that are no plain objects (arrays), once the program made them: such a value has no link of its own to its prototype.
+// The prototype objects of the values that are no plain objects (arrays, strings, numbers), once the program made them: such a value has no link of its own to its prototype.
 'use native';
 
-/** `Array.prototype`; objects are plain addresses here, as in chain-end.tsn */
-let ofArrays: ptr;
+/** (objects are plain addresses here, as in chain-end.tsn) */
+class KindPrototype
+{
+    object: ptr;
+
+    constructor(object: ptr)
+    {
+        this.object = object;
+    }
+}
+
+let kinds: KindPrototype[];
 
 export class KindPrototypes
 {
-    /** the prototype of an array, undefined while the program has none */
-    static arrays(): ptr
+    /** the prototype of the values whose tag is `tag` (value.tsn), undefined while the program has none */
+    static of(tag: number): ptr
     {
-        return ofArrays;
+        if (!kinds || tag >= kinds.length)
+            return undefined as ptr;
+        return kinds[tag]!.object;
     }
 
-    static setArrays(object: ptr): void
+    static set(tag: number, object: ptr): void
     {
-        ofArrays = object;
+        if (!kinds)
+            kinds = [];
+        while (kinds.length <= tag)
+            kinds.push(new KindPrototype(undefined as ptr));
+        kinds[tag]!.object = object;
     }
 }

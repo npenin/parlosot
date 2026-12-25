@@ -59,7 +59,7 @@ function isPrototypeOf(self: any, args: any[]): any
     // (arrays and functions have it on their chain through the prototype of their kind)
     if (self === objectPrototype)
         return value !== objectPrototype && !ObjectCreation.isBare(value);
-    if (Value.isArray(value as Value) && Value.tagOf(self as Value) === 4 && Value.toPointer(self as Value) === KindPrototypes.arrays())
+    if (Value.isArray(value as Value) && Value.tagOf(self as Value) === 4 && Value.toPointer(self as Value) === KindPrototypes.of(8))
         return true;
     return onObject(self, "isPrototypeOf", args);
 }

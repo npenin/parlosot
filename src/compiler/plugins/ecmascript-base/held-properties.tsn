@@ -75,7 +75,7 @@ export function hasBagProperty(value: Value, name: ptr): boolean
 /** the property `name` of the prototypes of a value that is no plain object: `undefined` when the program made none of them */
 export function readInherited(value: Value, name: ptr): Value
 {
-    const kind = ObjectRuntime.isArrayValue(value) ? KindPrototypes.arrays() as JSObject : undefined as JSObject;
+    const kind = KindPrototypes.of(ObjectRuntime.isArrayValue(value) ? 8 : Value.tagOf(value)) as JSObject;
     if (kind && kind.hasOwn(name))
         return readHeld(kind, value, name);
     const root = ChainEnd.root() as JSObject;

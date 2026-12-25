@@ -1,0 +1,88 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of `String.prototype` that take a RegExp, on a string: with one, or with a function that gives the replacement
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { TypeError } from './error.js';
+import { MemberCall } from './member-call.js';
+import { RegExp } from './regexp.js';
+import { StringMembers } from './string-members.js';
+import { StringReplacer } from './string-replacer.js';
+import { Value } from './value.js';
+
+export class StringPatterns
+{
+    static call(text: ECMAScriptString, method: string, args: any[]): any
+    {
+        const pattern = MemberCall.argument(args, 0);
+        if (method === "match" || method === "matchAll" || method === "search")
+            return found(text, method, expressionOf(pattern, method === "matchAll" ? "g" : ""));
+        const replaces = method === "replace" || method === "replaceAll";
+        if (replaces && Value.tagOf(MemberCall.argument(args, 1)) === 5)
+            return method === "replace" ? StringReplacer.replace(text as unknown as string, args[0], args[1]) : StringReplacer.replaceAll(text as unknown as string, args[0], args[1]);
+        if (!Value.isRegExp(pattern) || !replaces && method !== "split")
+            return StringMembers.call(text, method, args);
+        const expression = Value.toPointer(pattern) as RegExp;
+        if (replaces)
+        {
+            if (method === "replaceAll")
+                needGlobal(expression, method);
+            return MemberCall.boxText(expression.replace(text, MemberCall.text(args, 1)));
+        }
+        const parts = expression.split(text);
+        const given: any[] = [];
+        const limit = MemberCall.integer(args, 1, parts.length);
+        for (let i = 0; i < parts.length && i < limit; i++)
+            given.push(textOrNothing(parts[i]!));
+        return MemberCall.boxArray(given);
+    }
+}
+
+function needGlobal(expression: RegExp, method: string): void
+{
+    if (!expression.global)
+        throw new TypeError("String.prototype." + method + " called with a non-global RegExp argument");
+}
+
+/** what is no RegExp is the source of one */
+function expressionOf(pattern: Value, flags: string): RegExp
+{
+    if (Value.isRegExp(pattern))
+        return Value.toPointer(pattern) as RegExp;
+    const source: string = Value.tagOf(pattern) === 0 ? "(?:)" : Value.toString(pattern);
+    return new RegExp(source as unknown as ECMAScriptString, flags as unknown as ECMAScriptString);
+}
+
+function found(text: ECMAScriptString, method: string, expression: RegExp): any
+{
+    if (method === "search")
+        return Value.fromNumber(expression.search(text));
+    if (method === "match")
+    {
+        const match = expression.match(text);
+        return match ? listed(match) : null;
+    }
+    needGlobal(expression, method);
+    const all = expression.matchAll(text);
+    const lists: any[] = [];
+    for (let i = 0; i < all.length; i++)
+        lists.push(listed(all[i]!));
+    return MemberCall.boxArray(lists);
+}
+
+function listed(texts: ECMAScriptString[]): Value
+{
+    const list: any[] = [];
+    for (let i = 0; i < texts.length; i++)
+        list.push(textOrNothing(texts[i]!));
+    return MemberCall.boxArray(list);
+}
+
+/** (a group that took no part) */
+function textOrNothing(text: ECMAScriptString): any
+{
+    return text ? MemberCall.boxText(text) : undefined;
+}
