@@ -105,4 +105,22 @@ export function main(): i32
 }
 `), "A replaced 'set' is not called for what a collection is made from yet\n");
     });
+
+    it('goes on where nothing is added, even when that method is replaced', () =>
+    {
+        assert.strictEqual(runProgram(`
+export function main(): i32
+{
+    const maps: any = Map.prototype, sets: any = WeakSet.prototype;
+    maps.set = (): any => undefined; sets.add = (): any => undefined;
+    const none: any = [], one: any = [[1, 2]], list: any = [{}], absent: any = undefined;
+    console.log(new Map(none).size, new Map(absent).size, new WeakSet(none) instanceof WeakSet);
+    try { new Map(one); } catch (e) { console.log((e as Error).message); }
+    try { new WeakSet(list); } catch (e) { console.log((e as Error).message); }
+    maps.set = 1;
+    try { new Map(none); } catch (e) { console.log((e as Error).message); }
+    return 0 as i32;
+}
+`), "0 0 true\nA replaced 'set' is not called for what a collection is made from yet\nA replaced 'add' is not called for what a collection is made from yet\nA replaced 'set' is not called for what a collection is made from yet\n");
+    });
 });

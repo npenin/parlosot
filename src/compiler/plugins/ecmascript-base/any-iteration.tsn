@@ -145,32 +145,47 @@ export class AnyIteration
     /** what `new Set(value)` adds, as an array: `value` itself when it is one or is absent */
     static list(value: any): any[]
     {
-        refuseReplaced(11, "add");
-        refuseReplaced(KindPrototypes.weakSet, "add");
         const tag = Value.tagOf(value as Value);
         if (tag === 0 || tag === 9)
             return undefined as ptr as any[];
+        const replaced = isReplaced(11, "add") || isReplaced(KindPrototypes.weakSet, "add");
         if (tag === 8 && !hasBagProperty(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
-            return Value.toPointer(value as Value) as any[];
+        {
+            const given = Value.toPointer(value as Value) as any[];
+            if (replaced && given.length > 0)
+                throw notCalled("add");
+            return given;
+        }
         const items: any[] = [];
         const walk = AnyIteration.begin(value);
         while (AnyIteration.advance(walk))
+        {
+            if (replaced)
+            {
+                AnyIteration.close(walk);
+                throw notCalled("add");
+            }
             items.push(AnyIteration.element(walk));
+        }
         return items;
     }
 
     /** as `list` for `new Map(value)`: every entry an array of a key and a value */
     static pairs(value: any): any[]
     {
-        refuseReplaced(10, "set");
-        refuseReplaced(KindPrototypes.weakMap, "set");
         const tag = Value.tagOf(value as Value);
         if (tag === 0 || tag === 9)
             return undefined as ptr as any[];
+        const replaced = isReplaced(10, "set") || isReplaced(KindPrototypes.weakMap, "set");
         const entries: any[] = [];
         const walk = AnyIteration.begin(value);
         while (AnyIteration.advance(walk))
         {
+            if (replaced)
+            {
+                AnyIteration.close(walk);
+                throw notCalled("set");
+            }
             const entry = AnyIteration.element(walk);
             const kind = Value.tagOf(entry as Value);
             if (kind !== 5 && !Value.isObjectTag(kind))
@@ -208,10 +223,24 @@ export class AnyIteration
     }
 }
 
-/** a collection adds what it is made from itself: a method the program put in its prototype to do so would be passed over without a word */
-function refuseReplaced(kind: number, name: string): void
+/**
+ * whether the program put a method of its own in the prototype of a collection to add with: a collection adds what it is made from itself, so that
+ * one would be passed over without a word. What is no function is refused at once.
+ */
+function isReplaced(kind: number, name: string): boolean
 {
     const prototype = KindPrototypes.of(kind);
-    if (prototype && JSObject.ownSlot(prototype as JSObject, ObjectRuntime.keyOf(name as unknown as Value)) !== KindPrototypes.adderOf(kind))
-        throw new Error("A replaced '" + name + "' is not called for what a collection is made from yet");
+    if (!prototype)
+        return false;
+    const method = JSObject.ownSlot(prototype as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
+    if (method === KindPrototypes.adderOf(kind))
+        return false;
+    if (Value.tagOf(method as Value) !== 5)
+        throw notCalled(name);
+    return true;
+}
+
+function notCalled(name: string): Error
+{
+    return new Error("A replaced '" + name + "' is not called for what a collection is made from yet");
 }
