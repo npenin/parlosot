@@ -30,6 +30,7 @@ import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import { calledMember } from './_builtin-members.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { expandTupleSpreads } from './_call-spreads.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
 import { bindAliasParam, findClassDeclaration, resolveClassType, lookupTypeAliasParams, lookupRegisteredAlias } from './_inheritance.js';
 import { resolveDeclared } from './interface.js';
@@ -40,24 +41,6 @@ import type { ClassDeclaration } from '../../../../parser/statements/index.js';
 
 
 const smallNumberKinds = new Set(['i8', 'i16', 'i32', 'u8', 'u16', 'u32', 'float', 'double']);
-
-/** `f(...pair)` where `pair` is a variable of a tuple type: the length is known, so it is `f(pair[0], pair[1])` */
-function expandTupleSpreads(expression: Located & CallExpression<any, any>, context: TypeInferenceContext<any>): void
-{
-    const args = expression.arguments as unknown as { type?: string; source?: { type?: string; name?: string; loc?: Located['loc'] } }[];
-    for (let index = args.length - 1; index >= 0; index--)
-    {
-        const spread = args[index]!;
-        const name = spread.type === 'spread' && spread.source?.type === ExpressionType.ParameterExpression ? spread.source.name : undefined;
-        const type = name ? widen(context.lookupVariable(name)?.type) : undefined;
-        if (type?.kind !== 'tuple' || type.elements.some(element => element.rest))
-            continue;
-        const loc = spread.source!.loc ?? expression.loc;
-        args.splice(index, 1, ...type.elements.map((_, position) => Object.assign(new MemberExpression(
-            Object.assign(new ParameterExpression(name!), { loc }) as never,
-            Object.assign(new ConstantExpression(position), { loc }) as never, false), { loc }) as never));
-    }
-}
 
 /**
  * Replaces an enum given as the argument of `call` with the object TypeScript makes of it: a property per member, and for a
