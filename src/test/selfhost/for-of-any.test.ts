@@ -83,4 +83,12 @@ export function main(): i32
 `);
         assert.deepStrictEqual(out.trim().split('\n'), ['1 2 -1', '3', 'range 0', 'range 1', 'generator 5', 'generator 6']);
     });
+
+    it('gives a loop variable that is an any itself', () =>
+        assert.deepStrictEqual(runJavaScript(`
+    let small = 0; for (const x of id([1, 5, 2])) if (x < 3) small += x * 2; console.log(small);
+    for (const o of id([{ a: 1 }])) console.log(o.a + 1, o.missing);`), [
+            '6',
+            '2 undefined',
+        ]));
 });

@@ -12,7 +12,7 @@ import { extendWalker } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { memberTypeOf } from './member.js';
-import { ArrayClassType, type ClassType, stringType, undefinedType, unknownType, type Type, type UnionType } from './_types.js';
+import { anyType, ArrayClassType, type ClassType, stringType, undefinedType, unknownType, type Type, type UnionType } from './_types.js';
 import { excludeFromUnion, isAssignableTo, isImplicitlyConvertible, typesEqual } from './_type-match.js';
 import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
 import type { PendingDeclarations } from './_pending.js';
@@ -136,6 +136,9 @@ export class TypeInferenceForStatementWalkerPlugin
                             const layout = arrayLayoutOf(iterableType, context);
                             let elementType = layout?.raw ? layout.element! : protocolElement ?? appliedElement ?? (iterableType.kind === 'typeRef' && !iterableType.base && iterableType.name === 'Array' && iterableType.typeArgs?.[0] ? iterableType.typeArgs[0] as Type<any> : iterableType.kind === 'class' ? iterableType.instanceType.indexSignature ? excludeFromUnion(iterableType.instanceType.indexSignature.valueType, undefinedType) : { kind: 'union', members: Array.from(iterableType.instanceType.properties.values().map(s => s.type)) } as UnionType<any> : unknownType);
 
+                            // (nothing is known of what an `any` gives)
+                            if (iterableType.kind === 'primitive' && iterableType.name === anyType.name)
+                                elementType = anyType;
                             if (elementType.kind === 'typeRef')
                                 elementType = context.lookupVariable(elementType.name!)?.type ?? elementType;
 
