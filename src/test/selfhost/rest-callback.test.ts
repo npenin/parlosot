@@ -90,7 +90,10 @@ function eight(f: (a: number, b: number, c: number, d: number, e: number, g: num
     console.log(omitted((...xs: number[]): number => xs.length));
     console.log(one((a: number, b?: number, ...xs: number[]): number => xs.length));
     console.log(eight((...xs: number[]): number => xs.length * 10 + xs[7]!));
-    console.log(eight((a: number, ...xs: number[]): number => xs.length * 10 + xs[6]!));`), ['0', '1', '0', '88', '78']));
+    console.log(eight((a: number, ...xs: number[]): number => xs.length * 10 + xs[6]!));
+    console.log(eight((a: number, b: number, c: number, d: number, e: number, g: number, h: number, ...xs: number[]): number => h * 100 + xs.length * 10 + xs[0]!));
+    console.log(one((a: number, b?: number, c?: number, d?: number, e?: number, g?: number, h?: number, i?: number, ...xs: number[]): number => xs.length + a));`),
+            ['0', '1', '0', '88', '78', '718', '1']));
 
     it('returns nothing, a boolean, or a value of any type', () =>
         assert.deepStrictEqual(program(`

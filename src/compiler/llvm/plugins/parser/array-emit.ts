@@ -260,44 +260,31 @@ export function isLLVMArrayType(type: LLVMIRType | undefined): boolean
     return type?.kind === 'ptr' && type.to.kind === 'struct' && type.to.name === arrayStructName();
 }
 
-export function emitArrayValues(
-    context: LLVMCodeGenContext,
-    values: LLVMIRValue[],
-    givenElementType?: LLVMIRType,
-): LLVMIRValue
+/** an array without its elements yet: `setArrayData` gives them */
+export function emitArrayInstance(context: LLVMCodeGenContext): LLVMIRValue
 {
-    const elementType: LLVMIRType = givenElementType ?? (values.length > 0 ? values[0]!.type : i8Type);
-    ensureRuntimeFunction(context, 'calloc', bytePointer, [i32Type, i32Type]);
-    if (!context.module.globals.some(global => global.name === arrayStructName()))
-    {
-        context.module.globals.push({
-            kind: 'global',
-            name: arrayStructName(),
-            type: arrayStructType(),
-        });
-    }
-
-    const elementSize = sizeOfElement(elementType);
-    const instance = emitCast(context, emitCall(context, 'calloc', bytePointer, [
+    ensureArrayType(context);
+    return emitCast(context, emitCall(context, 'calloc', bytePointer, [
         { kind: 'const-int', value: 1, type: i32Type },
         { kind: 'const-int', value: arraySize, type: i32Type },
     ]), arrayPointerType());
-    const data = emitCall(context, 'calloc', bytePointer, [
-        { kind: 'const-int', value: values.length, type: i32Type },
-        { kind: 'const-int', value: elementSize, type: i32Type },
-    ]);
+}
 
+export function setArrayData(context: LLVMCodeGenContext, instance: LLVMIRValue, data: LLVMIRValue, length: LLVMIRValue): void
+{
     storeHeader(context, instance);
-    context.currentBlock!.instructions.push({
-        kind: 'store',
-        value: data,
-        ptr: emitFieldPointer(context, instance, 0, bytePointer),
-    });
-    context.currentBlock!.instructions.push({
-        kind: 'store',
-        value: { kind: 'const-int', value: values.length, type: i32Type },
-        ptr: emitFieldPointer(context, instance, 1, i32Type),
-    });
+    context.currentBlock!.instructions.push({ kind: 'store', value: data, ptr: emitFieldPointer(context, instance, 0, bytePointer) });
+    context.currentBlock!.instructions.push({ kind: 'store', value: length, ptr: emitFieldPointer(context, instance, 1, i32Type) });
+}
+
+export function emitArrayValues(context: LLVMCodeGenContext, values: LLVMIRValue[], givenElementType?: LLVMIRType): LLVMIRValue
+{
+    const elementType: LLVMIRType = givenElementType ?? (values.length > 0 ? values[0]!.type : i8Type);
+    const elementSize = sizeOfElement(elementType);
+    const length: LLVMIRValue = { kind: 'const-int', value: values.length, type: i32Type };
+    const instance = emitArrayInstance(context);
+    const data = emitCall(context, 'calloc', bytePointer, [length, { kind: 'const-int', value: elementSize, type: i32Type }]);
+    setArrayData(context, instance, data, length);
 
     // what the slots hold, known here for what the literal was built from (an empty one is described where it becomes `any`)
     const kinds = values.length ? arrayKindsOf(slotKind(elementType)) : 0;

@@ -294,7 +294,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     longer takes the type of the callback's first parameter; `Math.max` and static methods as values carry the flag. `src/test/selfhost/rest-callback.test.ts`.
   - [ ] Seen on the way, already on `main`: the callbacks of the typed array methods never get the array, their last argument (`[5].map((...a) => a.length)`
     gives 2, not 3); a function of single parameters called through a `...rest` type (`const g: (...xs: number[]) => number = (a, b) => a + b`) gets
-    the packed array as its first; a `...rest` function with more than 6 parameters before it, given fewer, reads its rest as `undefined`; spread into
+    the packed array as its first; spread into
     a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; `{ add: function add() {} }`
     does not compile.
 - [x] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
