@@ -303,9 +303,13 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `Object.prototype` and `Function.prototype` are objects (2026-12-25), built by the program that writes them, with their methods as values that take
     any receiver. A function whose `this` is an `any` is handed the value itself by `call` / `apply` / `bind` (`null`, a `Map`, a `RegExp`), `apply` takes
     an array-like, and `Object.defineProperty` / `getOwnPropertyDescriptor` take a symbol key. `src/test/selfhost/builtin-prototypes.test.ts`.
-  - [ ] Not yet: no value has them on its chain, so a property added there is not seen; the other prototypes; `Object.prototype.toString` gives
-    `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`, `__defineGetter__` and the like are refused by name;
-    an alias (`const O = Object; O.prototype`) reads the object only after `Object.prototype` was evaluated, and throws a clear error before that.
+  - [x] `Object.prototype` ends the prototype chains (2026-12-25), once the program has it, so what is added to it, changed in it or deleted from it is
+    seen; not for `Object.create(null)`. `Object.getPrototypeOf` of a plain object, a class instance, a prototype and a function; a built-in under
+    another name (`const O = Object; O.prototype`). `src/test/selfhost/prototype-chain-end.test.ts`.
+  - [ ] Not yet: the other prototypes; `Object.getPrototypeOf` of an array, a native object, a string or a number and of a class that extends another
+    (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
+    `Object.prototype.toString` gives `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`,
+    `__defineGetter__` and the like are refused by name.
   - [x] An array literal of mixed values keeps what each element is (2026-12-25): `[1, Math][1]`, `[/a/, 1][0] instanceof RegExp`, also spread into one.
     `src/test/selfhost/mixed-array-values.test.ts`.
   - [ ] A native object (`RegExp`, `Map`, `Set`, `Symbol`) stored as its own type and read through a union is a plain object there: a `RegExp[]` (or `[/a/]`)

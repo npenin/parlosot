@@ -8,11 +8,14 @@ import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ArrayMembers } from './array-members.js';
+import { ChainEnd } from './chain-end.js';
 import { FunctionMembers } from './function-members.js';
 import { FunctionObject, JSObject, PropertyAccessor } from './js-object.js';
 import { MemberCall } from './member-call.js';
 import { NativeNames } from './native-names.js';
+import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { ownAttributes, hasBagProperty, readBagProperty, readInherited } from './held-properties.js';
 import { StringMembers } from './string-members.js';
 import { Value, Symbol } from './value.js';
 
@@ -38,82 +41,11 @@ function noValueYet(name: string, kind: string): Error
     return new Error("Reading the method '" + name + "' of " + kind + " as a value is not supported yet");
 }
 
-/** the array index `name` reads as (digits, no leading zero), else -1 */
-function arrayIndex(name: ECMAScriptString): number
-{
-    const length = name.byteLength;
-    const bytes = name.data;
-    if (length === (0 as u32) || length > (9 as u32) || length > (1 as u32) && bytes[0 as u32] === (48 as u8))
-        return 0 - 1;
-    let index = 0 as u32;
-    for (let i = 0 as u32; i < length; i++)
-    {
-        const digit = bytes[i] as u32;
-        if (digit > (57 as u32) || digit < (48 as u32))
-            return 0 - 1;
-        index = index * (10 as u32) + (digit - (48 as u32));
-    }
-    return index as number;
-}
-
-/** the own property `key` of `value`: its attributes (js-object.tsn: 1 enumerable, 2 writable, 4 configurable), or -1 when there is none */
-function ownAttributes(value: Value, key: Value): number
-{
-    const tag = Value.tagOf(value);
-    const pointer = Value.toPointer(value);
-    // ToPropertyKey: a symbol is its own key, anything else its text
-    const name = Value.propertyKeyText(key);
-    if (tag === 5)
-        return JSObject.attributesOf(JSObject.functionProps(pointer), ObjectRuntime.keyOf(name as unknown as Value));
-    if (tag === 4 && (pointer as JSObject).isPlain())
-        return JSObject.attributesOf(pointer as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
-    if (ObjectRuntime.builtinProperty(value, name) === 2)
-        return 2;
-    // an array (also one held where an object is declared) or a string: its indices and `length`; then what its property bag holds
-    if (tag !== 3 && !ObjectRuntime.isArrayValue(value))
-        return ownBagAttributes(value, name);
-    if (name === "length")
-        return tag === 3 ? 0 : 2;
-    const length = tag === 3 ? (pointer as ECMAScriptString).length as number : (pointer as ECMAScriptArray<JSValue>).length as number;
-    const index = arrayIndex(name as unknown as ECMAScriptString);
-    if (index < 0 || index >= length)
-        return tag === 3 ? 0 - 1 : ownBagAttributes(value, name);
-    return tag === 3 ? 1 : 7;
-}
-
-function ownBagAttributes(value: Value, name: string): number
-{
-    const props = ObjectRuntime.propsOf(value, false);
-    return props ? JSObject.attributesOf(props, ObjectRuntime.keyOf(name as unknown as Value)) : 0 - 1;
-}
-
-/** whether `value`, no plain object, has an own property `name` in its bag */
-function hasBagProperty(value: Value, name: ptr): boolean
-{
-    const tag = Value.tagOf(value);
-    if (tag === 4 && !ObjectRuntime.isArrayValue(value) || tag !== 4 && tag !== 5 && tag !== 8 && tag < 10)
-        return false;
-    const props = ObjectRuntime.propsOf(value, false);
-    return props ? props.hasOwn(name) : false;
-}
-
-/** the property `name` of the bag of `value`: a getter defined there is called with `value` as `this`, not the bag */
-function readBagProperty(value: Value, name: ptr): Value
-{
-    const props = ObjectRuntime.propsOf(value, false);
-    // (8: an accessor, js-object.tsn)
-    if (((JSObject.attributesOf(props, name) as u32) / (8 as u32)) % (2 as u32) !== (0 as u32))
-    {
-        const getter = (JSObject.ownSlot(props, name) as ptr as PropertyAccessor).getter;
-        return getter ? Value.fromBits(getter(Value.bitsAsSlot(value))) : undefined as Value;
-    }
-    return Value.fromBits(props.get(name));
-}
-
 /** a property the value of a built-in has in JavaScript and not here (`__missing`, intrinsic-common.tsn) is refused, not `undefined` */
 function refuseMissing(object: JSObject, property: string): void
 {
-    const missing = Value.fromBits(object.get(ObjectRuntime.keyOf("__missing" as unknown as Value)));
+    // (its own: an object that only ends in `Object.prototype` lacks nothing)
+    const missing = Value.fromBits(JSObject.ownSlot(object, ObjectRuntime.keyOf("__missing" as unknown as Value)));
     if (Value.tagOf(missing) === 3 && isMethodOf(property, Value.toString(missing)))
         throw new Error("Reading the method '" + property + "' of " + (object.has(ObjectRuntime.keyOf("name" as unknown as Value)) ? Value.toString(Value.fromBits(object.get(ObjectRuntime.keyOf("name" as unknown as Value)))) : "a built-in") + " as a value is not supported yet");
 }
@@ -121,7 +53,7 @@ function refuseMissing(object: JSObject, property: string): void
 /** `value`, unless a property of that name which is no function hides the built-in method */
 function notHidden(value: Value, name: ptr, method: string): any
 {
-    if (Value.tagOf(value) === 4 && (Value.toPointer(value) as JSObject).has(name))
+    if (Value.tagOf(value) === 4 && (Value.toPointer(value) as JSObject).has(name) || ObjectCreation.isBare(value as any))
         throw MemberCall.notAFunction(method);
     return value as any;
 }
@@ -212,7 +144,7 @@ export class AnyMembers
             const object = Value.toPointer(value as Value) as JSObject;
             // (an accessor, `get type()`, is called by the read)
             const found = Value.fromBits(object.get(name));
-            if (Value.tagOf(found) === 0 && isMethodOf(property, objectMethods) && !object.has(name))
+            if (Value.tagOf(found) === 0 && isMethodOf(property, objectMethods) && !object.has(name) && !ObjectCreation.isBare(value))
                 throw noValueYet(property, "an object");
             if (Value.tagOf(found) === 0 && !object.has(name))
                 refuseMissing(object, property);
@@ -233,7 +165,7 @@ export class AnyMembers
                 JSObject.ensurePrototype(closure, Value.bitsAsSlot(value as Value), name, ObjectRuntime.keyOf("constructor" as unknown as Value));
             if (props.hasOwn(name))
                 return readBagProperty(value as Value, name);
-            if (isMethodOf(property, functionMethods) && !props.has(name))
+            if (isMethodOf(property, functionMethods) && (!props.has(name) || (props.owner(name) as ptr) === ChainEnd.root()))
                 throw noValueYet(property, "a function");
             return Value.fromBits(props.get(name));
         }
@@ -261,7 +193,7 @@ export class AnyMembers
             return members.read(value, property);
         if (members && members.hasMethod(property))
             throw noValueYet(property, "an object of this kind");
-        return undefined;
+        return readInherited(value as Value, name) as any;
     }
 
     /** the array index `key` names (a whole number from 0, or its canonical text), else -1 */
@@ -435,7 +367,7 @@ export class AnyMembers
         if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")
             return AnyMembers.onObject(notHidden(value as Value, name, method), method, args);
         if (method === "toString" && tag !== 8)
-            return MemberCall.boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
+            return MemberCall.boxText(Value.toString(notHidden(value as Value, name, method) as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);
         if (tag === 5 && (method === "call" || method === "apply" || method === "bind"))
             return AnyMembers.onFunction(value, method, args);
@@ -448,6 +380,10 @@ export class AnyMembers
             return members.call(value, method, args);
         if (method === "valueOf" || method === "toLocaleString")
             return AnyMembers.onObject(notHidden(value as Value, name, method), method, args);
+        // a method the program added to `Object.prototype`
+        const inherited = readInherited(value as Value, name);
+        if (Value.tagOf(inherited) === 5 && !ObjectCreation.isBare(value))
+            return AnyMembers.onFunction(inherited, "call", [value].concat(args));
         throw MemberCall.notAFunction(method);
     }
 

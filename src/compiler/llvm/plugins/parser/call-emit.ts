@@ -20,6 +20,7 @@ import { mentionsUndescribed, readCallee } from '../statements/callee-emit.js';
 import { definingRegisteredClass, definingStaticClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { CallExpression } from '../../../../parser/expressions/call-expression.js';
+import { emitPrototypeOperation } from './object-prototype-emit.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { Statement } from '../../../../parser/statements/index.js';
@@ -596,17 +597,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (sourceName === 'Object' && methodName === 'assign' && expression.arguments.length >= 1)
             return this.emitObjectAssign(expression, context, walker);
 
-        // `Object.create(proto)` / `Object.getPrototypeOf(o)`: the JSObject runtime's own operations
         if (sourceName === 'Object' && (methodName === 'create' || methodName === 'getPrototypeOf') && expression.arguments.length === 1)
-        {
-            const operand = walker.emit(expression.arguments[0] as ASTNode as LocatedASTNode, context, walker);
-            if (!operand.success || !isValue(operand.output))
-                return operand.success ? context.reportRecoverableError(`Object.${methodName} argument did not produce a value`, expression.loc) : operand;
-            const object = asPlainObject(context, operand.output);
-            if (!object)
-                return context.reportRecoverableError(`Object.${methodName} needs an object`, expression.loc);
-            return context.pass(callRuntime(context, `JSObject.${methodName}`, [asPointer(context, object, jsObjectPointer)], jsObjectPointer)!);
-        }
+            return emitPrototypeOperation(expression, methodName, context, walker);
 
         // `Object.defineProperty`, `freeze` ... : what a property is (object-runtime.tsn), every argument as `any`
         if (sourceName === 'Object' && methodName && objectAttributeFunctions.has(methodName))

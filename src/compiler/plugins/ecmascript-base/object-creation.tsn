@@ -1,0 +1,37 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Object.create(prototype)` where the prototype is only known at run time, `null` included
+'use native';
+
+import { ChainEnd } from './chain-end.js';
+import { TypeError } from './error.js';
+import { JSObject } from './js-object.js';
+import { Value } from './value.js';
+
+export class ObjectCreation
+{
+    static create(prototype: any): JSObject
+    {
+        const tag = Value.tagOf(prototype as Value);
+        if (tag === 4 && (Value.toPointer(prototype as Value) as JSObject).isPlain())
+            return JSObject.create(Value.toPointer(prototype as Value) as JSObject);
+        if (tag === 9)
+        {
+            if (!ChainEnd.bare())
+                ChainEnd.setBare(JSObject.create(undefined as JSObject) as ptr);
+            return JSObject.create(ChainEnd.bare() as JSObject);
+        }
+        if (tag < 4 || tag === 12 || tag === 14)
+            throw new TypeError("Object prototype may only be an Object or null: " + Value.toString(prototype as Value));
+        throw new TypeError("Object.create with a function, an array or a native object as the prototype is not supported yet");
+    }
+
+    /** whether the chain of `value` ends without `Object.prototype` */
+    static isBare(value: any): boolean
+    {
+        if (!ChainEnd.bare() || Value.tagOf(value as Value) !== 4)
+            return false;
+        const object = Value.toPointer(value as Value) as JSObject;
+        return object.isPlain() && object.inherits(ChainEnd.bare() as JSObject);
+    }
+}

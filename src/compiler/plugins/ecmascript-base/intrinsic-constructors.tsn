@@ -10,11 +10,13 @@ import { Intrinsics, given, textGiven } from './intrinsic-common.js';
 import { Value, Symbol, BigIntValue } from './value.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { JSObject } from './js-object.js';
+import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { ChainEnd } from './chain-end.js';
 import { NumberRuntime } from './number-string.js';
 import { RegExp } from './regexp.js';
 import { Map, Set } from './collections.js';
-import { TypeError } from './error.js';
+import { Error, TypeError } from './error.js';
 
 let builtinObjectValue: any;
 
@@ -27,7 +29,7 @@ export class BuiltinObject
             const made: any = Intrinsics.constructorValue(
                 (...args: any[]): any => toObject(args),
                 (...args: any[]): any => toObject(args),
-                "Object", 1, (value: any): boolean => value !== null && (typeof value === 'object' || typeof value === 'function'), "fromEntries getOwnPropertySymbols setPrototypeOf defineProperties getOwnPropertyDescriptors groupBy");
+                "Object", 1, (value: any): boolean => value !== null && (typeof value === 'object' || typeof value === 'function') && !ObjectCreation.isBare(value), "fromEntries getOwnPropertySymbols setPrototypeOf defineProperties getOwnPropertyDescriptors groupBy");
             Intrinsics.method(made, "keys", Intrinsics.named((...args: any[]): any => Object.keys(given(args, 0)), "keys", 1));
             Intrinsics.method(made, "values", Intrinsics.named((...args: any[]): any => Object.values(given(args, 0)), "values", 1));
             Intrinsics.method(made, "entries", Intrinsics.named((...args: any[]): any => Object.entries(given(args, 0)), "entries", 1));
@@ -43,7 +45,7 @@ export class BuiltinObject
             Intrinsics.method(made, "isSealed", Intrinsics.named((...args: any[]): any => Object.isSealed(given(args, 0)), "isSealed", 1));
             Intrinsics.method(made, "isExtensible", Intrinsics.named((...args: any[]): any => Object.isExtensible(given(args, 0)), "isExtensible", 1));
             Intrinsics.method(made, "create", Intrinsics.named((...args: any[]): any => Object.create(given(args, 0)), "create", 2));
-            Intrinsics.method(made, "getPrototypeOf", Intrinsics.named((...args: any[]): any => Object.getPrototypeOf(given(args, 0)), "getPrototypeOf", 1));
+            Intrinsics.method(made, "getPrototypeOf", Intrinsics.named((...args: any[]): any => prototypeOf(given(args, 0)), "getPrototypeOf", 1));
             Intrinsics.method(made, "hasOwn", Intrinsics.named((...args: any[]): any => Object.hasOwn(given(args, 0), given(args, 1)), "hasOwn", 2));
             builtinObjectValue = made;
         }
@@ -275,6 +277,22 @@ function toObject(args: any[]): any
         return value;
     const made: any = {};
     return made;
+}
+
+/** `getPrototypeOf` read from `Object` as a value: naming it there links no prototype, so it only knows what the program made (prototype-of.tsn knows all) */
+function prototypeOf(value: any): any
+{
+    if (value === undefined || value === null)
+        throw new TypeError("Cannot convert undefined or null to object");
+    if (Value.tagOf(value as Value) === 4 && (Value.toPointer(value as Value) as JSObject).isPlain())
+    {
+        const found = JSObject.getPrototypeOf(Value.toPointer(value as Value) as JSObject);
+        if (found)
+            return found as any;
+        if (ObjectCreation.isBare(value) || ChainEnd.root())
+            return null;
+    }
+    throw new Error("getPrototypeOf called on this value through another name than Object.getPrototypeOf is not supported yet");
 }
 
 function assigned(args: any[]): any

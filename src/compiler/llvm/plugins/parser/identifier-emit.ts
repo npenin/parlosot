@@ -149,7 +149,7 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             if (getSemanticType(typed, expression) === builtinValueType)
                 return context.reportRecoverableError(`'${String(expression.name)}' cannot be used as a value`, (expression as unknown as Located).loc);
             if (builtinNameTypeOf(typed, expression))
-                return context.pass(emitBuiltinValue(context, builtInName));
+                return context.pass(emitBuiltinValue(context, builtInName, expression));
         }
         // a built-in used as a function (`xs.filter(Boolean)`): the runtime function its type names
         const builtIn = this.builtInFunction(expression, context);

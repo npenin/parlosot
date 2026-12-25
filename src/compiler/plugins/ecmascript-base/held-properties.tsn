@@ -1,0 +1,96 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The properties a value holds besides the members its kind brings: those of its property bag, and the ones the program put on `Object.prototype`
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { ChainEnd } from './chain-end.js';
+import { JSObject, PropertyAccessor } from './js-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+/** the array index `name` reads as (digits, no leading zero), else -1 */
+function arrayIndex(name: ECMAScriptString): number
+{
+    const length = name.byteLength;
+    const bytes = name.data;
+    if (length === (0 as u32) || length > (9 as u32) || length > (1 as u32) && bytes[0 as u32] === (48 as u8))
+        return 0 - 1;
+    let index = 0 as u32;
+    for (let i = 0 as u32; i < length; i++)
+    {
+        const digit = bytes[i] as u32;
+        if (digit > (57 as u32) || digit < (48 as u32))
+            return 0 - 1;
+        index = index * (10 as u32) + (digit - (48 as u32));
+    }
+    return index as number;
+}
+
+/** the own property `key` of `value`: its attributes (js-object.tsn: 1 enumerable, 2 writable, 4 configurable), or -1 when there is none */
+export function ownAttributes(value: Value, key: Value): number
+{
+    const tag = Value.tagOf(value);
+    const pointer = Value.toPointer(value);
+    // ToPropertyKey: a symbol is its own key, anything else its text
+    const name = Value.propertyKeyText(key);
+    if (tag === 5)
+        return JSObject.attributesOf(JSObject.functionProps(pointer), ObjectRuntime.keyOf(name as unknown as Value));
+    if (tag === 4 && (pointer as JSObject).isPlain())
+        return JSObject.attributesOf(pointer as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
+    if (ObjectRuntime.builtinProperty(value, name) === 2)
+        return 2;
+    // an array (also one held where an object is declared) or a string: its indices and `length`; then what its property bag holds
+    if (tag !== 3 && !ObjectRuntime.isArrayValue(value))
+        return ownBagAttributes(value, name);
+    if (name === "length")
+        return tag === 3 ? 0 : 2;
+    const length = tag === 3 ? (pointer as ECMAScriptString).length as number : (pointer as ECMAScriptArray<JSValue>).length as number;
+    const index = arrayIndex(name as unknown as ECMAScriptString);
+    if (index < 0 || index >= length)
+        return tag === 3 ? 0 - 1 : ownBagAttributes(value, name);
+    return tag === 3 ? 1 : 7;
+}
+
+function ownBagAttributes(value: Value, name: string): number
+{
+    const props = ObjectRuntime.propsOf(value, false);
+    return props ? JSObject.attributesOf(props, ObjectRuntime.keyOf(name as unknown as Value)) : 0 - 1;
+}
+
+/** whether `value`, no plain object, has an own property `name` in its bag */
+export function hasBagProperty(value: Value, name: ptr): boolean
+{
+    const tag = Value.tagOf(value);
+    if (tag === 4 && !ObjectRuntime.isArrayValue(value) || tag !== 4 && tag !== 5 && tag !== 8 && tag < 10)
+        return false;
+    const props = ObjectRuntime.propsOf(value, false);
+    return props ? props.hasOwn(name) : false;
+}
+
+/** the property `name` of `Object.prototype`, for a value whose own prototype does not exist yet: `undefined` when the program has no such object */
+export function readInherited(value: Value, name: ptr): Value
+{
+    const root = ChainEnd.root() as JSObject;
+    return root && root.hasOwn(name) ? readHeld(root, value, name) : undefined as Value;
+}
+
+/** the property `name` of the bag of `value`: a getter defined there is called with `value` as `this`, not the bag */
+export function readBagProperty(value: Value, name: ptr): Value
+{
+    return readHeld(ObjectRuntime.propsOf(value, false), value, name);
+}
+
+function readHeld(props: JSObject, value: Value, name: ptr): Value
+{
+    // (8: an accessor, js-object.tsn)
+    if (((JSObject.attributesOf(props, name) as u32) / (8 as u32)) % (2 as u32) !== (0 as u32))
+    {
+        const getter = (JSObject.ownSlot(props, name) as ptr as PropertyAccessor).getter;
+        return getter ? Value.fromBits(getter(Value.bitsAsSlot(value))) : undefined as Value;
+    }
+    return Value.fromBits(props.get(name));
+}

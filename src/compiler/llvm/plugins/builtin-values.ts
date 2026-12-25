@@ -6,9 +6,11 @@ import { getSemanticType, lowerSemanticType } from './type-inference/inferred-ty
 import { emitKey } from './statements/plain-class.js';
 import { callBoxRuntime, isValuePointer, valuePointer } from './value-emit.js';
 
-/** the value standing for the built-in `name`: its factory is compiled when first named here */
-export function emitBuiltinValue(context: LLVMCodeGenContext, name: string): LLVMIRValue
+/** the value standing for the built-in `name`: its factory is compiled when first named here. `node`, the name where it is taken as a value, says whether its `prototype` may be read from it */
+export function emitBuiltinValue(context: LLVMCodeGenContext, name: string, node?: object): LLVMIRValue
 {
+    if ((node as { aliasedPrototype?: boolean } | undefined)?.aliasedPrototype)
+        callBoxRuntime(context, builtinValueOf(name)!.prototype!, [], valuePointer);
     return callBoxRuntime(context, builtinValueOf(name)!.factory, [], valuePointer);
 }
 

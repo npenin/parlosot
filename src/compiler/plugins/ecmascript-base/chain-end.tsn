@@ -1,0 +1,45 @@
+///<reference path="../../../llvm.d.ts" />
+
+// Where a prototype chain ends. An object without a prototype of its own has `Object.prototype` as the last one, once the program made that object
+// (prototype-object.tsn); a chain that ends in `Object.create(null)` has none (object-creation.tsn). Objects are plain addresses here: js-object.tsn needs this module.
+'use native';
+
+let root: ptr;
+let bareEnd: ptr;
+
+export class ChainEnd
+{
+    /** what follows `last`, an object with no `proto`: undefined at the end */
+    static after(last: ptr): ptr
+    {
+        return last === root || last === bareEnd ? undefined as ptr : root;
+    }
+
+    /** `Object.prototype`, undefined while the program has none */
+    static root(): ptr
+    {
+        return root;
+    }
+
+    static setRoot(object: ptr): void
+    {
+        root = object;
+    }
+
+    /** the object without properties every chain that must not reach `Object.prototype` ends in, undefined until one is made */
+    static bare(): ptr
+    {
+        return bareEnd;
+    }
+
+    static setBare(object: ptr): void
+    {
+        bareEnd = object;
+    }
+
+    /** `object` as the program sees it: the end of a bare chain is no object of its own */
+    static shown(object: ptr): ptr
+    {
+        return object === bareEnd ? undefined as ptr : object;
+    }
+}

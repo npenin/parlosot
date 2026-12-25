@@ -7,6 +7,7 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
 import { JSObject, FunctionObject } from './js-object.js';
+import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { TypeError } from './error.js';
 import { BuiltinNumber } from './intrinsic-globals.js';
@@ -28,7 +29,7 @@ export class BuiltinConstructors
         {
             const object = Value.toPointer(value as Value) as JSObject;
             if (object.isPlain())
-                return object.has(name) ? Value.fromBits(object.get(name)) as any : BuiltinObject.value();
+                return object.has(name) || ObjectCreation.isBare(value) ? Value.fromBits(object.get(name)) as any : BuiltinObject.value();
         }
         if (tag === 1)
             return BuiltinBoolean.value();

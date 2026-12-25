@@ -214,6 +214,27 @@ export function builtinValueOf(name: unknown): BuiltinValue | undefined
     return typeof name === 'string' ? builtinValues.get(name) : undefined;
 }
 
+/** `Object.create` and `Object.getPrototypeOf` for a value only known at run time: static functions of runtime modules */
+export interface PrototypeFunctions
+{
+    create: string;
+    getPrototypeOf: string;
+}
+
+let registeredPrototypeFunctions: PrototypeFunctions | undefined;
+
+export function registerPrototypeFunctions(createModule: string, prototypeModule: string, functions: PrototypeFunctions): void
+{
+    registerRuntimeModule(functions.create.split('.')[0]!, createModule);
+    registerRuntimeModule(functions.getPrototypeOf.split('.')[0]!, prototypeModule);
+    registeredPrototypeFunctions = functions;
+}
+
+export function prototypeFunctions(): PrototypeFunctions | undefined
+{
+    return registeredPrototypeFunctions;
+}
+
 const builtinMembers = new Map<string, string>();
 
 /** `x.<property>`, where `x` is no plain object the program declared, is `functionName(x)` (`constructor`) */

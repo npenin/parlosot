@@ -20,6 +20,9 @@ export function markBuiltinValues(program: Located & Program): void
 
     const marked = (name: unknown): boolean => !!builtinValueOf(name) && !imported.has(name as string);
     const seen = new Set<object>();
+    // a built-in taken as a value in a module that reads the `prototype` of something else may be read from there (`const O = Object; O.prototype`)
+    const values: { aliasedPrototype?: boolean }[] = [];
+    let readsPrototype = false;
     /** `asValue`: whether the node stands where its value is used */
     const scan = (value: unknown, asValue: boolean): void =>
     {
@@ -39,13 +42,19 @@ export function markBuiltinValues(program: Located & Program): void
         if (node.type === ExpressionType.ParameterExpression)
         {
             if (asValue && marked(node.name))
+            {
                 node.builtinValue = node.name as string;
+                if (builtinValueOf(node.name)!.prototype)
+                    values.push(node as { aliasedPrototype?: boolean });
+            }
         }
         else if (node.type === ExpressionType.MemberExpression && asValue)
         {
             const member = node.member?.value;
             if (member === 'prototype' && node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && builtinValueOf(node.source.name)!.prototype)
                 node.builtinPrototype = node.source.name as string;
+            else if (member === 'prototype')
+                readsPrototype = true;
             if (node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && typeof member === 'string' && member !== 'prototype' && !builtinValueOf(node.source.name)!.staticMembers.has(member))
                 node.builtinMember = node.source.name as string;
             const read = builtinMemberOf(member);
@@ -75,4 +84,7 @@ export function markBuiltinValues(program: Located & Program): void
     for (const statement of program.statements)
         if ((statement as { statementKind?: string }).statementKind !== 'import-declaration')
             scan(statement, true);
+    if (readsPrototype)
+        for (const node of values)
+            node.aliasedPrototype = true;
 }

@@ -7,10 +7,12 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { AnyMembers } from './any-members.js';
+import { ChainEnd } from './chain-end.js';
 import { Error, TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinObject } from './intrinsic-constructors.js';
 import { JSObject } from './js-object.js';
+import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Symbol, Value } from './value.js';
 
@@ -24,6 +26,9 @@ export class ObjectPrototype
         {
             const made: any = {};
             objectPrototype = made;
+            // the last object of every chain from here on (the methods added below make the cached reads start over)
+            (Value.toPointer(made as Value) as JSObject).rootOfChildren();
+            ChainEnd.setRoot(Value.toPointer(made as Value));
             Intrinsics.prototypeOf(BuiltinObject.value(), made);
             Intrinsics.method(made, "hasOwnProperty", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "hasOwnProperty", args); }, "hasOwnProperty", 1));
             Intrinsics.method(made, "isPrototypeOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return isPrototypeOf(self, args); }, "isPrototypeOf", 1));
@@ -50,6 +55,9 @@ function isPrototypeOf(self: any, args: any[]): any
     const value: any = args.length > 0 ? args[0] : undefined;
     if (value === null || typeof value !== 'object' && typeof value !== 'function')
         return false;
+    // (arrays and functions have it on their chain through the prototype of their kind)
+    if (self === objectPrototype)
+        return value !== objectPrototype && !ObjectCreation.isBare(value);
     return onObject(self, "isPrototypeOf", args);
 }
 

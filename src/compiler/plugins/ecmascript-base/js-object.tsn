@@ -11,24 +11,22 @@ import { Value } from './value.js';
 // (last: the modules above load in the order their code depends on, architecture.md 5.4)
 import { ForeignMembers } from './foreign-members.js';
 import { InstanceTests } from './instance-tests.js';
+import { ChainEnd } from './chain-end.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
 
 // Runtime behind instances of plain (non-native) classes: ECMAScript objects.
 //
-// Property names are C strings (`ptr`): the compiler emits one constant per distinct name, so most lookups
-// hit the pointer-equality fast path and the rest fall back to `strcmp`.
+// Property names are C strings (`ptr`): one constant per distinct name, so most lookups are a pointer comparison and the rest fall back to `strcmp`.
 //
 // An object has a `PropertyShape` (the property names in insertion order, shared by every object built the same way: see `PropertyShape`), the values
 // of its properties (same order: the first four in the object itself, the others in `slots`), and a `proto` link. Reads walk the prototype chain, writes always go to the object itself.
-// Values are stored as pointer-sized slots; the compiler converts to and from the static type at each
-// access (the same slot representation the collections and generics use).
+// Values are stored as pointer-sized slots, converted to and from the static type at each access (as in the collections and generics).
 //
-// A class `Foo` owns two lazily created objects: `Foo.prototype` (methods, accessors; `proto` = the base
-// class prototype) and the constructor object (static members). Instances have `Foo.prototype` as `proto`.
+// A class `Foo` owns two lazily created objects: `Foo.prototype` (methods, accessors; `proto` = the base class prototype) and the constructor object
+// (static members). Instances have `Foo.prototype` as `proto`. An object without a `proto` may still have `Object.prototype` after it: chain-end.tsn.
 
-/** the layout of a closure (`closureStruct` in closure-types.ts): only `props` is read here */
 /** the C string of a literal, which is what a property key is */
 function keyOfText(text: ECMAScriptString): ptr
 {
@@ -743,7 +741,7 @@ export class JSObject
 
     static getPrototypeOf(object: JSObject): JSObject
     {
-        return object.proto;
+        return ChainEnd.shown(object.proto ? object.proto as ptr : ChainEnd.after(object as ptr)) as JSObject;
     }
 
     /** makes the function `closure` the value of a class: `statics` are its properties, `construct` is what `new` calls */
@@ -853,13 +851,15 @@ export class JSObject
         for (let turn = 0; turn < 2; turn++)
         {
             const asText = (turn === 0) === (hint === "string");
-            if (asText ? !holder.has(keyOfText("toString")) : !holder.has(keyOfText("valueOf")))
+            // (an array's or a function's bag ends its chain in `Object.prototype` too, whose text is not theirs)
+            const key = keyOfText(asText ? "toString" : "valueOf");
+            if (!holder.has(key) || (holder as ptr) !== Value.toPointer(value as Value) && (holder.owner(key) as ptr) === ChainEnd.root())
             {
                 if (asText)
                     return Value.objectText(value as Value);
                 continue;
             }
-            const method = Value.fromBits(asText ? holder.get(keyOfText("toString")) : holder.get(keyOfText("valueOf")));
+            const method = Value.fromBits(holder.get(key));
             if (Value.tagOf(method) !== 5)
                 continue;
             const given = JSObject.callMethod(Value.toPointer(method), value as Value, undefined as Value);
@@ -971,7 +971,7 @@ export class JSObject
         {
             if (current.findOwn(key) >= 0)
                 return current;
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         return undefined;
     }
@@ -1061,7 +1061,7 @@ export class JSObject
             }
             return accessor ? JSObject.callGetter(this.slotAt(own as u32), this) : this.slotAt(own as u32);
         }
-        let current = this.proto;
+        let current = this.proto ? this.proto : ChainEnd.after(this as ptr) as JSObject;
         while (current)
         {
             const index = current.findOwn(key);
@@ -1078,7 +1078,7 @@ export class JSObject
                 }
                 return accessor ? JSObject.callGetter(current.slotAt(index as u32), this) : current.slotAt(index as u32);
             }
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         if (cacheable)
         {
@@ -1159,7 +1159,7 @@ export class JSObject
                 remembered.kind = 1 as u32;
             return;
         }
-        let current = this.proto;
+        let current = this.proto ? this.proto : ChainEnd.after(this as ptr) as JSObject;
         while (current)
         {
             const index = current.findOwn(key);
@@ -1178,7 +1178,7 @@ export class JSObject
                     return;
                 break;
             }
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         const reached = PropertyShape.next(shape, key, attrDefault as u32);
         if (reached.shared)
@@ -1287,7 +1287,7 @@ export class JSObject
                     return JSObject.callGetter(current.slotAt(index as u32), this);
                 return current.slotAt(index as u32);
             }
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         return undefined;
     }
@@ -1335,7 +1335,7 @@ export class JSObject
             this.setSlotAt(own as u32, value);
             return 0 as u32;
         }
-        let current = this.proto;
+        let current = this.proto ? this.proto : ChainEnd.after(this as ptr) as JSObject;
         while (current)
         {
             const index = current.findOwn(key);
@@ -1348,7 +1348,7 @@ export class JSObject
                     return refusedReadOnly as u32;
                 break;
             }
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         if (!this.extensible)
             return refusedNotExtensible as u32;
@@ -1588,12 +1588,12 @@ export class JSObject
     /** `value instanceof C` where `prototype` is `C.prototype` */
     inherits(prototype: JSObject): boolean
     {
-        let current = this.proto;
+        let current = this.proto ? this.proto : ChainEnd.after(this as ptr) as JSObject;
         while (current)
         {
             if (current === prototype)
                 return true;
-            current = current.proto;
+            current = current.proto ? current.proto : ChainEnd.after(current as ptr) as JSObject;
         }
         return false;
     }

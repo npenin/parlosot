@@ -1,0 +1,40 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Object.getPrototypeOf(value)`, whatever the value is
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { Error, TypeError } from './error.js';
+import { JSObject } from './js-object.js';
+import { FunctionPrototype } from './prototype-function.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { Value } from './value.js';
+
+export class PrototypeOf
+{
+    static of(value: any): any
+    {
+        const tag = Value.tagOf(value as Value);
+        if (tag === 0 || tag === 9)
+            throw new TypeError("Cannot convert undefined or null to object");
+        if (tag === 4 && (Value.toPointer(value as Value) as JSObject).isPlain())
+        {
+            // (made before the chain is followed, so that it is found at its end)
+            ObjectPrototype.value();
+            const found = JSObject.getPrototypeOf(Value.toPointer(value as Value) as JSObject);
+            return found ? found as any : null;
+        }
+        if (tag === 5)
+        {
+            const functions: any = FunctionPrototype.value();
+            if (value === functions)
+                return ObjectPrototype.value();
+            if (JSObject.functionProps(Value.toPointer(value as Value)).proto)
+                throw new Error("Object.getPrototypeOf of a class that extends another is not supported yet");
+            return functions;
+        }
+        throw new Error("Object.getPrototypeOf of " + (Value.isArray(value as Value) || tag === 4 ? "an array" : "this kind of value") + " is not supported yet");
+    }
+}
