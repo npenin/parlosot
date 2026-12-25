@@ -350,7 +350,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     - C. Leave it: the value reads as a plain object, without an error.
   - [x] A `const` or `let` that holds an untyped `[]` in `.js` is an `any` (2026-12-25): its methods and elements did not compile.
     `src/test/selfhost/untyped-empty-array.test.ts`.
-  - [ ] Seen on the way, older: `[1].concat(x)` where `x` is no array does not compile, or crashes when `x` is an `any`; `for..of` over an `any` does not
+  - [x] `[1].concat(x)` where `x` is no array, or an `any` that may be none, appends it (2026-12-25). In `.js` the result of such a call is an `any`.
+  - [ ] Seen on the way, older: calling a method of a `RegExp` held as `any` throws (`r.test("b")`); `for..of` over an `any` does not
     compile; a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
   - [ ] Seen on the way, older: `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;

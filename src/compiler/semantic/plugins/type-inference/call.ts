@@ -22,6 +22,7 @@ import { coerceBooleanResult, expectNumberResult, convertToIterable, insertImpli
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
 import { typeRuntimeReceiver } from '../../../plugins/ecmascript-base/runtime-receivers.js';
+import { flattenCallback, inferArrayConcat } from '../../../plugins/ecmascript-base/array-concat-calls.js';
 import { inferStringPatternCall } from '../../../plugins/ecmascript-base/string-pattern-calls.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
@@ -397,6 +398,10 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 const patternCall = previous ? inferStringPatternCall(expression, previous, receiverType, plainType, context, walker) : undefined;
                 if (patternCall)
                     return patternCall;
+                // `xs.concat(x)`: what is no array is appended
+                const concatCall = previous && plainType ? inferArrayConcat(expression, previous, plainType as Type<any>, isArrayLike, context, walker) : undefined;
+                if (concatCall)
+                    return concatCall;
                 const namesToString = expression.method.type === ExpressionType.ConstantExpression
                     && (expression.method as ConstantExpression<string>).value === 'toString';
                 const isToString = namesToString && expression.arguments.length === 0;
@@ -596,7 +601,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (isArrayLike(array))
                 {
                     (expression as { method: unknown }).method = Object.assign(Object.create(Object.getPrototypeOf(expression.method)), expression.method, { value: 'flatMap' });
-                    (expression as { arguments: unknown[] }).arguments = [flattenCallback(arrayElementOf(array), expression.loc)];
+                    (expression as { arguments: unknown[] }).arguments = [flattenCallback(arrayElementOf(array), isArrayLike, expression.loc)];
                 }
             }
             const methodResult = walker.inferType(expression.method as ExpressionLite as LocatedASTNode, context, walker, previous);
@@ -1143,28 +1148,6 @@ function arrayGuardFunction(loc: unknown): unknown
         parameters: [{ name: '$value', type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc }],
         body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: call }] },
         exported: false, generic: undefined, loc, arrayGuard: true,
-    };
-}
-
-/** what `flat` maps each element with: the element itself when it is an array, else an array of it */
-function flattenCallback(element: Type<any> | undefined, loc: unknown): unknown
-{
-    const at = <T extends object>(node: T): T => Object.assign(node, { loc });
-    const members = element?.kind === 'union' ? element.members : element ? [element] : [];
-    const arrays = members.filter(isArrayLike).length;
-    const value = () => at(new ParameterExpression('$v')) as never;
-    const wrapped = () => at(Object.assign(new NewExpression(at(new MemberExpression(value(), at(new ConstantExpression(0)) as never, false)) as never), { newType: '[' })) as never;
-    // (an element that may or may not be an array is told at run time)
-    const unknown = !element || element.kind === 'primitive' && (element.name === 'any' || element.name === 'unknown');
-    const result = arrays && arrays === members.length ? value()
-        : !arrays && !unknown ? wrapped()
-            : at(new TernaryExpression(at(new CallExpression(at(new ParameterExpression('Array')) as never, at(new ConstantExpression('isArray')) as never, [value()] as never, false)) as ExpressionLite,
-                TernaryOperator.Question, value(), wrapped()));
-    return {
-        type: 'function-declaration', name: 'anonymous<' + crypto.randomUUID() + '>', isAsync: false, returnType: undefined,
-        parameters: [{ name: '$v', type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc }],
-        body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: result }] },
-        exported: false, generic: undefined, loc,
     };
 }
 
