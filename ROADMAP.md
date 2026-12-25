@@ -347,11 +347,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A method read off a value held as `any` (`m.get`, `[].push`, `"a".trim`) is the one of its prototype, for a program that names that prototype
     somewhere (2026-12-25, `src/test/selfhost/instance-method-values.test.ts`); any other program still gets the refusal by name.
   - [x] `forEach` of a `Map` or a `Set` skipped an entry when its callback deleted one, typed and through `any` (2026-12-25, `collection-walk.tsn`,
-    `src/test/selfhost/collection-each-changes.test.ts`): the collection knows its running walks, and `delete` and `clear` move them.
-  - [ ] `for..of`, `keys()`, `values()` and `entries()` of a `Map` or a `Set`, typed or `any`, walk a copy made at the start: an entry deleted during the loop is still
-    visited and an added one is not (JavaScript: the reverse).
+    `src/test/selfhost/collection-each-changes.test.ts`): `delete` and `clear` write down what they remove, and each walk catches up.
+  - [x] `for..of` over a `Map` or a `Set`, or over its `keys()`, `values()` or `entries()` written in the loop, walked a copy: it visited deleted entries and missed added ones.
+    It walks the collection itself, typed, through `any` and in a generator (2026-12-25, `collection-loop.ts`, `collection-walk.tsn`,
+    `src/test/selfhost/for-of-collection-changes.test.ts`). A loop left early leaves nothing behind.
+  - [ ] An iterator kept in a variable (`const it = m.keys()`), a `keys()` called on an `any`, and a spread still take a copy.
   - [ ] In `.js`, `const m = new Map(); m.set('a', 1); m.forEach((v, k) => { if (v < 3) .. })` does not compile ("Failed to find overload" for `<`): the callback's
-    parameters keep the type parameters `V` and `K` of an untyped `new Map()`.
+    parameters keep the type parameters `V` and `K` of an untyped `new Map()`. The same for `new Map([[1, 1]])` without type arguments, also in `.tsn`:
+    `for (const [k, v] of m) console.log(v + 1)`.
   - [x] `new Map(x)`, `new Set(x)` and the weak ones take any iterable (2026-12-25, `collection-argument.ts`, `AnyIteration.list` / `pairs`,
     `src/test/selfhost/collection-from-iterable.test.ts`): whatever was no array crashed, and a string gave an empty set. A TypeError for what is not iterable and for an entry that
     is no object, which also closes the iterator. A `set` / `add` the program put in the prototype is not called: said with an error once the prototype was replaced.
@@ -398,7 +401,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `[1].concat(x)` where `x` is no array, or an `any` that may be none, appends it (2026-12-25). In `.js` the result of such a call is an `any`.
   - [x] A class method read through an `any` and run with `call`, `apply` or `bind` had no `this` and crashed (2026-12-25).
   - [x] `for..of` over an `any` (2026-12-25): arrays, strings, `Map`, `Set`, typed arrays, objects with `[Symbol.iterator]()`; anything else throws a
-    TypeError (`any-iteration.tsn`). A `Map` or `Set` is walked as it was when the loop began, as in the typed loops.
+    TypeError (`any-iteration.tsn`). A `Map` or `Set` is walked while it changes, as in the typed loops.
   - [ ] Seen on the way, older: a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`).
   - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write of a typed array to it goes outside its elements.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).

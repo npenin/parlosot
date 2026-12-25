@@ -8,6 +8,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
+import { CollectionWalk } from './collection-walk.js';
 import { TypeError } from './error.js';
 import { FunctionMembers } from './function-members.js';
 import { JSObject } from './js-object.js';
@@ -47,17 +48,12 @@ function each(self: any, members: NativeMembers, args: any[]): any
     const callback = MemberCall.argument(args, 0);
     if (Value.tagOf(callback) !== 5)
         throw new TypeError(Value.toString(callback) + " is not a function");
-    const walk: any[] = [members.call(self, "__walk", [])];
-    for (;;)
+    const walk = members.walk(self) as CollectionWalk;
+    while (members.advance(self, walk as ptr))
     {
-        const entry = members.call(self, "__entry", walk) as Value;
-        if (Value.tagOf(entry) !== 8)
-            break;
-        const pair = Value.toPointer(entry) as ECMAScriptArray<JSValue>;
-        const given: any[] = [Value.element(pair, 0), Value.element(pair, 1), self];
+        const given: any[] = [walk.value as any, walk.key as any, self];
         FunctionMembers.invoke(callback as any, MemberCall.argument(args, 1) as any, given);
     }
-    members.call(self, "__leave", walk);
     return undefined;
 }
 

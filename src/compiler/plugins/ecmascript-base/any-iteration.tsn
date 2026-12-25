@@ -4,11 +4,13 @@
 
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { AnyMembers } from './any-members.js';
+import { CollectionWalk } from './collection-walk.js';
 import { Error, TypeError } from './error.js';
 import { FunctionMembers } from './function-members.js';
 import { hasBagProperty } from './held-properties.js';
 import { JSObject } from './js-object.js';
 import { KindPrototypes } from './kind-prototypes.js';
+import { NativeMembers } from './native-members.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { TypedArray } from './typed-array.js';
 import { Uint8Array } from './uint8array.js';
@@ -29,6 +31,9 @@ export class AnyIteration
     /** the `next` of the iterator, read once */
     private next: any;
     private current: any;
+    /** a collection: its members and where the walk is, which sees the entries added and removed meanwhile */
+    private members: NativeMembers;
+    private walk: CollectionWalk;
 
     constructor(source: any, tag: number, next: any)
     {
@@ -54,17 +59,18 @@ export class AnyIteration
         if (tag === 0 || tag === 9)
             throw AnyIteration.notIterable(value);
         const members = Value.membersOf(value as Value);
-        let iterator: any = undefined;
-        // (a `Map`, a `Set`: the array of what they hold)
-        if (members && members.hasMethod("__iterator") && !hasBagProperty(value as Value, name))
-            iterator = members.call(value, "__iterator", []);
-        else
+        const walk = members && !hasBagProperty(value as Value, name) ? members.walk(value) : undefined as ptr;
+        if (walk)
         {
-            const method = AnyMembers.read(value, name);
-            if (Value.tagOf(method as Value) !== 5)
-                throw AnyIteration.notIterable(value);
-            iterator = FunctionMembers.invoke(method, value, []);
+            const over = new AnyIteration(value, tag, undefined);
+            over.members = members;
+            over.walk = walk as CollectionWalk;
+            return over;
         }
+        const method = AnyMembers.read(value, name);
+        if (Value.tagOf(method as Value) !== 5)
+            throw AnyIteration.notIterable(value);
+        const iterator: any = FunctionMembers.invoke(method, value, []);
         const given = Value.tagOf(iterator as Value);
         // (the iterator of an array is the array itself)
         if (given === 8)
@@ -105,6 +111,19 @@ export class AnyIteration
                 return false;
             walk.current = Value.fromNumber(typed.numberAt(index as u32)) as any;
             walk.index = index + 1;
+            return true;
+        }
+        if (walk.walk)
+        {
+            if (!walk.members.advance(walk.source, walk.walk as ptr))
+                return false;
+            if (walk.tag === 10)
+            {
+                const pair: any[] = [walk.walk.key as any, walk.walk.value as any];
+                walk.current = pair;
+            }
+            else
+                walk.current = walk.walk.value as any;
             return true;
         }
         if (Value.tagOf(walk.next as Value) !== 5)

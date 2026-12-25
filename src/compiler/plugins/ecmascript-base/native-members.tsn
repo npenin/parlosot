@@ -23,6 +23,10 @@ export class NativeMembers
     private variant: NativeMembers;
     private isVariantObject: (target: JSValue) => boolean;
     private varies: boolean;
+    /** a collection: a new walk over it, and the function that takes a walk to its next entry (collection-walk.tsn) */
+    private begin: (self: any) => JSValue;
+    private step: (self: any, walk: JSValue) => boolean;
+    private isWalked: boolean;
 
     constructor(name: string, run: (self: any, name: string, args: any[]) => any)
     {
@@ -31,6 +35,30 @@ export class NativeMembers
         this.getters = [];
         this.run = run;
         this.varies = false;
+        this.isWalked = false;
+    }
+
+    walkedBy(begin: (self: any) => JSValue, step: (self: any, walk: JSValue) => boolean): NativeMembers
+    {
+        this.begin = begin;
+        this.step = step;
+        this.isWalked = true;
+        return this;
+    }
+
+    /** a walk over the entries of `self`, undefined when its class has none */
+    walk(self: any): ptr
+    {
+        if (!this.isWalked)
+            return undefined as ptr;
+        const begin = this.begin;
+        return begin(self) as ptr;
+    }
+
+    advance(self: any, walk: ptr): boolean
+    {
+        const step = this.step;
+        return step(self, walk as JSValue);
     }
 
     withVariant(members: NativeMembers, isVariantObject: (target: JSValue) => boolean): NativeMembers

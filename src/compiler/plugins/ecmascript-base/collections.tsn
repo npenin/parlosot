@@ -6,7 +6,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { CollectionWalk } from './collection-walk.js';
+import { CollectionWalk, Removal } from './collection-walk.js';
 import { CollectionIterator } from './collection-iterator.js';
 import { KeyIndex } from './key-index.js';
 import { Value } from './value.js';
@@ -35,8 +35,8 @@ export native class Map<K, V>
     valueShape: number;
     // only once there are more than a few keys (dropped by a write through `any`, collection-members.tsn)
     private index: KeyIndex;
-    /** the innermost `forEach` that is running */
-    private walk: CollectionWalk;
+    /** the end of the chain of removals, once something walks the entries (collection-walk.tsn) */
+    private removals: Removal;
 
     // `entries` are written by the program (`new Map(pairs)`), the rest is added by the compiler from the type arguments
     constructor(entries?: [K, V][], kind: number = 0, keyShape: number = -1, valueShape: number = -1)
@@ -49,7 +49,7 @@ export native class Map<K, V>
         this.keyShape = keyShape;
         this.valueShape = valueShape;
         this.index = undefined as KeyIndex;
-        this.walk = undefined as CollectionWalk;
+        this.removals = undefined as Removal;
         if (entries !== undefined)
         {
             const pairs = entries as ptr as JSValue[];
@@ -134,7 +134,7 @@ export native class Map<K, V>
         this.keySlots.pop();
         this.valueSlots.pop();
         this.size = this.size - 1;
-        CollectionWalk.removed(this.walk, index);
+        this.removals = Removal.after(this.removals, index);
         if (this.index)
             this.index.invalidate();
         return true;
@@ -145,7 +145,7 @@ export native class Map<K, V>
         this.keySlots = [];
         this.valueSlots = [];
         this.size = 0;
-        CollectionWalk.cleared(this.walk);
+        this.removals = Removal.after(this.removals, 0 - 1);
         if (this.index)
             this.index.invalidate();
     }
@@ -153,15 +153,57 @@ export native class Map<K, V>
     // (the callback may add and delete entries: collection-walk.tsn)
     forEach(callback: (value: V, key: K, map: Map<K, V>) => void): void
     {
-        const walk = new CollectionWalk(this.walk);
-        this.walk = walk;
-        while (walk.at < this.size)
+        const walk = this.__walk() as CollectionWalk;
+        // (as `CollectionWalk.advance`, without a call for each entry)
+        for (;;)
         {
+            if (walk.unseen.next)
+                CollectionWalk.catchUp(walk);
             const at = walk.at;
+            if (at >= this.size)
+                break;
             walk.at = at + 1;
             callback(this.valueSlots[at] as V, this.keySlots[at] as K, this);
         }
-        this.walk = walk.outer;
+    }
+
+    // `for..of` over the collection, `keys()`, `values()` or `entries()` (collection-loop.ts writes the calls)
+    __walk(): ptr
+    {
+        if (!this.removals)
+            this.removals = new Removal();
+        return new CollectionWalk(this.removals) as ptr;
+    }
+
+    __advance(given: ptr): boolean
+    {
+        // (as `CollectionWalk.advance`, in place: a loop calls this for each entry)
+        const walk = given as CollectionWalk;
+        if (walk.unseen.next)
+            CollectionWalk.catchUp(walk);
+        if (walk.at >= this.size)
+            return false;
+        walk.at = walk.at + 1;
+        return true;
+    }
+
+    __keyAt(walk: ptr): K
+    {
+        return this.keySlots[(walk as CollectionWalk).at - 1] as K;
+    }
+
+    __valueAt(walk: ptr): V
+    {
+        return this.valueSlots[(walk as CollectionWalk).at - 1] as V;
+    }
+
+    __entryAt(walk: ptr): [K, V]
+    {
+        const at = (walk as CollectionWalk).at - 1;
+        const pair: JSValue[] = ECMAScriptArray.withRoom(2);
+        pair.push(this.keySlots[at]);
+        pair.push(this.valueSlots[at]);
+        return pair as ptr as [K, V];
     }
 
     toString(): string
@@ -224,8 +266,8 @@ export native class Set<T>
     valueShape: number;
     // only once there are more than a few values
     private index: KeyIndex;
-    /** the innermost `forEach` that is running */
-    private walk: CollectionWalk;
+    /** the end of the chain of removals, once something walks the entries (collection-walk.tsn) */
+    private removals: Removal;
 
     // `values` are written by the program (`new Set(list)`), the rest is added by the compiler from the element type
     constructor(values?: T[], kind: number = 0, shape: number = -1)
@@ -236,7 +278,7 @@ export native class Set<T>
         this.size = 0;
         this.valueShape = shape;
         this.index = undefined as KeyIndex;
-        this.walk = undefined as CollectionWalk;
+        this.removals = undefined as Removal;
         if (values !== undefined)
         {
             const items: JSValue[] = values as ptr as JSValue[];
@@ -302,7 +344,7 @@ export native class Set<T>
             this.valueSlots[i] = this.valueSlots[i + 1];
         this.valueSlots.pop();
         this.size = this.size - 1;
-        CollectionWalk.removed(this.walk, index);
+        this.removals = Removal.after(this.removals, index);
         if (this.index)
             this.index.invalidate();
         return true;
@@ -312,7 +354,7 @@ export native class Set<T>
     {
         this.valueSlots = [];
         this.size = 0;
-        CollectionWalk.cleared(this.walk);
+        this.removals = Removal.after(this.removals, 0 - 1);
         if (this.index)
             this.index.invalidate();
     }
@@ -320,15 +362,43 @@ export native class Set<T>
     // as in `Map`
     forEach(callback: (value: T, again: T, set: Set<T>) => void): void
     {
-        const walk = new CollectionWalk(this.walk);
-        this.walk = walk;
-        while (walk.at < this.size)
+        const walk = this.__walk() as CollectionWalk;
+        // (as `CollectionWalk.advance`, without a call for each entry)
+        for (;;)
         {
+            if (walk.unseen.next)
+                CollectionWalk.catchUp(walk);
             const at = walk.at;
+            if (at >= this.size)
+                break;
             walk.at = at + 1;
             callback(this.valueSlots[at] as T, this.valueSlots[at] as T, this);
         }
-        this.walk = walk.outer;
+    }
+
+    // `for..of` as in `Map`
+    __walk(): ptr
+    {
+        if (!this.removals)
+            this.removals = new Removal();
+        return new CollectionWalk(this.removals) as ptr;
+    }
+
+    __advance(given: ptr): boolean
+    {
+        // (as `CollectionWalk.advance`, in place: a loop calls this for each entry)
+        const walk = given as CollectionWalk;
+        if (walk.unseen.next)
+            CollectionWalk.catchUp(walk);
+        if (walk.at >= this.size)
+            return false;
+        walk.at = walk.at + 1;
+        return true;
+    }
+
+    __valueAt(walk: ptr): T
+    {
+        return this.valueSlots[(walk as CollectionWalk).at - 1] as T;
     }
 
     /** `for (const value of set)`: the values, as `values()` gives them */

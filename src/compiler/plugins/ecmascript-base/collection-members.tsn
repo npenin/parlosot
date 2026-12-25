@@ -8,7 +8,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { CollectionWalk } from './collection-walk.js';
+import { CollectionWalk, Removal } from './collection-walk.js';
 import { Error } from './error.js';
 import { NativeMembers } from './native-members.js';
 import { Value, SlotValues } from './value.js';
@@ -29,7 +29,7 @@ class MapFields
     keyShape: number;
     valueShape: number;
     index: ptr;
-    walk: ptr;
+    removals: ptr;
 }
 
 /** the layout of a `Set`, likewise */
@@ -43,7 +43,7 @@ class SetFields
     size: number;
     valueShape: number;
     index: ptr;
-    walk: ptr;
+    removals: ptr;
 }
 
 export class CollectionMembers
@@ -51,14 +51,16 @@ export class CollectionMembers
     static ofMap(): NativeMembers
     {
         return new NativeMembers("Map", mapMember)
-            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("forEach").add("__walk").add("__entry").add("__leave").add("__iterator")
+            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("forEach").add("__iterator")
+            .walkedBy(walkMap, stepMap)
             .withVariant(new NativeMembers("WeakMap", mapMember).add("get").add("has").add("delete").add("set"), (target: JSValue): boolean => (target as ptr as MapFields).kind < 0);
     }
 
     static ofSet(): NativeMembers
     {
         return new NativeMembers("Set", setMember)
-            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("entries").add("forEach").add("__walk").add("__entry").add("__leave").add("__iterator")
+            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("entries").add("forEach").add("__iterator")
+            .walkedBy(walkSet, stepSet)
             .withVariant(new NativeMembers("WeakSet", setMember).add("has").add("add").add("delete"), (target: JSValue): boolean => (target as ptr as SetFields).kind < 0);
     }
 }
@@ -97,7 +99,7 @@ function mapMember(self: any, method: string, args: any[]): any
             SlotValues.removeAt(values, at);
             map.size = map.size - 1;
             map.index = undefined as ptr;
-            CollectionWalk.removed(map.walk as CollectionWalk, at);
+            map.removals = Removal.after(map.removals as Removal, at) as ptr;
             return Value.fromBoolean(true);
         }
         const slot = slotOf(map.valueShape, SlotValues.argument(args, 1));
@@ -121,29 +123,8 @@ function mapMember(self: any, method: string, args: any[]): any
             map.size = map.size - 1;
         }
         map.index = undefined as ptr;
-        CollectionWalk.cleared(map.walk as CollectionWalk);
+        map.removals = Removal.after(map.removals as Removal, 0 - 1) as ptr;
         return undefined;
-    }
-    // the walk of a `forEach` (native-calls.tsn): begun, its next value and key, over
-    if (method === "__walk")
-    {
-        map.walk = new CollectionWalk(map.walk as CollectionWalk) as ptr;
-        return Value.fromPointer(6, map.walk);
-    }
-    if (method === "__leave")
-    {
-        map.walk = (Value.toPointer(key) as CollectionWalk).outer as ptr;
-        return undefined;
-    }
-    if (method === "__entry")
-    {
-        const walk = Value.toPointer(key) as CollectionWalk;
-        const at = walk.at;
-        if (at >= map.size)
-            return undefined;
-        walk.at = at + 1;
-        const entry: any[] = [Value.element(values, at), Value.element(keys, at)];
-        return SlotValues.boxArray(entry);
     }
     if (method === "keys")
         return SlotValues.boxArray(SlotValues.copy(keys, 0, map.size));
@@ -190,7 +171,7 @@ function setMember(self: any, method: string, args: any[]): any
         SlotValues.removeAt(values, at);
         set.size = set.size - 1;
         set.index = undefined as ptr;
-        CollectionWalk.removed(set.walk as CollectionWalk, at);
+        set.removals = Removal.after(set.removals as Removal, at) as ptr;
         return Value.fromBoolean(true);
     }
     if (method === "clear")
@@ -201,28 +182,8 @@ function setMember(self: any, method: string, args: any[]): any
             set.size = set.size - 1;
         }
         set.index = undefined as ptr;
-        CollectionWalk.cleared(set.walk as CollectionWalk);
+        set.removals = Removal.after(set.removals as Removal, 0 - 1) as ptr;
         return undefined;
-    }
-    if (method === "__walk")
-    {
-        set.walk = new CollectionWalk(set.walk as CollectionWalk) as ptr;
-        return Value.fromPointer(6, set.walk);
-    }
-    if (method === "__leave")
-    {
-        set.walk = (Value.toPointer(wanted) as CollectionWalk).outer as ptr;
-        return undefined;
-    }
-    if (method === "__entry")
-    {
-        const walk = Value.toPointer(wanted) as CollectionWalk;
-        const at = walk.at;
-        if (at >= set.size)
-            return undefined;
-        walk.at = at + 1;
-        const entry: any[] = [Value.element(values, at), Value.element(values, at)];
-        return SlotValues.boxArray(entry);
     }
     if (method === "entries")
     {
@@ -236,4 +197,48 @@ function setMember(self: any, method: string, args: any[]): any
     }
     // `values()`, `keys()` and `[Symbol.iterator]()`
     return SlotValues.boxArray(SlotValues.copy(values, 0, set.size));
+}
+
+function walkMap(self: any): JSValue
+{
+    const map = Value.nativeTarget(self as Value) as MapFields;
+    if (!map.removals)
+        map.removals = new Removal() as ptr;
+    return new CollectionWalk(map.removals as Removal) as ptr as JSValue;
+}
+
+function stepMap(self: any, given: JSValue): boolean
+{
+    const map = Value.nativeTarget(self as Value) as MapFields;
+    const walk = given as ptr as CollectionWalk;
+    if (!CollectionWalk.advance(walk, map.size))
+        return false;
+    const values = map.valueSlots as ECMAScriptArray<JSValue>;
+    Value.stampArray(values as ptr, map.valueShape);
+    walk.value = Value.element(values, walk.at - 1) as JSValue;
+    const keys = map.keySlots as ECMAScriptArray<JSValue>;
+    Value.stampArray(keys as ptr, map.keyShape);
+    walk.key = Value.element(keys, walk.at - 1) as JSValue;
+    return true;
+}
+
+function walkSet(self: any): JSValue
+{
+    const set = Value.nativeTarget(self as Value) as SetFields;
+    if (!set.removals)
+        set.removals = new Removal() as ptr;
+    return new CollectionWalk(set.removals as Removal) as ptr as JSValue;
+}
+
+function stepSet(self: any, given: JSValue): boolean
+{
+    const set = Value.nativeTarget(self as Value) as SetFields;
+    const walk = given as ptr as CollectionWalk;
+    if (!CollectionWalk.advance(walk, set.size))
+        return false;
+    const values = set.valueSlots as ECMAScriptArray<JSValue>;
+    Value.stampArray(values as ptr, set.valueShape);
+    walk.value = Value.element(values, walk.at - 1) as JSValue;
+    walk.key = walk.value;
+    return true;
 }

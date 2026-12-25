@@ -1,36 +1,68 @@
 ///<reference path="../../../llvm.d.ts" />
 
-// Where a `forEach` over a `Map` or a `Set` is. Entries move down when one is removed, so the collection keeps its running walks
-// and `delete` / `clear` move them along: each entry is visited once, and what is added is visited too.
-// A callback that throws leaves its walk behind, which only makes a later `delete` move one position more: a `finally` would cost each `forEach`
-// far more than its walk does.
+// Where a loop or a `forEach` over a `Map` or a `Set` is, while the collection changes: each entry is visited once, and what is added is visited too.
+//
+// Entries move down when one is removed. The collection does not know its walks (one left by `break` or a throw would stay with it): it writes
+// each removal at the end of a chain, and a walk catches up from the link it had reached. What no walk holds any more is garbage.
 'use native';
+
+/** a removal, once there is a `next`; the last link of the chain is the one the next removal will fill */
+export class Removal
+{
+    /** the position of the entry, -1 when all were removed */
+    index: number;
+    next: Removal;
+
+    /** the end of the chain after a removal; `last` is undefined while nothing has walked the collection */
+    static after(last: Removal, index: number): Removal
+    {
+        if (!last)
+            return last;
+        const next = new Removal();
+        last.index = index;
+        last.next = next;
+        return next;
+    }
+}
 
 export class CollectionWalk
 {
-    /** the position of the next entry */
+    /** the position after the entry the walk is at */
     at: number;
-    /** the walk that was running when this one began (a `forEach` inside another) */
-    outer: CollectionWalk;
+    /** the first removal this walk has not seen */
+    unseen: Removal;
+    /** for `any` (collection-members.tsn): the entry the walk is at */
+    key: JSValue;
+    value: JSValue;
 
-    constructor(outer: CollectionWalk)
+    constructor(last: Removal)
     {
         this.at = 0;
-        this.outer = outer;
+        this.unseen = last;
     }
 
-    /** the entry at `index` is gone; `walk` is the innermost one, or none */
-    static removed(walk: CollectionWalk, index: number): void
+    /** follows the removals made since the walk last moved; only when there are some (`unseen.next`) */
+    static catchUp(walk: CollectionWalk): void
     {
-        for (let each = walk; each; each = each.outer)
-            if (index < each.at)
-                each.at = each.at - 1;
+        while (walk.unseen.next)
+        {
+            const index = walk.unseen.index;
+            if (index < 0)
+                walk.at = 0;
+            else if (index < walk.at)
+                walk.at = walk.at - 1;
+            walk.unseen = walk.unseen.next;
+        }
     }
 
-    /** every entry is gone */
-    static cleared(walk: CollectionWalk): void
+    /** goes to the next entry of the collection, which has `size` of them; false when there is none */
+    static advance(walk: CollectionWalk, size: number): boolean
     {
-        for (let each = walk; each; each = each.outer)
-            each.at = 0;
+        if (walk.unseen.next)
+            CollectionWalk.catchUp(walk);
+        if (walk.at >= size)
+            return false;
+        walk.at = walk.at + 1;
+        return true;
     }
 }

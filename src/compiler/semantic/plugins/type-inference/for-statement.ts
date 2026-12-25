@@ -15,6 +15,8 @@ import { memberTypeOf } from './member.js';
 import { anyType, ArrayClassType, type ClassType, stringType, undefinedType, unknownType, type Type, type UnionType } from './_types.js';
 import { excludeFromUnion, isAssignableTo, isImplicitlyConvertible, typesEqual } from './_type-match.js';
 import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
+import { walkCollection } from '../../../plugins/ecmascript-base/collection-loop.js';
+import type { CompilationOptions } from '../../../types.js';
 import type { PendingDeclarations } from './_pending.js';
 import { CallExpression, ConstantExpression, type ParameterExpression } from '../../../../parser/expressions/index.js';
 
@@ -81,6 +83,9 @@ export class TypeInferenceForStatementWalkerPlugin
                             // operators with a `replace` (`a ?? b`) hand back a new node: it owns the type
                             if (iterableResult.output && iterableResult.output !== (statement.iterable as unknown))
                                 (statement as { iterable: unknown }).iterable = iterableResult.output;
+                            // (a collection that the body changes: one element at a time)
+                            if (walkCollection(statement as never, node => context.getType(node), (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options))
+                                return walker.inferType(statement as never, context, walker) as never;
                             let rawIterableType = context.getType(statement.iterable);
                             // a native class iterates what its `[Symbol.iterator]()` hands out (an array: `Map` its entries, `Set` its values);
                             // a plain class's iterator is walked by the emitter (`next()` until `done`)
