@@ -344,6 +344,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `unicodeSets` (the flags `s d u v` are read but do nothing).
   - [ ] Its limits: `RegExp.prototype[Symbol.match]`, `matchAll`, `replace`, `search`, `split` are `undefined`; `m.input` of a typed `exec` result does not compile (only `index` does);
     a function that returns an object or `null` hands over `undefined` for `null` through `any`, so an `exec` that returns `undefined` counts as no match instead of a TypeError.
+  - [x] `forEach` of a `Map` or a `Set` skipped an entry when its callback deleted one, typed and through `any` (2026-12-25, `collection-walk.tsn`,
+    `src/test/selfhost/collection-each-changes.test.ts`): the collection knows its running walks, and `delete` and `clear` move them.
+  - [ ] `for..of`, `keys()`, `values()` and `entries()` of a `Map` or a `Set`, typed or `any`, walk a copy made at the start: an entry deleted during the loop is still
+    visited and an added one is not (JavaScript: the reverse).
+  - [ ] In `.js`, `const m = new Map(); m.set('a', 1); m.forEach((v, k) => { if (v < 3) .. })` does not compile ("Failed to find overload" for `<`): the callback's
+    parameters keep the type parameters `V` and `K` of an untyped `new Map()`.
+  - [ ] `new Map(iterable)`, `new Set(iterable)` and the weak ones crash when a program gives them an object with `[Symbol.iterator]()` that is no array.
+  - [ ] On macOS each `try` costs about 3,500 instructions: `setjmp` saves the signal mask with a system call, `_setjmp` / `_longjmp` do not (`try-emit.ts`, `exceptions.tsn`).
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
     `src/test/selfhost/collection-any-writes.test.ts`).
   - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the

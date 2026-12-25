@@ -1,0 +1,36 @@
+///<reference path="../../../llvm.d.ts" />
+
+// Where a `forEach` over a `Map` or a `Set` is. Entries move down when one is removed, so the collection keeps its running walks
+// and `delete` / `clear` move them along: each entry is visited once, and what is added is visited too.
+// A callback that throws leaves its walk behind, which only makes a later `delete` move one position more: a `finally` would cost each `forEach`
+// far more than its walk does.
+'use native';
+
+export class CollectionWalk
+{
+    /** the position of the next entry */
+    at: number;
+    /** the walk that was running when this one began (a `forEach` inside another) */
+    outer: CollectionWalk;
+
+    constructor(outer: CollectionWalk)
+    {
+        this.at = 0;
+        this.outer = outer;
+    }
+
+    /** the entry at `index` is gone; `walk` is the innermost one, or none */
+    static removed(walk: CollectionWalk, index: number): void
+    {
+        for (let each = walk; each; each = each.outer)
+            if (index < each.at)
+                each.at = each.at - 1;
+    }
+
+    /** every entry is gone */
+    static cleared(walk: CollectionWalk): void
+    {
+        for (let each = walk; each; each = each.outer)
+            each.at = 0;
+    }
+}
