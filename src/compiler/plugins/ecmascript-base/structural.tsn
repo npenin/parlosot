@@ -2,7 +2,8 @@
 
 'use native';
 
-import { AnyMembers, arrayMethods, isMethodOf, objectMethods, regExpMethods, stringMethods } from './any-members.js';
+import { AnyMembers } from './any-members.js';
+import { arrayMethods, isMethodOf, objectMethods, regExpMethods, stringMethods } from './builtin-method-names.js';
 import { TypeError } from './error.js';
 import { ForeignMembers } from './foreign-members.js';
 import { JSObject } from './js-object.js';

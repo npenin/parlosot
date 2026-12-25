@@ -8,6 +8,7 @@ import { NumberRuntime } from './number-string.js';
 import { Error, TypeError } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ArrayMembers } from './array-members.js';
+import { arrayMethods, functionMethods, isMethodOf, numberMethods, objectMethods, regExpMethods, stringMethods } from './builtin-method-names.js';
 import { ChainEnd } from './chain-end.js';
 import { FunctionMembers } from './function-members.js';
 import { FunctionObject, JSObject } from './js-object.js';
@@ -26,19 +27,6 @@ import { Value, Symbol } from './value.js';
 
 // `x.name` and `x.name(..)` where `x` is `any`: only the value knows what it is. A plain object has its own properties
 // (the compiler calls those itself); everything else gets its built-in members here.
-
-// the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
-export function isMethodOf(name: string, methods: string): boolean
-{
-    return (" " + methods + " ").includes(" " + name + " ");
-}
-
-export const objectMethods = "hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf";
-export const functionMethods = "apply bind call constructor toString";
-export const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
-export const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
-const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
-export const regExpMethods = "constructor exec test toString";
 
 /** the method `property` of a value as a value: the one its prototype holds, which only a program that names the prototype somewhere has */
 function methodOfPrototype(value: Value, name: ptr, property: string, kind: string): any

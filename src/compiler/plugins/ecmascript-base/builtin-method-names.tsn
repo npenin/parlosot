@@ -1,0 +1,18 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ECMAScriptString } from './string.js';
+
+// the methods the built-in prototypes have: `value.name(..)` is compiled, the method as a value is not
+export function isMethodOf(name: string, methods: string): boolean
+{
+    return (" " + methods + " ").includes(" " + name + " ");
+}
+
+export const objectMethods = "hasOwnProperty isPrototypeOf propertyIsEnumerable toLocaleString toString valueOf";
+export const functionMethods = "apply bind call constructor toString";
+export const arrayMethods = "at concat constructor copyWithin entries every fill filter find findIndex findLast findLastIndex flat flatMap forEach includes indexOf join keys lastIndexOf map pop push reduce reduceRight reverse shift slice some sort splice toLocaleString toReversed toSorted toSpliced toString unshift values with";
+export const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
+export const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
+export const regExpMethods = "constructor exec test toString";
