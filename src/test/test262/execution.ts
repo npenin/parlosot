@@ -1,12 +1,20 @@
 /** Running a batch program: what each of its tests did, restarting the program after a test that ended it. */
 
 /** the `main` of a batch program: runs `__run0` ... `__run<count - 1>`, from the index given on the command line on.
+ * The program ends after a test of `ending`: `runProgram` starts the next one in a new process.
  * The last argument, not `argv[2]`: a compiled program's `argv` has no script name, so its first argument is `argv[1]`. */
-export function programEntry(count: number): string[]
+export function programEntry(count: number, ending: ReadonlySet<number> = new Set()): string[]
 {
     return ['export function main(): i32 {', 'const start = process.argv.length > 1 ? Number(process.argv[process.argv.length - 1]) : 0;',
-        ...Array.from({ length: count }, (_, i) => `if (start <= ${i}) __run${i}();`),
+        ...Array.from({ length: count }, (_, i) => `if (start <= ${i})${ending.has(i) ? ` { __run${i}(); process.exit(0); }` : ` __run${i}();`}`),
         'return 0 as i32;', '}'];
+}
+
+/** whether the test changes the prototype of a built-in, which the tests after it in the same process would see (each test is written for a realm of its own) */
+export function changesBuiltinPrototype(body: string): boolean
+{
+    const prototype = /\b(?:Object|Function|Array|String|Number|Boolean|Symbol|BigInt|RegExp|Date|Map|Set|WeakMap|WeakSet|Promise|\w*Error|\w*Array|ArrayBuffer)\.prototype\b/.source;
+    return new RegExp(`${prototype}(?:\\.\\w+|\\[[^\\]]*\\])?\\s*=(?!=)|(?:definePropert(?:y|ies)|assign|setPrototypeOf|freeze|seal|preventExtensions)\\(\\s*${prototype}\\s*[,)]`).test(body);
 }
 
 export interface Execution { ok: boolean; timedOut: boolean; stdout: string; stderr: string }

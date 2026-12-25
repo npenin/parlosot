@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { programEntry, runProgram, type Execution } from './test262/execution.js';
+import { changesBuiltinPrototype, programEntry, runProgram, type Execution } from './test262/execution.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 
@@ -116,5 +116,29 @@ describe('test262 runner: the batch program', () =>
         {
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('test262 runner: a test that changes the prototype of a built-in', () =>
+{
+    it('is told from one that only reads it', () =>
+    {
+        for (const body of ['Array.prototype[1] = 2;', 'Object.prototype.x=1', 'Array.prototype = {};', 'Object.defineProperty(Object.prototype, "length", {});',
+            'Object.defineProperties(Array.prototype, {});', 'TypeError.prototype.name = "x";'])
+            assert.equal(changesBuiltinPrototype(body), true, body);
+        for (const body of ['Array.prototype.map.call(o, f)', 'Array.prototype.x === 1', 'C.prototype.x = 1;', 'Object.defineProperty(o, "x", { value: Array.prototype });'])
+            assert.equal(changesBuiltinPrototype(body), false, body);
+    });
+
+    it('ends the program, and the tests after it run in a new one', async () =>
+    {
+        assert.match(programEntry(2, new Set([0])).join('\n'), /__run0\(\); process\.exit\(0\);[^]*if \(start <= 1\) __run1\(\);/);
+        const starts: number[] = [];
+        const reports = await runProgram(2, async start =>
+        {
+            starts.push(start);
+            return { ok: true, timedOut: false, stdout: '', stderr: `S ${start}\nR ${start} pass\n` };
+        }, () => 'died');
+        assert.deepEqual([starts, reports.map(report => report?.outcome)], [[0, 1], ['pass', 'pass']]);
     });
 });

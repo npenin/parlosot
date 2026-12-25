@@ -30,7 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CompileService } from './compile-service.js';
 import { errorLines, ownError, withoutPosition } from './errors.js';
-import { programEntry, runProgram, type Execution } from './execution.js';
+import { changesBuiltinPrototype, programEntry, runProgram, type Execution } from './execution.js';
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const suiteRoot = path.join(repoRoot, 'vendor/test262/test');
@@ -231,7 +231,7 @@ function generate(tests: TestFile[]): Program
         lines.push('}');
         spans.push([first, lines.length]);
     });
-    lines.push(...programEntry(tests.length), '');
+    lines.push(...programEntry(tests.length, new Set(tests.flatMap((test, i) => changesBuiltinPrototype(test.body) ? [i] : []))), '');
     files.set('main.tsn', lines.join('\n'));
     return { files, spans };
 }
