@@ -9,9 +9,11 @@ import { ECMAScriptString } from './string.js';
 import { TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
+import { JSObject } from './js-object.js';
 import { KindPrototypes } from './kind-prototypes.js';
 import { NativeCalls } from './native-calls.js';
 import { NativeMembers } from './native-members.js';
+import { ObjectRuntime } from './object-runtime.js';
 import { ObjectPrototype } from './prototype-object.js';
 import { Symbol, Value } from './value.js';
 
@@ -83,6 +85,8 @@ function built(kind: number, name: string, owner: any, methods: string): any
         defineOne(made, kind, name, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
     Object.defineProperty(made, Symbol.toStringTag, { value: name, configurable: true });
     KindPrototypes.set(kind, Value.toPointer(made as Value));
+    const adder = kind === 10 || kind === KindPrototypes.weakMap ? "set" : "add";
+    KindPrototypes.setAdder(kind, JSObject.ownSlot(made as JSObject, ObjectRuntime.keyOf(adder as unknown as Value)));
     return made;
 }
 

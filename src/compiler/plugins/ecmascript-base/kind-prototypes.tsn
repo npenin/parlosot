@@ -12,6 +12,8 @@ class KindPrototype
     object: ptr;
     /** what makes it, when a module that can is linked (the program names the prototype somewhere) */
     make: () => any;
+    /** for a collection: the method of the prototype that adds, as it was made */
+    adder: JSValue;
 
     constructor(object: ptr)
     {
@@ -64,6 +66,17 @@ export class KindPrototypes
     static register(kind: number, make: () => any): void
     {
         KindPrototypes.entry(kind).make = make;
+    }
+
+    /** the built-in method that adds to a collection of that kind, to tell whether the program replaced it */
+    static setAdder(kind: number, method: JSValue): void
+    {
+        KindPrototypes.entry(kind).adder = method;
+    }
+
+    static adderOf(kind: number): JSValue
+    {
+        return KindPrototypes.entry(kind).adder;
     }
 
     private static entry(kind: number): KindPrototype

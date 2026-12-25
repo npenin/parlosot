@@ -253,7 +253,7 @@ export class TypeInferenceForStatementWalkerPlugin
 
 
 /** the type of `value` in what `next()` returns, for a class whose `__iterator()` hands out an iterator (undefined when the class has no `__iterator`) */
-function protocolElementType(iterable: ClassType<any>, context: TypeInferenceContext<any>, loc: Located['loc']): Type<any> | undefined
+export function protocolElementType(iterable: ClassType<any>, context: TypeInferenceContext<any>, loc: Located['loc']): Type<any> | undefined
 {
     const factory = iterable.instanceType.kind === 'object' ? iterable.instanceType.properties.get('__iterator')?.type : undefined;
     if (factory?.kind !== 'function')

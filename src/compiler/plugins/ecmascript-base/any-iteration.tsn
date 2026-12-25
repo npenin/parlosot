@@ -4,9 +4,11 @@
 
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { AnyMembers } from './any-members.js';
-import { TypeError } from './error.js';
+import { Error, TypeError } from './error.js';
 import { FunctionMembers } from './function-members.js';
 import { hasBagProperty } from './held-properties.js';
+import { JSObject } from './js-object.js';
+import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { TypedArray } from './typed-array.js';
 import { Uint8Array } from './uint8array.js';
@@ -121,9 +123,76 @@ export class AnyIteration
         return (Value.toPointer(held as Value) as AnyIteration).current;
     }
 
+    /** what `new Set(value)` adds, as an array: `value` itself when it is one or is absent */
+    static list(value: any): any[]
+    {
+        refuseReplaced(11, "add");
+        refuseReplaced(KindPrototypes.weakSet, "add");
+        const tag = Value.tagOf(value as Value);
+        if (tag === 0 || tag === 9)
+            return undefined as ptr as any[];
+        if (tag === 8 && !hasBagProperty(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+            return Value.toPointer(value as Value) as any[];
+        const items: any[] = [];
+        const walk = AnyIteration.begin(value);
+        while (AnyIteration.advance(walk))
+            items.push(AnyIteration.element(walk));
+        return items;
+    }
+
+    /** as `list` for `new Map(value)`: every entry an array of a key and a value */
+    static pairs(value: any): any[]
+    {
+        refuseReplaced(10, "set");
+        refuseReplaced(KindPrototypes.weakMap, "set");
+        const tag = Value.tagOf(value as Value);
+        if (tag === 0 || tag === 9)
+            return undefined as ptr as any[];
+        const entries: any[] = [];
+        const walk = AnyIteration.begin(value);
+        while (AnyIteration.advance(walk))
+        {
+            const entry = AnyIteration.element(walk);
+            const kind = Value.tagOf(entry as Value);
+            if (kind !== 5 && !Value.isObjectTag(kind))
+            {
+                AnyIteration.close(walk);
+                throw new TypeError("Iterator value " + Value.toString(entry as Value) + " is not an entry object");
+            }
+            const pair: any[] = [AnyMembers.readByKey(entry, 0), AnyMembers.readByKey(entry, 1)];
+            entries.push(pair);
+        }
+        return entries;
+    }
+
+    /** tells the iterator that the walk ends early, because of an error: one of its own is not reported */
+    private static close(held: any): void
+    {
+        const walk = Value.toPointer(held as Value) as AnyIteration;
+        if (walk.tag !== 0)
+            return;
+        try
+        {
+            const method = AnyMembers.read(walk.source, ObjectRuntime.keyOf("return" as unknown as Value));
+            if (Value.tagOf(method as Value) === 5)
+                FunctionMembers.invoke(method, walk.source, []);
+        }
+        catch (error)
+        {
+        }
+    }
+
     private static notIterable(value: any): TypeError
     {
         const tag = Value.tagOf(value as Value);
         return new TypeError((tag === 9 ? "null" : Value.typeOf(value as Value)) + " is not iterable");
     }
+}
+
+/** a collection adds what it is made from itself: a method the program put in its prototype to do so would be passed over without a word */
+function refuseReplaced(kind: number, name: string): void
+{
+    const prototype = KindPrototypes.of(kind);
+    if (prototype && JSObject.ownSlot(prototype as JSObject, ObjectRuntime.keyOf(name as unknown as Value)) !== KindPrototypes.adderOf(kind))
+        throw new Error("A replaced '" + name + "' is not called for what a collection is made from yet");
 }

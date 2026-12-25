@@ -352,7 +352,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     visited and an added one is not (JavaScript: the reverse).
   - [ ] In `.js`, `const m = new Map(); m.set('a', 1); m.forEach((v, k) => { if (v < 3) .. })` does not compile ("Failed to find overload" for `<`): the callback's
     parameters keep the type parameters `V` and `K` of an untyped `new Map()`.
-  - [ ] `new Map(iterable)`, `new Set(iterable)` and the weak ones crash when a program gives them an object with `[Symbol.iterator]()` that is no array.
+  - [x] `new Map(x)`, `new Set(x)` and the weak ones take any iterable (2026-12-25, `collection-argument.ts`, `AnyIteration.list` / `pairs`,
+    `src/test/selfhost/collection-from-iterable.test.ts`): whatever was no array crashed, and a string gave an empty set. A TypeError for what is not iterable and for an entry that
+    is no object, which also closes the iterator. A `set` / `add` the program put in the prototype is not called: said with an error once the prototype was replaced.
+  - [ ] `[...x]` crashes in the same way when `x` is an `any` that holds no array, a string or a generator: `AnyIteration.list` gives what it needs.
   - [ ] On macOS each `try` costs about 3,500 instructions: `setjmp` saves the signal mask with a system call, `_setjmp` / `_longjmp` do not (`try-emit.ts`, `exceptions.tsn`).
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
     `src/test/selfhost/collection-any-writes.test.ts`).

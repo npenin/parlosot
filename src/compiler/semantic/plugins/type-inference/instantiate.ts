@@ -17,6 +17,8 @@ import { substituteTypeParams } from './_type-match.js';
 import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
 import { ConstantExpression, MemberExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { widen } from './_narrowing.js';
+import { protocolElementType } from './for-statement.js';
+import { iterableAsArray } from '../../../plugins/ecmascript-base/collection-argument.js';
 
 /** `new RegExp(re, flags)` and `RegExp(re)` copy the pattern of an existing expression: `RegExp(re.source, flags)` */
 export function copyPatternSource(call: { source?: unknown; method: unknown; arguments: unknown[] }, context: TypeInferenceContext<any>, walker: TypeInferenceAnalyzer<any>): void
@@ -66,6 +68,12 @@ function constructedByValue(held: Type<any> | undefined): Type<any> | undefined
             return signatures?.statementKind === 'interface-declaration' ? signatures.constructors?.[0]?.returnType : undefined;
         }
     }
+}
+
+/** what an object with a typed `[Symbol.iterator]()` gives */
+function iteratedElement(type: Type<any> | undefined, context: TypeInferenceContext<any>, node: unknown): Type<any> | undefined
+{
+    return type?.kind === 'class' ? protocolElementType(type, context, (node as Located).loc) : undefined;
 }
 
 export class TypeInferenceInstantiateExpressionWalkerPlugin
@@ -141,12 +149,14 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
             if ((copied === 'Map' || copied === 'Set') && expression.callExpression.arguments.length === 1)
             {
                 const data = expression.callExpression.arguments[0] as unknown as ExpressionLite;
-                const asArray = collectionAsArray(data, context.getType(data), context, node =>
+                const infer = (node: ExpressionLite): ExpressionLite =>
                 {
                     const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
                     augmentResults(context, result);
                     return (result.output ?? node) as ExpressionLite;
-                });
+                };
+                const asArray = collectionAsArray(data, context.getType(data), context, infer)
+                    ?? iterableAsArray(data, context.getType(data), () => iteratedElement(context.getType(data), context, data), copied, context, infer);
                 if (asArray)
                     expression.callExpression.arguments[0] = asArray as never;
             }
