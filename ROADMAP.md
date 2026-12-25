@@ -650,7 +650,7 @@ drop it here if it already passes.
     - [ ] `Object.keys` and `JSON.stringify` find nothing in a native object (older).
     - [x] A getter or a setter declared in an interface is a property of it: the parser left them out, so `in` took such an interface out of a union.
     - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.
-    - [ ] `forEach` of a `Map` held as `any` or as an object type is not found (older for `any`): `const m: any = new Map([['z', 1]]); m.forEach(..)`.
+    - [x] `forEach` of a `Map` held as `any` or as an object type is found (2026-12-25): `const m: any = new Map([['z', 1]]); m.forEach(..)`.
     - [ ] The absent result of an optional call in an array literal is not `undefined` (older): `const r = [p.a?.(), p.b?.()]; r[1] === undefined` is
       false when `p` has no `b`.
   - [ ] Seen on the way, all older: a function named `set` cannot be called at the start of a statement (parse error); `fs[0]()` on an array of
