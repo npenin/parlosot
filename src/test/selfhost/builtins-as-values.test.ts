@@ -242,7 +242,7 @@ describe('built-ins as values', () =>
     report(function () { return typeof S.prototype; });
     var O = Object;
     report(function () { return typeof O.fromEntries; });`), [
-            "Reading 'prototype' of a built-in is not supported yet",
+            'object',
             "Reading the method 'fromEntries' of Object as a value is not supported yet",
         ]);
     });

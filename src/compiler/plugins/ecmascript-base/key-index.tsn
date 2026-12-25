@@ -1,0 +1,208 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Uint8Array } from './uint8array.js';
+import { TypedArray } from './typed-array.js';
+import { ECMAScriptString } from './string.js';
+import { SlotTable } from './js-object.js';
+import { Value } from './value.js';
+
+// Open addressing over the positions of a key array it does not own: a bucket holds position + 1, 0 is free.
+// A removal moves positions and growth needs room: both leave the index stale. It is refilled only after several lookups in
+// a row (the caller scans meanwhile), so that alternating removals and lookups never rebuilds it each time.
+export class KeyIndex
+{
+    buckets: u32[];
+    capacity: u32;
+    stale: boolean;
+    // lookups asked since it became stale
+    waited: u32;
+    // one slot, to read a key's bits byte by byte
+    probe: JSValue[];
+
+    constructor()
+    {
+        this.buckets = new TypedArray<u32>(0 as u32);
+        this.capacity = 0 as u32;
+        this.stale = true;
+        this.waited = 0 as u32;
+        this.probe = [];
+        this.probe.push(undefined);
+    }
+
+    /** spreads every bit of `value` over the whole result: bucket numbers come from few of them */
+    private mix(value: u32): u32
+    {
+        let mixed = (value + value / (65536 as u32)) * (2246822507 as u32);
+        mixed = (mixed + mixed / (8192 as u32)) * (3266489909 as u32);
+        return mixed + mixed / (65536 as u32);
+    }
+
+    // Kind 1: every key is text, compared by content. Kind 2 (`Map<string | number, ..>`): a key may be text or another
+    // value; a boxed number is not an address (its top 16 bits are set), and only two addresses are compared as text.
+    static isAddress(key: JSValue): boolean
+    {
+        const cell: JSValue[] = [];
+        cell.push(key);
+        return KeyIndex.hasClearTop((cell as ptr as SlotTable).data);
+    }
+
+    /** an address whose tag says text: a string in a slot keeps bit 0 set (value.tsn), other objects do not */
+    static isText(key: JSValue): boolean
+    {
+        if (!KeyIndex.isAddress(key))
+            return false;
+        const cell: JSValue[] = [];
+        cell.push(key);
+        return KeyIndex.oddFirstByte((cell as ptr as SlotTable).data);
+    }
+
+    private static oddFirstByte(bytes: ptr): boolean
+    {
+        return ((bytes[0 as u32] as u32) % (2 as u32)) === (1 as u32);
+    }
+
+    // (`bytes` has to be a `ptr` parameter: indexing it then reads bytes)
+    private static hasClearTop(bytes: ptr): boolean
+    {
+        // (not `undefined`, `null`, `false` or `true` either: words below 16)
+        let low = 0 as u32;
+        for (let i = 1 as u32; i < (6 as u32); i++)
+            low = low + (bytes[i] as u32);
+        return bytes[6 as u32] === (0 as u8) && bytes[7 as u32] === (0 as u8) && (low > (0 as u32) || (bytes[0 as u32] as u32) >= (16 as u32));
+    }
+
+    /**
+     * A number or a boolean, asked of a collection whose keys are all text (a `string | number` key): it cannot be there, and
+     * comparing or hashing it would read it as a string. Read from the word alone, without allocating.
+     */
+    static isNotText(key: JSValue): boolean
+    {
+        const bits = bitcast<u64>(Value.fromBits(key));
+        // (2 ** 48: no address reaches it; below 16: `false`, `true`, a small integer, but not the empty slot, `undefined`)
+        return bits >= (281474976710656 as u64) || bits !== (0 as u64) && bits < (16 as u64);
+    }
+
+    static equalKeys(left: JSValue, right: JSValue, kind: number): boolean
+    {
+        if (kind === 2 && !(KeyIndex.isText(left) && KeyIndex.isText(right)))
+            return left === right;
+        return ECMAScriptString.equals(left as ECMAScriptString, right as ECMAScriptString);
+    }
+
+    /** equal keys (as `matches` sees them) hash alike */
+    private hash(key: JSValue, kind: number): u32
+    {
+        let hash = 0 as u32;
+        if (kind === 1 || kind === 2 && KeyIndex.isText(key))
+        {
+            const text = key as ECMAScriptString;
+            if (text === undefined)
+                return hash;
+            for (let i = 0 as u32; i < text.byteLength; i++)
+            {
+                const byte = text.data[i];
+                hash = hash * (16777619 as u32) + (byte as u32);
+            }
+            return this.mix(hash);
+        }
+        // the two halves of the slot: small integers (as doubles) only differ in the high one, pointers in the low one
+        this.probe[0] = key;
+        return this.mixBytes((this.probe as ptr as SlotTable).data);
+    }
+
+    // `bytes` has to be a `ptr` parameter: indexing it then reads bytes (an inferred local would index it as a value)
+    private mixBytes(bytes: ptr): u32
+    {
+        let low = 0 as u32;
+        let high = 0 as u32;
+        for (let i = 0 as u32; i < (4 as u32); i++)
+        {
+            low = low * (256 as u32) + (bytes[i] as u32);
+            high = high * (256 as u32) + (bytes[i + (4 as u32)] as u32);
+        }
+        return this.mix(this.mix(high) + low);
+    }
+
+    private matches(left: JSValue, right: JSValue, kind: number): boolean
+    {
+        if (kind > 0)
+            return KeyIndex.equalKeys(left, right, kind);
+        return left === right;
+    }
+
+    private place(key: JSValue, position: u32, kind: number): void
+    {
+        let bucket = this.hash(key, kind) % this.capacity;
+        while (this.buckets[bucket] !== (0 as u32))
+            bucket = (bucket + (1 as u32)) % this.capacity;
+        this.buckets[bucket] = position + (1 as u32);
+    }
+
+    private fill(keys: JSValue[], count: u32, kind: number): void
+    {
+        // odd, so that every byte of the hash takes part in `%`; at most a quarter full after growing
+        let capacity = 31 as u32;
+        while (capacity < count * (4 as u32))
+            capacity = capacity * (2 as u32) + (1 as u32);
+        if (capacity === this.capacity)
+        {
+            for (let i = 0 as u32; i < capacity; i++)
+                this.buckets[i] = 0 as u32;
+        }
+        else
+        {
+            this.capacity = capacity;
+            // allocated at once: `push` would allocate for every bucket. A zeroed slot is a free bucket.
+            this.buckets.release();
+            this.buckets = new TypedArray<u32>(capacity);
+        }
+        for (let i = 0 as u32; i < count; i++)
+            this.place(keys[i], i, kind);
+        this.stale = false;
+    }
+
+    /** whether `find` may be used now; refills a stale index once enough lookups asked for it */
+    ready(keys: JSValue[], count: u32, kind: number): boolean
+    {
+        if (!this.stale)
+            return true;
+        this.waited = this.waited + (1 as u32);
+        if (this.waited < (16 as u32))
+            return false;
+        this.fill(keys, count, kind);
+        return true;
+    }
+
+    find(keys: JSValue[], key: JSValue, kind: number): number
+    {
+        let bucket = this.hash(key, kind) % this.capacity;
+        while (this.buckets[bucket] !== (0 as u32))
+        {
+            const position = this.buckets[bucket] - (1 as u32);
+            if (this.matches(keys[position], key, kind))
+                return position as number;
+            bucket = (bucket + (1 as u32)) % this.capacity;
+        }
+        return 0 - 1;
+    }
+
+    /** `key` was just appended at `position` */
+    add(key: JSValue, position: u32, kind: number): void
+    {
+        if (this.stale)
+            return;
+        // more than half full: refill with more room at the next lookup
+        if ((position + (1 as u32)) * (2 as u32) > this.capacity)
+            this.invalidate();
+        else
+            this.place(key, position, kind);
+    }
+
+    invalidate(): void
+    {
+        this.stale = true;
+        this.waited = 0 as u32;
+    }
+}

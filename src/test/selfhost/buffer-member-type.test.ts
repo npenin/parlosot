@@ -38,7 +38,7 @@ describe('the type of what `.buffer` gives', () =>
     const byIndex = (imports: string) => `'use native';
 import { printf } from 'std:libc';
 import { ECMAScriptString } from '../src/compiler/plugins/ecmascript-base/string.js';
-import { KeyIndex } from '../src/compiler/plugins/ecmascript-base/collections.js';
+import { KeyIndex } from '../src/compiler/plugins/ecmascript-base/key-index.js';
 ${imports}
 function sum(text: ECMAScriptString): number
 {
