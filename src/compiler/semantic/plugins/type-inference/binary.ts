@@ -161,7 +161,9 @@ export class TypeInferenceBinaryExpressionWalkerPlugin
                     const held = isHeldReference(rewritten) ? rewritten : undefined;
                     const newExp = held ? held.body as unknown as LocatedASTNode : rewritten;
                     // an operand the operator wrapped in a conversion (`"x" + 1` -> `concat("x", String(1))`) is typed like any call
-                    const replacedArguments = (newExp as { arguments?: unknown[] }).arguments;
+                    // (`a op= b` with an operator that rewrites itself: they are in what is assigned, `a = concat(a, String(b))`)
+                    const applied = held && (newExp as { type?: unknown }).type === ExpressionType.AssignmentExpression ? (newExp as unknown as { right: LocatedASTNode }).right : newExp;
+                    const replacedArguments = (applied as { arguments?: unknown[] }).arguments;
                     // (`1 + "x"` -> `concat(String(1), "x")`: the left one too)
                     const operands: unknown[] = [expression.left, expression.right];
                     for (let index = 0; index < 2; index++)
