@@ -8,6 +8,7 @@ import type { PipelineRunResult } from '../../../pipeline/types.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../shared/extensions.js';
 import { isRuntimeSource } from '../../../shared/source-root.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
+import { anonymousFunction } from '../../semantic/plugins/type-inference/_anonymous-function.js';
 import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { typesEqual } from '../../semantic/plugins/type-inference/_type-match.js';
@@ -61,7 +62,7 @@ function inferOnAny(expression: Located & CallExpression<any, any>, receiver: Lo
     const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
     const names = (expression.arguments as unknown[]).map((_, i) => '$' + i);
     const call = at(new CallExpression(at(new ParameterExpression('$a')) as never, expression.method as never, names.map(name => at(new ParameterExpression(name))) as never, !!expression.optional));
-    const rewritten = at(new CallExpression(undefined as never, lambda(['$a', ...names], anyType, call, expression.loc) as never, [receiver, ...(expression.arguments as unknown[])] as never, false));
+    const rewritten = at(new CallExpression(undefined as never, anonymousFunction(['$a', ...names], anyType, call, expression.loc) as never, [receiver, ...(expression.arguments as unknown[])] as never, false));
     const result = walker.inferType(rewritten as unknown as LocatedASTNode, context, walker);
     augmentResults(context, result);
     return context.pass((result.output ?? rewritten) as any) as any;
@@ -91,17 +92,6 @@ function listOf(value: ExpressionLite, loc: unknown): ExpressionLite
     return at(Object.assign(new NewExpression(at(new MemberExpression(value as never, at(new ConstantExpression(0)) as never, false)) as never), { newType: '[' })) as never;
 }
 
-/** a function of the parameters `names`, all of the type `parameterType`, that gives `result` */
-function lambda(names: string[], parameterType: Type<any> | undefined, result: unknown, loc: unknown): unknown
-{
-    return {
-        type: 'function-declaration', name: 'anonymous<' + crypto.randomUUID() + '>', isAsync: false, returnType: undefined,
-        parameters: names.map(name => ({ name, type: 'parameter-declaration', declaredType: parameterType, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc })),
-        body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: result }] },
-        exported: false, generic: undefined, loc,
-    };
-}
-
 /** `Array.isArray($v) ? whenList : whenValue` */
 function byKind(whenList: ExpressionLite, whenValue: ExpressionLite, loc: unknown): ExpressionLite
 {
@@ -117,7 +107,7 @@ function listCallback(element: Type<any>, loc: unknown): unknown
     const at = <T extends object>(node: T): T => Object.assign(node, { loc });
     const value = () => at(new ParameterExpression('$v')) as ExpressionLite;
     const list = { kind: 'typeRef', name: 'Array', typeArgs: [element] } as Type<any>;
-    return lambda(['$v'], anyType, byKind(at(new AsExpression(value(), list)) as ExpressionLite, listOf(at(new AsExpression(value(), element)) as ExpressionLite, loc), loc), loc);
+    return anonymousFunction(['$v'], anyType, byKind(at(new AsExpression(value(), list)) as ExpressionLite, listOf(at(new AsExpression(value(), element)) as ExpressionLite, loc), loc), loc);
 }
 
 /** what `flat` maps each element with: the element itself when it is an array, else an array of it */
@@ -128,5 +118,5 @@ export function flattenCallback(element: Type<any> | undefined, isArray: IsArray
     const value = () => Object.assign(new ParameterExpression('$v'), { loc }) as ExpressionLite;
     // (an element that may or may not be an array is told at run time)
     const unknown = !element || isDynamic(element);
-    return lambda(['$v'], undefined, arrays && arrays === members.length ? value() : !arrays && !unknown ? listOf(value(), loc) : byKind(value(), listOf(value(), loc), loc), loc);
+    return anonymousFunction(['$v'], undefined, arrays && arrays === members.length ? value() : !arrays && !unknown ? listOf(value(), loc) : byKind(value(), listOf(value(), loc), loc), loc);
 }
