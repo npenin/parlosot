@@ -28,4 +28,32 @@ describe('a spread that reaches parameters that are no rest, in JavaScript', () 
     k(...[t(5), t(6)]);
     console.log(log.join(), k(...[1, 2]).length, k(...[1, 2])[1], k(...k(3, 4)).join('/'));
     const f = (a, b) => a * 10 + b; console.log(f(...[4, 2]), f(...[4, 2]) + 1, \`\${f(...[1, 1])}\`);`));
+
+    it('does so for a constructor a subclass takes over', () => same(`
+    class C { t = id(0); constructor(p, q) { this.t = p + ':' + q; } }
+    class D extends C {}
+    class E extends D { u = id(1); }
+    console.log(new D(...[1, 2]).t, new E(...[3, 4]).t, new E(5, ...[6]).t, new D(...[1]).t);`));
+
+    it('does so for a class of a function', () => same(`
+    function captures(z)
+    {
+        class C { t = id(0); constructor(p, q) { this.t = p + ':' + q + z; } }
+        class D extends C {}
+        class E extends C { constructor(...a) { super(...a); } }
+        return new D(...[1, 2]).t + new C(4, ...[5, 6]).t + new E(7, 8).t;
+    }
+    function plain()
+    {
+        class K { t = id(0); constructor(p, q) { this.t = p + '-' + q; } }
+        class L extends K { constructor(...a) { super(...a); } }
+        return new K(...[1, 2]).t + new L(3, 4).t;
+    }
+    console.log(captures('!'), plain());`));
+
+    it('evaluates the arguments nothing takes', () => same(`
+    const log = id([]); const next = (x) => { log.push(x); return [x]; };
+    function none() { return 1; }
+    class Z { v = id(3); }
+    none(...next(1)); console.log(new Z(...next(2)).v, log.join());`));
 });

@@ -26,10 +26,14 @@ function isOwnReceiver(source: ExpressionLite, context: TypeInferenceContext<any
  * parameter takes the others, `...list.slice(n)`. Changes the arguments of `call` and gives the expression, inferred, that stands for `whole`
  * (the call, or the `new` around it); `undefined` when there is nothing to do.
  */
-export function spreadIntoParameters(whole: Located & ExpressionLite, call: CallExpression<any, any>, parameters: Parameters | undefined, context: TypeInferenceContext<any>, infer: (node: LocatedASTNode) => unknown): (Located & ExpressionLite) | undefined
+export function spreadIntoParameters(whole: Located & ExpressionLite, call: CallExpression<any, any>, parametersOf: () => Parameters | undefined, context: TypeInferenceContext<any>, infer: (node: LocatedASTNode) => unknown): (Located & ExpressionLite) | undefined
 {
     const first = call.arguments.findIndex(argument => (argument as { type?: string }).type === 'spread');
-    if (first < 0 || !parameters || !isJavaScriptModule(context))
+    if (first < 0 || !isJavaScriptModule(context))
+        return undefined;
+    // (asked for only here: looking up what a call calls may report an error)
+    const parameters = parametersOf();
+    if (!parameters)
         return undefined;
     const rest = parameters.findIndex(parameter => parameter.rest);
     if (rest >= 0 && first >= rest)

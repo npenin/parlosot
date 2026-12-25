@@ -139,8 +139,9 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
                 if (functionMembersNeedingContext(expression.callExpression.arguments[argumentIndex]!))
                     lateArguments.push(argumentIndex);
             const own = typeof constructedName === 'string' ? context.lookupVariable(constructedName)?.type : undefined;
-            const ownParameters = own?.kind === 'class' && !(own as { native?: unknown }).native ? findClassDeclaration(context, own.name)?.constructor?.parameters ?? [] : undefined;
-            const listed = spreadIntoParameters(expression as never, expression.callExpression, ownParameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+            // (the arguments of a class that captures are laid out at run time)
+            const ownParameters = own?.kind === 'class' && !own.native && !own.capturing ? own.constructorParameters : undefined;
+            const listed = spreadIntoParameters(expression as never, expression.callExpression, () => ownParameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
             if (listed)
                 return context.pass(listed as ASTNode as LocatedASTNode);
             for (let i = 0; i < expression.callExpression.arguments.length; i++)

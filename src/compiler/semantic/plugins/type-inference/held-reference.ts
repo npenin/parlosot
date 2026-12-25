@@ -13,6 +13,10 @@ export class TypeInferenceHeldReferenceWalkerPlugin
         function (expression: Located & HeldReferenceExpression, context: TypeInferenceContext<any>, walker: TypeInferenceAnalyzer<any>): PipelineRunResult<LocatedASTNode>
         {
             augmentResults(context, walker.inferType(expression.body as unknown as LocatedASTNode, context, walker));
+            // (a body that does not hold what the target is reached through: `f(...xs)` where `f` takes nothing)
+            const reached = (expression.target as { source?: ExpressionLite }).source;
+            if (reached && !context.getType(reached))
+                augmentResults(context, walker.inferType(reached as unknown as LocatedASTNode, context, walker));
             context.setType(expression as never, context.getType(expression.body) ?? unknownType);
             return context;
         })

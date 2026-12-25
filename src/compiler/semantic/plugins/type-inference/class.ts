@@ -82,7 +82,7 @@ export class TypeInferenceClassDeclarationPlugin
                 kind: 'class',
                 constructors: [],
                 // (the forwarding constructor of a subclass that declares none takes nothing, as in JavaScript)
-                constructorRest: !!classDecl.constructor!.parameters?.some(parameter => parameter.rest), constructorLength: (classDecl.constructor as { implicit?: boolean }).implicit ? 0 : declaredLength(classDecl.constructor!.parameters ?? []),
+                constructorParameters: classDecl.constructor!.parameters ?? [], constructorRest: !!classDecl.constructor!.parameters?.some(parameter => parameter.rest), constructorLength: (classDecl.constructor as { implicit?: boolean }).implicit ? 0 : declaredLength(classDecl.constructor!.parameters ?? []),
                 instanceType: {
                     kind: 'object',
                     callSignatures: [],

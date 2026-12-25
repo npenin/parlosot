@@ -596,7 +596,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
 
             // A lambda whose parameters carry no annotation takes them from the callee's callback parameter
             // (`xs.map(x => x * 2)`); it is inferred after the other arguments, which may bind type parameters.
-            const listed = spreadIntoParameters(expression, expression, calleeSignature(expression, context, previous)?.parameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+            const listed = spreadIntoParameters(expression, expression, () => calleeSignature(expression, context, previous)?.parameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
             if (listed)
                 return context.pass(listed as ASTNode as LocatedASTNode);
             const contextual: number[] = [];
@@ -998,7 +998,7 @@ function inferSuperCall(expression: Located & CallExpression<any, any>, context:
 
     const baseDecl = findClassDeclaration(context, base.name) as (Located & ClassDeclaration<Type<any>>) | undefined;
     const parameters = baseDecl?.constructor?.parameters ?? [];
-    const listed = spreadIntoParameters(expression, expression, parameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+    const listed = spreadIntoParameters(expression, expression, () => base.constructorParameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
     if (listed)
         return context.pass(listed as ASTNode as LocatedASTNode);
     // `class B extends A<X>`: bind A's type parameters to X so a generic callback parameter gets concrete types
