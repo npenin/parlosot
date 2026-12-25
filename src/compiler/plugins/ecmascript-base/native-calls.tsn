@@ -1,0 +1,92 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of a native object that call a function of the program or give back an object with properties. They are not in the class's own
+// table (native-members.tsn), which every program with such a class links: only `any` needs them.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { JSObject } from './js-object.js';
+import { MemberCall } from './member-call.js';
+import { NativeMembers } from './native-members.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+export class NativeCalls
+{
+    /** `self.method(...args)`, a method of its table `members` */
+    static call(self: any, members: NativeMembers, method: string, args: any[]): any
+    {
+        if (method === "forEach")
+            return each(self, members, args);
+        if (Value.tagOf(self as Value) !== 13)
+            return members.call(self, method, args);
+        if (method === "exec")
+            return exec(self, members, args);
+        if (method === "test")
+        {
+            const own = ownExec(self);
+            if (Value.tagOf(own) === 5)
+            {
+                const match: any = FunctionMembers.invoke(own as any, self, args);
+                // (`undefined`: what a null pointer reads as)
+                return match !== undefined && match !== null;
+            }
+        }
+        return members.call(self, method, args);
+    }
+}
+
+/** `forEach` of a collection: what the callback adds is visited too */
+function each(self: any, members: NativeMembers, args: any[]): any
+{
+    const callback = MemberCall.argument(args, 0);
+    if (Value.tagOf(callback) !== 5)
+        throw new TypeError(Value.toString(callback) + " is not a function");
+    for (let i = 0; ; i++)
+    {
+        const at: any[] = [i];
+        const entry = members.call(self, "__entry", at) as Value;
+        if (Value.tagOf(entry) !== 8)
+            return undefined;
+        const pair = Value.toPointer(entry) as ECMAScriptArray<JSValue>;
+        const given: any[] = [Value.element(pair, 0), Value.element(pair, 1), self];
+        FunctionMembers.invoke(callback as any, MemberCall.argument(args, 1) as any, given);
+    }
+}
+
+/** the array of a match: the groups, with `index`, `input` and `groups` */
+function exec(self: any, members: NativeMembers, args: any[]): any
+{
+    const input = MemberCall.boxText(MemberCall.text(args, 0));
+    const texts: any[] = [input];
+    const match = members.call(self, "exec", texts) as Value;
+    if (Value.tagOf(match) !== 8)
+        return null;
+    // (the table gives the index after the groups)
+    const list = Value.toPointer(match) as any[];
+    const index = list.pop() as Value;
+    const props = JSObject.arrayProps(list as ptr, true);
+    define(props, "index", index);
+    define(props, "input", input);
+    define(props, "groups", undefined as Value);
+    return match;
+}
+
+function define(props: JSObject, name: string, value: Value): void
+{
+    // (7: listed, writable, configurable, js-object.tsn)
+    JSObject.defineOwn(props, ObjectRuntime.keyOf(name as unknown as Value), Value.bitsAsSlot(value), 7 as u32);
+}
+
+/** the `exec` the program gave this RegExp, which `test` runs */
+function ownExec(self: any): Value
+{
+    const props = ObjectRuntime.propsOf(self as Value, false);
+    const name = ObjectRuntime.keyOf("exec" as unknown as Value);
+    return props && props.hasOwn(name) ? Value.fromBits(props.get(name)) : undefined as Value;
+}

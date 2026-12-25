@@ -338,6 +338,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `src/test/selfhost/collection-prototypes.test.ts`): `size` is a getter, a receiver of another kind is a TypeError, `Object.getPrototypeOf`, methods the program adds;
     `forEach` and the `entries` of a `Set` on one held as `any`. Refused by name: `union`, `intersection` and the other set methods. A `WeakMap` held as `any` is no `Map` any more,
     nor a `WeakSet` a `Set` (`weak-collections.test.ts`); their keys may still be primitives, and they still hold their keys.
+  - [x] `RegExp.prototype` is an object (2026-12-25, `prototype-regexp.tsn`, `src/test/selfhost/regexp-prototype.test.ts`): `source`, `flags`, `global`, `ignoreCase`,
+    `multiline` and `sticky` are getters, `test`, `toString` and `flags` take any object, `exec` a RegExp only. A RegExp held as `any` has these members at all
+    (`any-regexp.test.ts`): `r.source` was `undefined`, `r.exec` no function and `String(r)` `[object Object]`. Refused by name: `compile`, `dotAll`, `hasIndices`, `unicode`,
+    `unicodeSets` (the flags `s d u v` are read but do nothing).
+  - [ ] Its limits: `RegExp.prototype[Symbol.match]`, `matchAll`, `replace`, `search`, `split` are `undefined`; `m.input` of a typed `exec` result does not compile (only `index` does);
+    a function that returns an object or `null` hands over `undefined` for `null` through `any`, so an `exec` that returns `undefined` counts as no match instead of a TypeError.
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
     `src/test/selfhost/collection-any-writes.test.ts`).
   - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the
@@ -355,7 +361,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     compile; `t[0]` on a typed array held as `any` reads `undefined`, and writing it throws; `for..in` and `Object.keys` list keys in the order they were
     added, where JavaScript lists index keys first; a typed array method with its second argument (`[1, 2].indexOf(2, 1)`, `[1].map(f, self)`) does not compile
     ("Missing parameter type 1"), only through `any` does it.
-  - [ ] Not yet: the other prototypes; `Object.getPrototypeOf` of a native object, a string or a number and of a class that extends another
+  - [ ] Not yet: the prototypes of the typed arrays, `ArrayBuffer`, `Date`, `Promise` and the errors; `Object.getPrototypeOf` of such an object and of a class that extends another
     (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
     `Object.prototype.toString` gives `Object` for a typed array and a promise; `__proto__`,
     `__defineGetter__` and the like are refused by name.

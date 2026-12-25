@@ -13,6 +13,7 @@ import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { MapPrototype, SetPrototype, WeakMapPrototype, WeakSetPrototype } from './prototype-collections.js';
 import { BigIntPrototype, BooleanPrototype, NumberPrototype, SymbolPrototype } from './prototype-primitives.js';
+import { RegExpPrototype } from './prototype-regexp.js';
 import { StringPrototype } from './prototype-string.js';
 import { FunctionPrototype } from './prototype-function.js';
 import { ObjectPrototype } from './prototype-object.js';
@@ -53,6 +54,8 @@ export class PrototypeOf
             return SymbolPrototype.value();
         if (tag === 14)
             return BigIntPrototype.value();
+        if (tag === 13)
+            return RegExpPrototype.value();
         const kind = KindPrototypes.kindOf(value as Value);
         if (kind === 10)
             return MapPrototype.value();

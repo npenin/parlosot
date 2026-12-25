@@ -694,10 +694,9 @@ export class Value
             return "function";
         if (tag === 8)
             return Value.joined(Value.toPointer(value) as ECMAScriptArray<JSValue>, ",", undefined as JoinedArray);
-        if (tag === 10)
-            return "[object Map]";
-        if (tag === 11)
-            return "[object Set]";
+        const members = Value.membersOf(value);
+        if (members)
+            return members.textOf(value);
         // a typed array (`i32[]`): its elements, as `join` writes them
         if (tag === 15)
         {

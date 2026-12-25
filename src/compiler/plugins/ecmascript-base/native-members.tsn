@@ -82,11 +82,11 @@ export class NativeMembers
         return this.has(name, true);
     }
 
-    /** `self.name(...args)` (undefined when the class has no such method) */
+    /** `self.name(...args)`, a method the class has (`hasMethod`) */
     call(self: any, name: string, args: any[]): any
     {
         const run = this.run;
-        return this.has(name, false) ? run(self, name, args) : undefined;
+        return run(self, name, args);
     }
 
     /** `self.name` (undefined when the class has no such property) */
@@ -95,6 +95,13 @@ export class NativeMembers
         const run = this.run;
         const none: any[] = [];
         return this.has(name, true) ? run(self, name, none) : undefined;
+    }
+
+    /** the text of `self`: what its `toString` gives, or the name of the class */
+    textOf(self: any): string
+    {
+        const none: any[] = [];
+        return this.has("toString", false) ? this.call(self, "toString", none) as string : "[object " + this.name + "]";
     }
 
     private has(name: string, getter: boolean): boolean

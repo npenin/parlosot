@@ -1,0 +1,136 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `RegExp.prototype`, built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { TypeError } from './error.js';
+import { hasBagProperty } from './held-properties.js';
+import { Intrinsics, given } from './intrinsic-common.js';
+import { BuiltinRegExp } from './intrinsic-constructors.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { NativeCalls } from './native-calls.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+let regExpPrototype: any;
+/** `RegExp.prototype.exec` as it was made: `test` calls another one the program puts in its place */
+let builtinExec: any;
+
+export class RegExpPrototype
+{
+    static value(): any
+    {
+        if (!regExpPrototype)
+        {
+            const made: any = {};
+            regExpPrototype = made;
+            ObjectPrototype.value();
+            Intrinsics.prototypeOf(BuiltinRegExp.value(), made);
+            builtinExec = Intrinsics.named(function (...args: any[]): any { const self: any = this; return member(self, "exec", args); }, "exec", 1);
+            Intrinsics.method(made, "exec", builtinExec);
+            Intrinsics.method(made, "test", Intrinsics.named(function (...args: any[]): any { const self: any = this; return test(self, args); }, "test", 1));
+            Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOf(self); }, "toString", 0));
+            for (const name of ["global", "ignoreCase", "multiline", "source", "sticky"])
+                defineGetter(made, name);
+            Object.defineProperty(made, "flags", { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return flagsOf(self); }, "get flags", 0), configurable: true });
+            Intrinsics.method(made, "__missing", "compile dotAll hasIndices unicode unicodeSets");
+            KindPrototypes.set(13, Value.toPointer(made as Value));
+        }
+        return regExpPrototype;
+    }
+}
+
+function defineGetter(made: any, name: string): void
+{
+    Object.defineProperty(made, name, { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return property(self, name); }, "get " + name, 0), configurable: true });
+}
+
+/** (`RegExp.prototype` is no RegExp, but its getters answer) */
+function property(self: any, name: string): any
+{
+    if (self === regExpPrototype)
+        return name === "source" ? "(?:)" : undefined;
+    needRegExp(self, name);
+    return Value.membersOf(self as Value).read(self, name);
+}
+
+function member(self: any, method: string, args: any[]): any
+{
+    needRegExp(self, method);
+    return NativeCalls.call(self, Value.membersOf(self as Value), method, args);
+}
+
+function needRegExp(self: any, name: string): void
+{
+    if (!Value.isRegExp(self as Value))
+        throw new TypeError("RegExp.prototype." + name + " requires that 'this' be a RegExp object");
+}
+
+function needObject(self: any, name: string): void
+{
+    if (self === null || typeof self !== 'object' && typeof self !== 'function')
+        throw new TypeError("RegExp.prototype." + name + " requires that 'this' be an Object");
+}
+
+function read(self: any, name: string): any
+{
+    return AnyMembers.read(self, ObjectRuntime.keyOf(name as unknown as Value));
+}
+
+/** the match of the receiver's own `exec`, whatever it is */
+function test(self: any, args: any[]): any
+{
+    needObject(self, "test");
+    const text: any = Value.toString(given(args, 0) as Value);
+    const name = ObjectRuntime.keyOf("exec" as unknown as Value);
+    const exec: any = !Value.isRegExp(self as Value) || hasBagProperty(self as Value, name) ? AnyMembers.read(self, name) : regExpPrototype.exec;
+    if (typeof exec !== 'function' || exec === builtinExec)
+        return member(self, "test", [text]);
+    const match: any = AnyMembers.onFunction(exec, "call", [self, text]);
+    // (a function that returns an object or `null` hands over a null pointer, which reads as `undefined`)
+    if (match === undefined || match === null)
+        return false;
+    if (typeof match !== 'object' && typeof match !== 'function')
+        throw new TypeError("The result of exec must be an object or null");
+    return true;
+}
+
+function textOf(self: any): any
+{
+    needObject(self, "toString");
+    return "/" + Value.toString(read(self, "source") as Value) + "/" + Value.toString(read(self, "flags") as Value);
+}
+
+function flagsOf(self: any): any
+{
+    needObject(self, "flags");
+    if (Value.isRegExp(self as Value))
+        return Value.membersOf(self as Value).read(self, "flags");
+    // (each property of any other object is asked, in this order)
+    let flags: string = "";
+    if (self !== regExpPrototype && Value.truthy(read(self, "hasIndices") as Value))
+        flags = flags + "d";
+    if (Value.truthy(read(self, "global") as Value))
+        flags = flags + "g";
+    if (Value.truthy(read(self, "ignoreCase") as Value))
+        flags = flags + "i";
+    if (Value.truthy(read(self, "multiline") as Value))
+        flags = flags + "m";
+    if (self !== regExpPrototype)
+    {
+        if (Value.truthy(read(self, "dotAll") as Value))
+            flags = flags + "s";
+        if (Value.truthy(read(self, "unicode") as Value))
+            flags = flags + "u";
+        if (Value.truthy(read(self, "unicodeSets") as Value))
+            flags = flags + "v";
+    }
+    if (Value.truthy(read(self, "sticky") as Value))
+        flags = flags + "y";
+    return flags;
+}

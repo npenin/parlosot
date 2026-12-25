@@ -162,6 +162,7 @@ registerBuiltinPrototype('Array', runtimeSource('prototype-array.tsn'), 'ArrayPr
 registerBuiltinPrototype('String', runtimeSource('prototype-string.tsn'), 'StringPrototype.value');
 for (const name of ['Number', 'Boolean', 'Symbol', 'BigInt'])
     registerBuiltinPrototype(name, runtimeSource('prototype-primitives.tsn'), `${name}Prototype.value`);
+registerBuiltinPrototype('RegExp', runtimeSource('prototype-regexp.tsn'), 'RegExpPrototype.value');
 for (const name of ['Map', 'Set', 'WeakMap', 'WeakSet'])
     registerBuiltinPrototype(name, runtimeSource('prototype-collections.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');

@@ -14,6 +14,7 @@ import { FunctionObject, JSObject } from './js-object.js';
 import { PropertyAccessor } from './property-accessor.js';
 import { MemberCall } from './member-call.js';
 import { NumberMembers } from './number-members.js';
+import { NativeCalls } from './native-calls.js';
 import { NativeNames } from './native-names.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -381,7 +382,7 @@ export class AnyMembers
             return StringMembers.call(pointer as ECMAScriptString, method, args);
         const members = Value.membersOf(value as Value);
         if (members && members.hasMethod(method))
-            return members.call(value, method, args);
+            return NativeCalls.call(value, members, method, args);
         if (method === "valueOf" || method === "toLocaleString")
             return AnyMembers.onObject(notHidden(value as Value, name, method), method, args);
         // a method the program added to `Object.prototype`

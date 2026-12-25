@@ -7,6 +7,8 @@ import { ECMAScriptArray } from './ecmascript-array.js';
 import { matcherOf } from './regexp-cache.js';
 import { NONE } from './regexp-program.js';
 import { Matcher } from './regexp-matcher.js';
+import { NativeMembers } from './native-members.js';
+import { Value, SlotValues } from './value.js';
 
 // Runtime behind `RegExp` (literals `/x/g` become `new RegExp("x", "g")`): what a program sees of it. The pattern is compiled by
 // regexp-parser.tsn and run by regexp-matcher.tsn.
@@ -266,3 +268,60 @@ export class RegExp
         return out;
     }
 }
+
+// What `any` reaches on a RegExp (native-members.tsn).
+
+function regExpMember(self: any, method: string, args: any[]): any
+{
+    const expression = Value.nativeTarget(self as Value) as RegExp;
+    if (method === "exec")
+        return execOf(expression, Value.toString(SlotValues.argument(args, 0)) as unknown as ECMAScriptString);
+    if (method === "test")
+        return Value.fromBoolean(expression.test(Value.toString(SlotValues.argument(args, 0)) as unknown as ECMAScriptString));
+    if (method === "source")
+        return Value.fromPointer(3, expression.source as ptr);
+    if (method === "flags")
+        return Value.fromPointer(3, flagsOf(expression) as ptr);
+    if (method === "global")
+        return Value.fromBoolean(expression.global);
+    if (method === "ignoreCase")
+        return Value.fromBoolean(expression.ignoreCase);
+    if (method === "multiline")
+        return Value.fromBoolean(expression.multiline);
+    if (method === "sticky")
+        return Value.fromBoolean(expression.sticky);
+    return Value.fromPointer(3, expression.toString() as ptr);
+}
+
+/** the flags in the order JavaScript lists them */
+function flagsOf(expression: RegExp): ECMAScriptString
+{
+    const known: string = "dgimsuvy";
+    let flags: string = "";
+    for (let i = 0; i < known.length; i++)
+        if ((expression.flags as unknown as string).includes(known.charAt(i)))
+            flags = flags + known.charAt(i);
+    return flags as unknown as ECMAScriptString;
+}
+
+/** the groups of the match then its index, as a value; `exec` through `any` makes its result of them (native-calls.tsn) */
+function execOf(expression: RegExp, input: ECMAScriptString): any
+{
+    const match = expression.exec(input);
+    if (match === undefined)
+        return null;
+    const groups: ECMAScriptString[] = match;
+    const list: any[] = [];
+    for (let i = 0; i < groups.length; i++)
+    {
+        const group = groups[i]!;
+        list.push(group ? Value.fromPointer(3, group as ptr) : undefined);
+    }
+    list.push(Value.fromNumber(match.index));
+    return SlotValues.boxArray(list);
+}
+
+// (when the program starts: a value made from a RegExp then carries its table, value.tsn)
+Value.registerMembers(13, new NativeMembers("RegExp", regExpMember)
+    .getter("source").getter("flags").getter("global").getter("ignoreCase").getter("multiline").getter("sticky")
+    .add("exec").add("test").add("toString"));

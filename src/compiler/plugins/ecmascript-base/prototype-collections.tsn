@@ -10,6 +10,7 @@ import { TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
 import { KindPrototypes } from './kind-prototypes.js';
+import { NativeCalls } from './native-calls.js';
 import { NativeMembers } from './native-members.js';
 import { ObjectPrototype } from './prototype-object.js';
 import { Symbol, Value } from './value.js';
@@ -87,7 +88,7 @@ function built(kind: number, name: string, owner: any, methods: string): any
 
 function defineOne(made: any, kind: number, name: string, method: string, length: number): void
 {
-    Intrinsics.method(made, method, Intrinsics.named(function (...args: any[]): any { const self: any = this; return membersOf(self, kind, name, method).call(self, method, args); }, method, length));
+    Intrinsics.method(made, method, Intrinsics.named(function (...args: any[]): any { const self: any = this; return NativeCalls.call(self, membersOf(self, kind, name, method), method, args); }, method, length));
 }
 
 function defineSize(made: any, kind: number, name: string): void
