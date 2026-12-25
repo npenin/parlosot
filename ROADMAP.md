@@ -524,6 +524,10 @@ drop it here if it already passes.
     - [ ] A native object, a `Map` or a `Set` stored in a `Map<.., any>` or a `Set<any>` is stored without what it is (`Value.toSlot`, so that keys keep their
       identity). With `const m = new Map<string, any>(); m.set('k', new Set<string>(['a']))`, `(m.get('k') as Has).has('a')` is a `TypeError`; in Node it is true.
     - [ ] An element of a `Token[]` read as `any` has no known names: `(tokens as any)[0].value` is `undefined`, not a `TypeError` (older).
+      Through an object type it is the other way round: a member the class does NOT have is a `TypeError` where Node gives `undefined`, as the names are not known
+      (`refuseUnknown`, structural.tsn). `native class Leaf { type = "leaf" }`, `class Plain { kids: Leaf[] }`: `const r = p as Record<string, unknown>;
+      (r['kids'] as unknown[]).forEach(k => (k as Record<string, unknown>)['source'])` throws; the same for a value out of a `Map<string, any>`; a field, or an
+      array literal passed directly, is right. It broke the self-compiled compiler once (2026-12-25, `_static-receivers.ts`); code that walks the AST loops over `Object.keys`.
     - [ ] `Object.keys` and `JSON.stringify` find nothing in a native object (older).
     - [x] A getter or a setter declared in an interface is a property of it: the parser left them out, so `in` took such an interface out of a union.
     - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.

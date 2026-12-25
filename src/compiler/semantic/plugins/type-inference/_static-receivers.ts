@@ -53,7 +53,7 @@ export function nameStaticReceivers(classDecl: Located & ClassDeclaration<Type<a
         receiver['name'] = baseName;
         // (what assigns to the member has to know)
         receiver['namedBySuper'] = true;
-        const member = (access['member'] ?? access['method']) as { type?: string; value?: unknown; name?: unknown } | undefined;
+        const member = (access['type'] === ExpressionType.MemberExpression ? access['member'] : access['method']) as { type?: string; value?: unknown; name?: unknown } | undefined;
         const name = member?.type === ExpressionType.ConstantExpression ? member.value : undefined;
         if (typeof name === 'string')
             uses.push({ member: name, loc });
@@ -73,12 +73,16 @@ export function nameStaticReceivers(classDecl: Located & ClassDeclaration<Type<a
         if (record['type'] === 'function-declaration' && !record['isArrow'] || record['statementKind'] === 'class-declaration')
             return;
         const inside = withoutShadowed(record, visible);
-        const receiver = record['source'];
-        if (isNamed(receiver, 'super'))
-            nameSuper(record, receiver, !inside.size);
         for (const key of Object.keys(record))
-            if (key !== 'loc' && key !== 'declaredType' && key !== 'returnType')
-                visit(record[key], inside);
+        {
+            if (key === 'loc' || key === 'declaredType' || key === 'returnType')
+                continue;
+            // (only the keys the node has: natively, a node out of a typed array has no known member names, and asking for one it lacks throws)
+            const child = record[key];
+            if (key === 'source' && isNamed(child, 'super'))
+                nameSuper(record, child, !inside.size);
+            visit(child, inside);
+        }
     };
     const names = new Map(baseName ? [[baseName, baseName]] : []);
     for (const method of classDecl.methods)
