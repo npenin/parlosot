@@ -1,0 +1,67 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The operations of ECMAScript on the elements of any value: what the methods of `Array.prototype` do to a receiver that is no array
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { Error, RangeError, TypeError } from './error.js';
+import { ownAttributes, readInherited } from './held-properties.js';
+import { JSObject } from './js-object.js';
+import { MemberCall } from './member-call.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+export class ArrayLike
+{
+    /** ToObject: a primitive stays as it is (there are no wrapper objects), `undefined` and `null` are refused */
+    static object(value: any): any
+    {
+        if (value === undefined || value === null)
+            throw new TypeError("Array.prototype method called on null or undefined");
+        // (its elements are not read by a key known at run time yet)
+        if (Value.tagOf(value as Value) === 15)
+            throw new Error("A method of Array.prototype on a typed array is not supported yet");
+        return value;
+    }
+
+    /** ToLength of `object.length`: 0 to 2^53 - 1 */
+    static length(object: any): number
+    {
+        const length = MemberCall.whole(AnyMembers.readByKey(object, "length") as Value);
+        if (length <= 0)
+            return 0;
+        return length > 9007199254740991 ? 9007199254740991 : length;
+    }
+
+    /** HasProperty: an element that is missing is skipped, not read as `undefined` */
+    static has(object: any, index: number): boolean
+    {
+        const value = object as Value;
+        const key = Value.fromNumber(index);
+        if (Value.tagOf(value) === 4 && (Value.toPointer(value) as JSObject).isPlain())
+            return (Value.toPointer(value) as JSObject).has(ArrayLike.keyOf(index));
+        return ownAttributes(value, key) >= 0 || Value.tagOf(readInherited(value, ArrayLike.keyOf(index))) !== 0;
+    }
+
+    static get(object: any, index: number): any
+    {
+        return AnyMembers.readByKey(object, index);
+    }
+
+    private static keyOf(index: number): ptr
+    {
+        return ObjectRuntime.keyOf(Value.propertyKeyText(Value.fromNumber(index)) as unknown as Value);
+    }
+
+    /** a result of `count` elements is made: ours are dense, so a huge one cannot be */
+    static checkSize(count: number): void
+    {
+        if (count > 4294967295)
+            throw new RangeError("Invalid array length");
+        if (count >= 268435456)
+            throw new RangeError("An array of this length is not supported yet");
+    }
+}

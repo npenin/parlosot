@@ -1,0 +1,78 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Array.prototype`, built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnyMembers } from './any-members.js';
+import { ArrayLikeReads } from './array-like-reads.js';
+import { ArrayMembers } from './array-members.js';
+import { TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinArray } from './intrinsic-constructors.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { Symbol, Value } from './value.js';
+
+let arrayPrototype: any;
+
+/** each method with its `length` */
+const readers = "at 1 concat 1 entries 0 every 1 filter 1 find 1 findIndex 1 flatMap 1 forEach 1 includes 1 indexOf 1 join 1 lastIndexOf 1 map 1 reduce 1 slice 2 some 1 values 0";
+const writers = "pop 0 push 1 reverse 0 shift 0 sort 1 splice 2 unshift 1";
+
+export class ArrayPrototype
+{
+    static value(): any
+    {
+        if (!arrayPrototype)
+        {
+            const made: any = {};
+            arrayPrototype = made;
+            ObjectPrototype.value();
+            Intrinsics.prototypeOf(BuiltinArray.value(), made);
+            Object.defineProperty(made, "length", { value: 0, writable: true });
+            define(made, readers);
+            define(made, writers);
+            Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return textOf(self); }, "toString", 0));
+            Object.defineProperty(made, Symbol.iterator, { value: made.values, writable: true, configurable: true });
+            Intrinsics.method(made, "__missing", "copyWithin fill findLast findLastIndex flat keys reduceRight toReversed toSorted toSpliced with");
+            KindPrototypes.setArrays(Value.toPointer(made as Value));
+        }
+        return arrayPrototype;
+    }
+}
+
+function define(made: any, methods: string): void
+{
+    const words = methods.split(" ");
+    for (let i = 0; i < words.length; i += 2)
+        defineOne(made, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
+}
+
+function defineOne(made: any, name: string, length: number): void
+{
+    Intrinsics.method(made, name, Intrinsics.named(function (...args: any[]): any { const self: any = this; return run(self, name, args); }, name, length));
+}
+
+function run(self: any, method: string, args: any[]): any
+{
+    // (`concat` asks each value whether it spreads, which a call on an array does not)
+    if (Value.isArray(self as Value) && method !== "concat")
+        return ArrayMembers.call(Value.toPointer(self as Value) as ECMAScriptArray<JSValue>, method, args);
+    if ((" " + writers + " ").includes(" " + method + " "))
+        throw new TypeError("Array.prototype." + method + " on a value that is not an array is not supported yet");
+    return ArrayLikeReads.call(self, method, args);
+}
+
+/** the receiver's own `join` if it has one, else what `Object.prototype.toString` says */
+function textOf(self: any): any
+{
+    if (self === undefined || self === null)
+        throw new TypeError("Cannot convert undefined or null to object");
+    const join: any = Value.isArray(self as Value) ? arrayPrototype.join : Value.tagOf(self as Value) === 4 ? self.join : undefined;
+    const own: any = typeof join === 'function' ? join : ObjectPrototype.value().toString;
+    return AnyMembers.onFunction(own, "call", [self]);
+}

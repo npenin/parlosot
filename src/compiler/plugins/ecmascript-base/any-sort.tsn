@@ -28,7 +28,7 @@ export class AnySort
             const values = ECMAScriptArray.withRoom(count) as ptr as any[];
             for (let i = 0; i < count; i++)
                 values.push(Value.element(held, i));
-            order = ArraySort.merged(from, count, (a: number, b: number): number => Value.toNumber(compare(values[a], values[b]) as Value));
+            order = ArraySort.merged(from, count, (a: number, b: number): number => Value.toNumberValue(compare(values[a], values[b]) as Value));
         }
         else
         {

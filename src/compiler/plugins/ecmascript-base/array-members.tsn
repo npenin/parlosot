@@ -4,8 +4,11 @@
 
 import { AnySort } from './any-sort.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { Error } from './error.js';
+import { Error, TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { readInherited } from './held-properties.js';
 import { MemberCall } from './member-call.js';
+import { ObjectRuntime } from './object-runtime.js';
 import { ECMAScriptString } from './string.js';
 import { SlotValues, Value } from './value.js';
 
@@ -17,9 +20,53 @@ function slotFor(shape: number, value: Value): JSValue
     return SlotValues.slot(shape, value);
 }
 
-function indexIn(items: ECMAScriptArray<JSValue>, wanted: Value): number
+/** `removed` elements at `index` make place for `added`; the ones behind keep their order */
+function replaceAt(items: ECMAScriptArray<JSValue>, index: number, removed: number, added: any[], from: number): void
 {
-    return SlotValues.indexIn(items, wanted);
+    const shape = items.kinds();
+    // (all are converted first: when one is refused the array is as it was)
+    const slots: JSValue[] = [];
+    for (let i = from; i < added.length; i++)
+        slots.push(slotFor(shape, MemberCall.argument(added, i)));
+    const held = items as ptr as JSValue[];
+    for (let i = index + removed; i < held.length; i++)
+        slots.push(held[i]);
+    items.length = index as u32;
+    for (let i = 0; i < slots.length; i++)
+        held.push(slots[i]);
+}
+
+/** the position of `args[0]` from `args[1]` on, as `===` finds it */
+function indexFrom(items: ECMAScriptArray<JSValue>, args: any[]): number
+{
+    const wanted = MemberCall.argument(args, 0);
+    const length = items.length as number;
+    for (let i = MemberCall.position(args, 1, length, 0); i < length; i++)
+        if (Value.strictEquals(Value.element(items, i), wanted))
+            return i;
+    return 0 - 1;
+}
+
+function lastIndexFrom(items: ECMAScriptArray<JSValue>, args: any[]): number
+{
+    const wanted = MemberCall.argument(args, 0);
+    const length = items.length as number;
+    const last = args.length > 1 ? MemberCall.integer(args, 1, 0) : length - 1;
+    for (let i = last < 0 ? length + last : last < length ? last : length - 1; i >= 0; i--)
+        if (Value.strictEquals(Value.element(items, i), wanted))
+            return i;
+    return 0 - 1;
+}
+
+/** as `===`, but NaN is found */
+function includesFrom(items: ECMAScriptArray<JSValue>, args: any[]): boolean
+{
+    const wanted = MemberCall.argument(args, 0);
+    const length = items.length as number;
+    for (let i = MemberCall.position(args, 1, length, 0); i < length; i++)
+        if (SlotValues.same(Value.element(items, i), wanted))
+            return true;
+    return false;
 }
 
 function joined(items: ECMAScriptArray<JSValue>, separator: string): string
@@ -59,6 +106,24 @@ export class ArrayMembers
             removeAt(items, at);
             return removed;
         }
+        if (method === "unshift")
+        {
+            replaceAt(items, 0, 0, args, 0);
+            return Value.fromNumber(items.length as number);
+        }
+        if (method === "splice")
+        {
+            const at = MemberCall.position(args, 0, length, 0);
+            // (no arguments at all remove nothing, a start alone everything behind it)
+            let count = args.length === 0 ? 0 : args.length === 1 ? length - at : MemberCall.integer(args, 1, 0);
+            if (count < 0)
+                count = 0;
+            if (count > length - at)
+                count = length - at;
+            const taken = copy(items, at, at + count);
+            replaceAt(items, at, count, args, 2);
+            return MemberCall.boxArray(taken);
+        }
         if (method === "at")
         {
             let at = MemberCall.integer(args, 0, 0);
@@ -67,12 +132,14 @@ export class ArrayMembers
             return at < 0 || at >= length ? undefined : Value.element(items, at);
         }
         if (method === "indexOf")
-            return Value.fromNumber(indexIn(items, MemberCall.argument(args, 0)));
+            return Value.fromNumber(indexFrom(items, args));
+        if (method === "lastIndexOf")
+            return Value.fromNumber(lastIndexFrom(items, args));
         if (method === "includes")
-            return Value.fromBoolean(indexIn(items, MemberCall.argument(args, 0)) >= 0);
+            return Value.fromBoolean(includesFrom(items, args));
         if (method === "join" || method === "toString")
         {
-            const separator = method === "join" && args.length > 0 ? Value.toString(MemberCall.argument(args, 0)) : ",";
+            const separator = method === "join" && Value.tagOf(MemberCall.argument(args, 0)) !== 0 ? Value.toString(MemberCall.argument(args, 0)) : ",";
             return MemberCall.boxText(joined(items, separator) as unknown as ECMAScriptString);
         }
         // `[Symbol.iterator]()`: the array itself
@@ -109,17 +176,17 @@ export class ArrayMembers
             return Value.fromPointer(8, items as ptr);
         }
         if (method === "forEach" || method === "map" || method === "filter" || method === "some" || method === "every"
-            || method === "find" || method === "findIndex")
+            || method === "find" || method === "findIndex" || method === "flatMap")
             return ArrayMembers.visit(items, method, args);
         if (method === "reduce")
         {
-            const combine: any = args[0];
+            const combine: any = ArrayMembers.callback(args);
             let first = 0;
             let total: any = MemberCall.argument(args, 1);
             if (args.length < 2)
             {
                 if (length === 0)
-                    throw new Error("Reduce of empty array with no initial value");
+                    throw new TypeError("Reduce of empty array with no initial value");
                 total = Value.element(items, 0);
                 first = 1;
             }
@@ -129,27 +196,80 @@ export class ArrayMembers
         }
         if (method === "sort")
         {
+            const order = Value.tagOf(MemberCall.argument(args, 0));
+            if (order !== 0 && order !== 5)
+                throw new TypeError("The comparison function must be either a function or undefined");
             AnySort.sort(items, MemberCall.argument(args, 0));
             return Value.fromPointer(8, items as ptr);
         }
         if (method === "valueOf")
             return Value.fromPointer(8, items as ptr);
-        throw MemberCall.notAFunction(method);
+        if (method === "values")
+            return MemberCall.boxArray(copy(items, 0, length));
+        if (method === "entries")
+        {
+            const pairs: any[] = [];
+            for (let i = 0; i < length; i++)
+            {
+                const pair: any[] = [Value.fromNumber(i), Value.element(items, i)];
+                pairs.push(pair);
+            }
+            return MemberCall.boxArray(pairs);
+        }
+        // a method the program added to the prototype
+        const array = Value.fromPointer(8, items as ptr);
+        const inherited = readInherited(array, ObjectRuntime.keyOf(method as unknown as Value));
+        if (Value.tagOf(inherited) !== 5)
+            throw MemberCall.notAFunction(method);
+        return FunctionMembers.invoke(inherited, array, args);
+    }
+
+    /** the function given as the first argument */
+    static callback(args: any[]): any
+    {
+        const given = MemberCall.argument(args, 0);
+        if (Value.tagOf(given) !== 5)
+            throw MemberCall.notAFunction(Value.toString(given));
+        return given;
+    }
+
+    /** `callback(element, index, array)`, on `receiver` if one is given */
+    static visitOne(callback: any, receiver: any, element: any, index: number, array: any): any
+    {
+        if (Value.tagOf(receiver as Value) === 0)
+            return callback(element, Value.fromNumber(index), array);
+        return FunctionMembers.invoke(callback, receiver, [element, Value.fromNumber(index), array]);
+    }
+
+    /** what a callback of `flatMap` gave: the elements of an array, else the value */
+    static pushFlat(results: any[], given: any): void
+    {
+        if (!Value.isArray(given as Value))
+        {
+            results.push(given);
+            return;
+        }
+        const inner = Value.toPointer(given as Value) as ECMAScriptArray<JSValue>;
+        for (let i = 0; i < inner.length; i++)
+            results.push(Value.element(inner, i));
     }
 
     /** the methods that hand each element to a callback */
     private static visit(items: ECMAScriptArray<JSValue>, method: string, args: any[]): any
     {
-        const callback: any = MemberCall.argument(args, 0);
+        const callback: any = ArrayMembers.callback(args);
+        const receiver: any = MemberCall.argument(args, 1);
         const array = Value.fromPointer(8, items as ptr);
         const results: any[] = [];
         const length = items.length as number;
         for (let i = 0; i < length && i < items.length; i++)
         {
             const element = Value.element(items, i);
-            const result: any = callback(element, Value.fromNumber(i), array);
+            const result: any = ArrayMembers.visitOne(callback, receiver, element, i, array);
             if (method === "map")
                 results.push(result);
+            else if (method === "flatMap")
+                ArrayMembers.pushFlat(results, result);
             else if (method === "filter")
             {
                 if (Value.truthy(result as Value))
@@ -163,7 +283,7 @@ export class ArrayMembers
             else if (method !== "forEach" && Value.truthy(result as Value))
                 return method === "find" ? element : Value.fromNumber(i);
         }
-        if (method === "map" || method === "filter")
+        if (method === "map" || method === "filter" || method === "flatMap")
             return MemberCall.boxArray(results);
         if (method === "some" || method === "every")
             return Value.fromBoolean(method === "every");

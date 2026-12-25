@@ -317,7 +317,16 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `Object.prototype` ends the prototype chains (2026-12-25), once the program has it, so what is added to it, changed in it or deleted from it is
     seen; not for `Object.create(null)`. `Object.getPrototypeOf` of a plain object, a class instance, a prototype and a function; a built-in under
     another name (`const O = Object; O.prototype`). `src/test/selfhost/prototype-chain-end.test.ts`.
-  - [ ] Not yet: the other prototypes; `Object.getPrototypeOf` of an array, a native object, a string or a number and of a class that extends another
+  - [x] `Array.prototype` is an object (2026-12-25): the methods that only read take any value with a length, as ECMAScript defines them (missing elements
+    are skipped, `length` up to 2^53 - 1); `Object.getPrototypeOf` of an array; a method the program adds to it is found by an array held as `any`. Arrays
+    held as `any` got `lastIndexOf`, `splice`, `unshift`, `flatMap`, `entries`, the start position of `indexOf` / `includes` and the callbacks' `this`.
+    `src/test/selfhost/array-prototype.test.ts`, `any-array-methods.test.ts`.
+  - [ ] Its limits: it is a plain object (`Array.isArray(Array.prototype)` is false); a replaced or deleted method is not seen by a call on an array yet;
+    `values`, `entries` and `[Symbol.iterator]` give arrays, not iterators; on a typed array a clear error; no `Symbol.species`; with more than 8 arguments
+    through `call` an error. `flat`, `fill` and the others the runtime lacks are refused by name.
+  - [ ] Seen on the way, older: writing a new numeric or symbol key on a `const` object literal in `.js` (`const o = { length: 1 }; o[0] = 1`) does not
+    compile; `t[0]` on a typed array held as `any` reads `undefined`, and writing it throws.
+  - [ ] Not yet: the other prototypes; `Object.getPrototypeOf` of a native object, a string or a number and of a class that extends another
     (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
     `Object.prototype.toString` gives `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`,
     `__defineGetter__` and the like are refused by name.

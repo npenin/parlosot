@@ -1,0 +1,209 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of `Array.prototype` that change nothing, on any receiver, in the order of steps ECMAScript gives
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { ArrayLike } from './array-like.js';
+import { ArrayMembers } from './array-members.js';
+import { TypeError } from './error.js';
+import { MemberCall } from './member-call.js';
+import { SlotValues, Symbol, Value } from './value.js';
+
+export class ArrayLikeReads
+{
+    static call(self: any, method: string, args: any[]): any
+    {
+        const object = ArrayLike.object(self);
+        if (method === "concat")
+            return ArrayLikeReads.concat(object, args);
+        const length = ArrayLike.length(object);
+        if (method === "at")
+        {
+            let at = MemberCall.integer(args, 0, 0);
+            if (at < 0)
+                at = length + at;
+            return at < 0 || at >= length ? undefined : ArrayLike.get(object, at);
+        }
+        if (method === "indexOf" || method === "includes" || method === "lastIndexOf")
+            return ArrayLikeReads.search(object, length, method, args);
+        if (method === "join")
+            return ArrayLikeReads.joined(object, length, args);
+        if (method === "slice")
+        {
+            const from = MemberCall.position(args, 0, length, 0);
+            return ArrayLikeReads.between(object, from, MemberCall.position(args, 1, length, length));
+        }
+        if (method === "values")
+            return ArrayLikeReads.between(object, 0, length);
+        if (method === "entries")
+        {
+            ArrayLike.checkSize(length);
+            const pairs: any[] = [];
+            for (let i = 0; i < length; i++)
+            {
+                const pair: any[] = [i, ArrayLike.get(object, i)];
+                pairs.push(pair);
+            }
+            return pairs;
+        }
+        if (method === "reduce")
+            return ArrayLikeReads.reduced(object, length, args);
+        return ArrayLikeReads.visit(object, length, method, args);
+    }
+
+    /** (a missing element is `undefined` in the result: arrays have no holes) */
+    private static between(object: any, from: number, to: number): any
+    {
+        ArrayLike.checkSize(to - from);
+        const result: any[] = [];
+        for (let i = from; i < to; i++)
+            result.push(ArrayLike.get(object, i));
+        return result;
+    }
+
+    private static search(object: any, length: number, method: string, args: any[]): any
+    {
+        const wanted = MemberCall.argument(args, 0);
+        if (length === 0)
+            return method === "includes" ? Value.fromBoolean(false) : Value.fromNumber(0 - 1);
+        if (method === "lastIndexOf")
+        {
+            const last = args.length > 1 ? MemberCall.integer(args, 1, 0) : length - 1;
+            for (let i = last < 0 ? length + last : last < length ? last : length - 1; i >= 0; i--)
+                if (ArrayLike.has(object, i) && Value.strictEquals(ArrayLike.get(object, i) as Value, wanted))
+                    return Value.fromNumber(i);
+            return Value.fromNumber(0 - 1);
+        }
+        const includes = method === "includes";
+        for (let i = MemberCall.position(args, 1, length, 0); i < length; i++)
+        {
+            // (`includes` reads what is missing as `undefined`, and finds NaN)
+            if (includes)
+            {
+                if (SlotValues.same(ArrayLike.get(object, i) as Value, wanted))
+                    return Value.fromBoolean(true);
+            }
+            else if (ArrayLike.has(object, i) && Value.strictEquals(ArrayLike.get(object, i) as Value, wanted))
+                return Value.fromNumber(i);
+        }
+        return includes ? Value.fromBoolean(false) : Value.fromNumber(0 - 1);
+    }
+
+    private static joined(object: any, length: number, args: any[]): any
+    {
+        const separator = Value.tagOf(MemberCall.argument(args, 0)) === 0 ? "," : Value.toString(MemberCall.argument(args, 0));
+        let result = "";
+        for (let i = 0; i < length; i++)
+        {
+            if (i > 0)
+                result = result + separator;
+            const element: any = ArrayLike.get(object, i);
+            if (element !== undefined && element !== null)
+                result = result + Value.toString(element as Value);
+        }
+        return result;
+    }
+
+    /** the receiver and each argument, one after the other: an array, or what says so (`Symbol.isConcatSpreadable`), gives its elements */
+    private static concat(object: any, args: any[]): any
+    {
+        const result: any[] = [];
+        for (let i = 0 - 1; i < args.length; i++)
+        {
+            const item: any = i < 0 ? object : args[i];
+            if (!spreads(item))
+            {
+                result.push(item);
+                continue;
+            }
+            const length = ArrayLike.length(item);
+            if (result.length + length > 9007199254740991)
+                throw new TypeError("Pushing " + Value.toString(Value.fromNumber(length)) + " elements on an array-like of length " + Value.toString(Value.fromNumber(result.length as number)) + " is disallowed by ECMA-262");
+            ArrayLike.checkSize(result.length + length);
+            for (let j = 0; j < length; j++)
+                result.push(ArrayLike.get(item, j));
+        }
+        return result;
+    }
+
+    private static reduced(object: any, length: number, args: any[]): any
+    {
+        const combine: any = ArrayMembers.callback(args);
+        let at = 0;
+        let total: any = undefined;
+        if (args.length > 1)
+            total = args[1];
+        else
+        {
+            while (at < length && !ArrayLike.has(object, at))
+                at++;
+            if (at >= length)
+                throw new TypeError("Reduce of empty array with no initial value");
+            total = ArrayLike.get(object, at);
+            at++;
+        }
+        for (; at < length; at++)
+            if (ArrayLike.has(object, at))
+                total = combine(total, ArrayLike.get(object, at), Value.fromNumber(at), object);
+        return total;
+    }
+
+    /** the methods that hand each element to a callback: `find` and `findIndex` also the missing ones */
+    private static visit(object: any, length: number, method: string, args: any[]): any
+    {
+        const callback: any = ArrayMembers.callback(args);
+        const receiver: any = MemberCall.argument(args, 1);
+        const finds = method === "find" || method === "findIndex";
+        const results: any[] = [];
+        if (method === "map")
+            ArrayLike.checkSize(length);
+        for (let i = 0; i < length; i++)
+        {
+            if (!finds && !ArrayLike.has(object, i))
+            {
+                if (method === "map")
+                    results.push(undefined);
+                continue;
+            }
+            const element: any = ArrayLike.get(object, i);
+            const result: any = ArrayMembers.visitOne(callback, receiver, element, i, object);
+            if (method === "map")
+                results.push(result);
+            else if (method === "flatMap")
+                ArrayMembers.pushFlat(results, result);
+            else if (method === "forEach")
+                continue;
+            else if (method === "filter")
+            {
+                if (Value.truthy(result as Value))
+                    results.push(element);
+            }
+            else if (method === "some" || method === "every")
+            {
+                if (Value.truthy(result as Value) === (method === "some"))
+                    return Value.fromBoolean(method === "some");
+            }
+            else if (Value.truthy(result as Value))
+                return method === "find" ? element : Value.fromNumber(i);
+        }
+        if (method === "map" || method === "filter" || method === "flatMap")
+            return results;
+        if (method === "some" || method === "every")
+            return Value.fromBoolean(method === "every");
+        return method === "findIndex" ? Value.fromNumber(0 - 1) : undefined;
+    }
+}
+
+/** IsConcatSpreadable */
+function spreads(item: any): boolean
+{
+    const tag = Value.tagOf(item as Value);
+    if (tag < 4 || tag === 9 || tag === 12 || tag === 14)
+        return false;
+    const wanted: any = AnyMembers.readByKey(item, Symbol.isConcatSpreadable);
+    return wanted === undefined ? tag === 8 : Value.truthy(wanted as Value);
+}

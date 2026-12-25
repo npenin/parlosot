@@ -3,6 +3,7 @@
 'use native';
 
 import { Error, TypeError } from './error.js';
+import { Math } from './number.js';
 import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
 
@@ -17,7 +18,14 @@ export class MemberCall
     static integer(args: any[], index: number, missing: number): number
     {
         const value = MemberCall.argument(args, index);
-        return Value.tagOf(value) === 0 ? missing : Value.toNumber(value);
+        return Value.tagOf(value) === 0 ? missing : MemberCall.whole(value);
+    }
+
+    /** ToIntegerOrInfinity */
+    static whole(value: Value): number
+    {
+        const given = Value.toNumberValue(value);
+        return given !== given ? 0 : Math.trunc(given);
     }
 
     /** a position counted from the end when negative, kept within `0 .. length` */

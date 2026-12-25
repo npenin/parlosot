@@ -9,6 +9,7 @@ import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ChainEnd } from './chain-end.js';
 import { JSObject, PropertyAccessor } from './js-object.js';
+import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value } from './value.js';
 
@@ -71,9 +72,12 @@ export function hasBagProperty(value: Value, name: ptr): boolean
     return props ? props.hasOwn(name) : false;
 }
 
-/** the property `name` of `Object.prototype`, for a value whose own prototype does not exist yet: `undefined` when the program has no such object */
+/** the property `name` of the prototypes of a value that is no plain object: `undefined` when the program made none of them */
 export function readInherited(value: Value, name: ptr): Value
 {
+    const kind = ObjectRuntime.isArrayValue(value) ? KindPrototypes.arrays() as JSObject : undefined as JSObject;
+    if (kind && kind.hasOwn(name))
+        return readHeld(kind, value, name);
     const root = ChainEnd.root() as JSObject;
     return root && root.hasOwn(name) ? readHeld(root, value, name) : undefined as Value;
 }

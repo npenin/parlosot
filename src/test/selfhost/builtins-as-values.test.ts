@@ -238,8 +238,8 @@ describe('built-ins as values', () =>
     it('says what has no value yet instead of giving undefined', () =>
     {
         assert.deepStrictEqual(javascript(`
-    var A = Array;
-    report(function () { return typeof A.prototype; });
+    var S = String;
+    report(function () { return typeof S.prototype; });
     var O = Object;
     report(function () { return typeof O.fromEntries; });`), [
             "Reading 'prototype' of a built-in is not supported yet",

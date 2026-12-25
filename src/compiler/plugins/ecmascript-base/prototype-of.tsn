@@ -8,6 +8,8 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { Error, TypeError } from './error.js';
 import { JSObject } from './js-object.js';
+import { ArrayPrototype } from './prototype-array.js';
+import { ObjectRuntime } from './object-runtime.js';
 import { FunctionPrototype } from './prototype-function.js';
 import { ObjectPrototype } from './prototype-object.js';
 import { Value } from './value.js';
@@ -35,6 +37,8 @@ export class PrototypeOf
                 throw new Error("Object.getPrototypeOf of a class that extends another is not supported yet");
             return functions;
         }
-        throw new Error("Object.getPrototypeOf of " + (Value.isArray(value as Value) || tag === 4 ? "an array" : "this kind of value") + " is not supported yet");
+        if (ObjectRuntime.isArrayValue(value as Value))
+            return ArrayPrototype.value();
+        throw new Error("Object.getPrototypeOf of this kind of value is not supported yet");
     }
 }

@@ -12,6 +12,7 @@ import { Error, TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinObject } from './intrinsic-constructors.js';
 import { JSObject } from './js-object.js';
+import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Symbol, Value } from './value.js';
@@ -58,6 +59,8 @@ function isPrototypeOf(self: any, args: any[]): any
     // (arrays and functions have it on their chain through the prototype of their kind)
     if (self === objectPrototype)
         return value !== objectPrototype && !ObjectCreation.isBare(value);
+    if (Value.isArray(value as Value) && Value.tagOf(self as Value) === 4 && Value.toPointer(self as Value) === KindPrototypes.arrays())
+        return true;
     return onObject(self, "isPrototypeOf", args);
 }
 

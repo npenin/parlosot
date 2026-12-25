@@ -1,0 +1,21 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The prototype objects of the values that are no plain objects (arrays), once the program made them: such a value has no link of its own to its prototype.
+'use native';
+
+/** `Array.prototype`; objects are plain addresses here, as in chain-end.tsn */
+let ofArrays: ptr;
+
+export class KindPrototypes
+{
+    /** the prototype of an array, undefined while the program has none */
+    static arrays(): ptr
+    {
+        return ofArrays;
+    }
+
+    static setArrays(object: ptr): void
+    {
+        ofArrays = object;
+    }
+}
