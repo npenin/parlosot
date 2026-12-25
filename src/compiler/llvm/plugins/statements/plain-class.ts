@@ -435,9 +435,9 @@ export function emitDynamicKey(context: LLVMCodeGenContext, key: LLVMIRValue): L
     if (isBytePointer(key.type))
         return key;
     const text: LLVMIRType = { kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: new Map() } };
-    // ToPropertyKey: a symbol is its own key (`Value.propertyKeyText` / `Symbol.keyText`), anything else its text
-    if (isValuePointer(key.type))
-        key = callValueFunction(context, 'propertyKeyText', [key], text);
+    // ToPropertyKey: a symbol is its own key (`Value.propertyKeyText` / `Symbol.keyText`), anything else its text (`0 in o`)
+    if (isValuePointer(key.type) || key.type.kind !== 'ptr' && boxingEnabled(context))
+        key = callValueFunction(context, 'propertyKeyText', [boxValue(context, key)!], text);
     else if (key.type.kind === 'ptr' && key.type.to.kind === 'struct' && propertyKeyFunctionOf(String(key.type.to.name)))
     {
         const keyText = ensureFunctionDeclared(context, propertyKeyFunctionOf(String(key.type.to.name))!);
