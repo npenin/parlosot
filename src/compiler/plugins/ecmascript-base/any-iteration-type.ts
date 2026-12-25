@@ -20,13 +20,13 @@ export const anyIterationType: ClassType<LLVMIRType> = {
     staticType: {
         kind: 'object', callSignatures: [],
         properties: new Map<PropertyKey, any>([['begin', method('value', anyType)], ['advance', method('walk', booleanType)], ['element', method('walk', anyType)],
-            ['list', method('value', arrayOfAny)], ['pairs', method('value', arrayOfAny)]]),
+            ['list', method('value', arrayOfAny)], ['elements', method('value', arrayOfAny)], ['pairs', method('value', arrayOfAny)]]),
     },
     constructors: [],
 };
 
 /** `AnyIteration.<step>(argument)` */
-export function iterationCall(step: 'begin' | 'advance' | 'element' | 'list' | 'pairs', argument: unknown, loc: unknown): unknown
+export function iterationCall(step: 'begin' | 'advance' | 'element' | 'list' | 'elements' | 'pairs', argument: unknown, loc: unknown): unknown
 {
     const at = <T extends object>(node: T): T => Object.assign(node, { loc });
     return at(Object.assign(new CallExpression(at(new ParameterExpression(anyIterationName)) as never, at(new ConstantExpression(step)) as never, [argument] as never, false), { unimported: true }));

@@ -37,7 +37,9 @@ export class TypeInferenceNewExpressionWalkerPlugin
             if (expression.newType === '{')
                 for (const initExpr of expression.init)
                 {
-                    const member = initExpr.source as unknown as { type?: string; isArrow?: boolean; name?: unknown };
+                    const member = initExpr.source as unknown as { type?: string; isArrow?: boolean; name?: unknown; ofProperties?: boolean };
+                    if (member?.type === 'spread')
+                        member.ofProperties = true;
                     if (member?.type === 'function-declaration' && !member.isArrow && typeof member.name === 'string' && member.name.startsWith('anonymous<') && !(initExpr as { accessor?: unknown }).accessor)
                         (member as { contextualThis?: Type<any> }).contextualThis = (expression as { membersThis?: Type<any> }).membersThis ?? literalThis;
                 }

@@ -142,6 +142,18 @@ export class AnyIteration
         return (Value.toPointer(held as Value) as AnyIteration).current;
     }
 
+    /** what `...value` spreads, as an array: `value` itself when it is one */
+    static elements(value: any): any[]
+    {
+        if (Value.tagOf(value as Value) === 8 && !hasBagProperty(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+            return Value.toPointer(value as Value) as any[];
+        const items: any[] = [];
+        const walk = AnyIteration.begin(value);
+        while (AnyIteration.advance(walk))
+            items.push(AnyIteration.element(walk));
+        return items;
+    }
+
     /** what `new Set(value)` adds, as an array: `value` itself when it is one or is absent */
     static list(value: any): any[]
     {

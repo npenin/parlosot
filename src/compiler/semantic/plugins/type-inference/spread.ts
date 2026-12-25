@@ -8,6 +8,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
 import { unknownType, type Type } from './_types.js';
+import { spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';
 import type { SpreadExpression } from '../../../../parser/expressions/index.js';
 
 export class TypeInferenceSpreadPlugin
@@ -27,6 +28,14 @@ export class TypeInferenceSpreadPlugin
             // an operand its inference rewrites (`...(a ?? [])` becomes a conditional) is replaced in the spread
             if (inner.output)
                 expression.source = inner.output as Located & ExpressionLite;
+
+            // (`{ ...x }` copies properties, it iterates over nothing)
+            if (!(expression as { ofProperties?: boolean }).ofProperties)
+                expression.source = (spreadAsArray(expression.source, context.getType(expression.source), context, node =>
+                {
+                    const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
+                    return (result.output ?? node) as ExpressionLite;
+                }) ?? expression.source) as Located & ExpressionLite;
 
             context.setType(expression, context.getType(expression.source)!);
 
