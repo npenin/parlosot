@@ -244,9 +244,24 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
 - [ ] `.tsn`: a number, boolean, object or function passed where a string is taken should be a compile error (decided, not committed). The inference
   errors it met when compiling the compiler are fixed (`keyof typeof`, two `typeof` narrowings). Keeping the guarded type after
   `if (typeof x !== 'string') x = ..` (`parser.ts`) is not: a first fix broke a boolean default parameter and emitted invalid IR, and was reverted. Left: the runtime types must
-  accept `new RegExp(regExp, flags)` (`parser.ts`) and a function replacer of `replace` / `replaceAll` (`class-member-utils.ts`).
-- [ ] A function replacer of `replace` / `replaceAll` gives a wrong result (`'x'.replace(/x/, () => 'y')` printed `undefined`); a `RegExp` passed to
-  `new RegExp` is not copied.
+  accept `new RegExp(regExp, flags)` (`parser.ts`). (The function replacer of `replace` / `replaceAll` in `class-member-utils.ts` is accepted since 2026-12-25.)
+- [x] A function as the replacement of `replace` / `replaceAll` (2026-12-25, `string-replacer.tsn`, `src/test/selfhost/replace-function-*.test.ts`):
+  string and RegExp patterns, receiver typed `string` or held as `any`, function written in place, named or held as `any`. test262 `replace` and
+  `replaceAll`: 19 to 33 of 198 pass (15 new, 1 lost: `S15.5.4.11_A12.js` passed only because its function was never called; it compares the function's
+  `this` with the top-level `this`, which is `undefined` in the runner instead of the global object).
+  - [ ] Left: no groups object (the engine has no named groups); a `...rest` replacer with more than 5 groups throws (a call through a value passes 8
+    arguments at most); a replacer that returns `null` gives `undefined`; `arguments` in a function expression does not compile; `x['replace'](..)` with a
+    name known at run time only does not go to the replacer.
+  - [ ] Seen on the way, with text as the replacement: a RegExp pattern does nothing when the receiver or the pattern is held as `any`; `$&` is not
+    expanded with a string pattern; `'abc'.replaceAll('', '-')` changes nothing; `replaceAll` with a RegExp that is not global replaces once
+    instead of throwing `TypeError`.
+- [ ] A `RegExp` passed to `new RegExp` is not copied.
+- [ ] The layout of a native class depends on what was inferred before it: `computeVirtualSlots` (`type-inference/class.ts`) gives a base class its hidden
+  vtable field only if a subclass is already loaded, so modules can disagree on the fields of `ECMAScriptArray`. Seen 2026-12-25:
+  a program whose first import is `regexp.tsn` crashes on `push`; so does one with a class that extends `ECMAScriptArray`. That second one also
+  leaves its runtime modules in `build/module-cache`, whose key does not name the program's classes: every later program that uses `push` crashes until the
+  cache is deleted.
+- [ ] A `.js` script with a function named `main` does not compile (`invalid redefinition of function 'main'`).
 - [ ] The test262 runner hung once on the crashed paths (2026-12-17, before the merge of d3766d83): batch 92 of 93 done at 179 s, then 1 h 50 min at 0 %
   CPU; the 600 s compile timeout did not fire. The test was not identified: a second run after the merge finished in 229 s.
 - [ ] A class named inside its own method breaks `new C()` (`var v; class C { m() { v = C; } }`); 642 tests stop on the same message, not all checked to be this cause.
@@ -416,6 +431,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
 - [ ] Parallelism: profile first (user, 2026-12-14); parallel parse dropped for now (parse is 1.6% of a self-compile), parallel emit with forked processes may be proposed after the profile.
 - [ ] Library gaps: `Buffer`, `URL`, `matchAll`, a real `JSON`, `process.env` / `platform` / `stdout.write`, `readdirSync` / `statSync` / `mkdirSync`, float parse in `Number(x)`.
 - [ ] RegExp: backreferences, named groups, lookbehind, unicode classes. (The `(a*)*` empty-loop guard: done 2026-12-23.)
+  - The objects of a pattern share one matcher and its `slots` (`regexp-cache.tsn`): code that calls a function between two matches must first read all it
+    needs from the match (`string-replacer.tsn` collects the results of `exec`, which are copies).
   - [ ] Differences from Node seen on 2026-12-23, left as they were: `search` ignores the `y` flag; `.` accepts U+2028 and U+2029; `split` with a
     pattern that matches the empty string does not split into characters, and leaves out the groups; `replace` and `match` put `lastIndex`
     back instead of updating it as JavaScript does.

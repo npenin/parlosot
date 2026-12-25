@@ -119,6 +119,7 @@ for (const name of ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 
     registerErrorClass(name);
 registerRuntimeModule('ObjectRuntime', runtimeSource('object-runtime.tsn'));
 registerRuntimeModule('RegExp', runtimeSource('regexp.tsn'));
+registerRuntimeModule('StringReplacer', runtimeSource('string-replacer.tsn'));
 registerRuntimeModule('ECMAScriptString', runtimeSource('string.ts'));
 registerRuntimeModule('Uint8Array', runtimeSource('uint8array.tsn'));
 registerRuntimeModule('ECMAScriptArray', runtimeSource('ecmascript-array.tsn'));
