@@ -3,8 +3,38 @@
 // How an element of a typed array is stored when its type is known at run time only: by its format (`elementFormat`: width * 4, +2 real, +1 signed)
 'use native';
 
+import { ArrayBuffer } from './typed-array.js';
+import { Value } from './value.js';
+
+/** a `TypedArray<T>` without its `T` (typed-array.tsn): the same fields, in the same order (typed-array-layout.test.ts) */
+export class TypedArrayFields
+{
+    length: u32;
+    data: ptr;
+    buffer: ArrayBuffer;
+    byteOffset: u32;
+    isView: boolean;
+    format: u32;
+}
+
 export class TypedArrayElements
 {
+    /** the format of the elements of `value`, a typed array */
+    static formatOf(value: Value): number
+    {
+        return (Value.toPointer(value) as TypedArrayFields).format as number;
+    }
+
+    /** what JavaScript calls an array of that format, empty where it has none here */
+    static nameOf(format: number): string
+    {
+        const names = "4 Uint8Array 8 Uint16Array 9 Int16Array 16 Uint32Array 17 Int32Array 18 Float32Array 34 Float64Array".split(" ");
+        for (let i = 0; i < names.length; i += 2)
+            if (Value.toNumberValue(names[i] as unknown as Value) === format)
+                return names[i + 1];
+        return "";
+    }
+
     static widthOf(format: number): number
     {
         return (format - format % 4) / 4;

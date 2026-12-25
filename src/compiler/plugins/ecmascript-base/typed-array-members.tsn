@@ -16,19 +16,8 @@ import { RangeError, TypeError } from './error.js';
 import { MemberCall } from './member-call.js';
 import { NativeMembers } from './native-members.js';
 import { ArrayBuffer, TypedArray } from './typed-array.js';
-import { TypedArrayElements } from './typed-array-elements.js';
+import { TypedArrayElements, TypedArrayFields } from './typed-array-elements.js';
 import { Value } from './value.js';
-
-/** a `TypedArray<T>` without its `T` (typed-array.tsn): the same fields, in the same order (typed-array-layout.test.ts) */
-export class TypedArrayFields
-{
-    length: u32;
-    data: ptr;
-    buffer: ArrayBuffer;
-    byteOffset: u32;
-    isView: boolean;
-    format: u32;
-}
 
 let members: NativeMembers;
 

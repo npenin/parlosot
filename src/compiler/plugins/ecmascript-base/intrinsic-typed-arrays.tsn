@@ -1,0 +1,128 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The constructors of memory as values: `ArrayBuffer`, `Uint8Array` and the others, and the one they all extend (which has no name in JavaScript)
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ArrayBufferMembers } from './array-buffer-members.js';
+import { RangeError, TypeError } from './error.js';
+import { Intrinsics, given, numberGiven } from './intrinsic-common.js';
+import { ArrayBuffer, TypedArray } from './typed-array.js';
+import { TypedArrayElements, TypedArrayFields } from './typed-array-elements.js';
+import { TypedArrayMembers } from './typed-array-members.js';
+import { TypedArraySource } from './typed-array-source.js';
+import { Value } from './value.js';
+
+let typedArrayValue: any;
+let arrayBufferValue: any;
+/** by element format (typed-array-elements.tsn) */
+let constructors: any[];
+
+export class BuiltinTypedArray
+{
+    /** the constructor every typed array extends: it makes nothing itself */
+    static value(): any
+    {
+        if (!typedArrayValue)
+            typedArrayValue = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Abstract class TypedArray not directly constructable"); },
+                (...args: any[]): any => { throw new TypeError("Abstract class TypedArray not directly constructable"); },
+                "TypedArray", 0, (value: any): boolean => Value.tagOf(value as Value) === 15, "from of");
+        return typedArrayValue;
+    }
+
+    /** the constructor of the arrays of a format, undefined where JavaScript names none */
+    static of(format: number): any
+    {
+        const name = TypedArrayElements.nameOf(format);
+        if (name === "")
+            return undefined;
+        if (!constructors)
+            constructors = [];
+        while (constructors.length <= format)
+            constructors.push(undefined);
+        if (constructors[format] === undefined)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor of a typed array requires 'new'"); },
+                (...args: any[]): any => constructed(args, format),
+                name, 3, (value: any): boolean => Value.tagOf(value as Value) === 15 && TypedArrayElements.formatOf(value as Value) === format, "from of");
+            Intrinsics.constant(made, "BYTES_PER_ELEMENT", TypedArrayElements.widthOf(format));
+            constructors[format] = made;
+        }
+        return constructors[format];
+    }
+
+    /** whether `value` is one of the constructors above, whose prototype is `value()` */
+    static isConstructor(value: any): boolean
+    {
+        const count = constructors ? constructors.length : 0;
+        for (let i = 0; i < count; i++)
+            if (constructors[i] === value)
+                return true;
+        return false;
+    }
+}
+
+export class BuiltinUint8Array { static value(): any { return BuiltinTypedArray.of(4); } }
+export class BuiltinInt16Array { static value(): any { return BuiltinTypedArray.of(9); } }
+export class BuiltinUint16Array { static value(): any { return BuiltinTypedArray.of(8); } }
+export class BuiltinInt32Array { static value(): any { return BuiltinTypedArray.of(17); } }
+export class BuiltinUint32Array { static value(): any { return BuiltinTypedArray.of(16); } }
+export class BuiltinFloat32Array { static value(): any { return BuiltinTypedArray.of(18); } }
+export class BuiltinFloat64Array { static value(): any { return BuiltinTypedArray.of(34); } }
+
+export class BuiltinArrayBuffer
+{
+    static value(): any
+    {
+        if (!arrayBufferValue)
+        {
+            const made: any = Intrinsics.constructorValue(
+                (...args: any[]): any => { throw new TypeError("Constructor ArrayBuffer requires 'new'"); },
+                (...args: any[]): any => ArrayBufferMembers.wrap(new ArrayBuffer(index(args, 0, "Array buffer allocation failed") as u32)),
+                "ArrayBuffer", 1, (value: any): boolean => ArrayBufferMembers.isBuffer(value as Value), "");
+            Intrinsics.method(made, "isView", Intrinsics.named((...args: any[]): any => Value.tagOf(given(args, 0) as Value) === 15, "isView", 1));
+            arrayBufferValue = made;
+        }
+        return arrayBufferValue;
+    }
+}
+
+/** ToIndex of an argument: a whole number that fits in a length */
+function index(args: any[], at: number, refusal: string): number
+{
+    const value = numberGiven(args, at);
+    const whole = value !== value ? 0 : value - value % 1;
+    if (whole < 0 || whole >= 4294967296)
+        throw new RangeError(refusal);
+    return whole;
+}
+
+/** `new Uint8Array(source, byteOffset, length)`; the last two only count for a buffer */
+function constructed(args: any[], format: number): any
+{
+    const source: any = given(args, 0);
+    const width = TypedArrayElements.widthOf(format);
+    const isView = ArrayBufferMembers.isBuffer(source as Value);
+    const offset = isView ? index(args, 1, "Start offset is outside the bounds of the buffer") : 0;
+    if (offset % width !== 0)
+        throw new RangeError("start offset of " + TypedArrayElements.nameOf(format) + " should be a multiple of " + width);
+    const buffer = TypedArraySource.buffer(source, format);
+    const available = (buffer.byteLength as number) - offset;
+    const isWhole = !isView || given(args, 2) === undefined;
+    if (isWhole && available % width !== 0)
+        throw new RangeError("byte length of " + TypedArrayElements.nameOf(format) + " should be a multiple of " + width);
+    if (available < 0)
+        throw new RangeError("Start offset " + offset + " is outside the bounds of the buffer");
+    const count = isWhole ? available / width : index(args, 2, "Invalid typed array length");
+    if (count * width > available)
+        throw new RangeError("Invalid typed array length: " + count);
+    const made = new TypedArray<u8>(buffer, offset as u32, 0 as u32) as ptr as TypedArrayFields;
+    made.length = count as u32;
+    made.format = format as u32;
+    TypedArrayMembers.table();
+    return Value.fromPointer(15, made as ptr) as any;
+}

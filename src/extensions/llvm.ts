@@ -134,6 +134,7 @@ registerRuntimeModule('Date', runtimeSource('date.tsn'));
 registerRuntimeModule('WeakRef', runtimeSource('weak-ref.tsn'));
 // the values of the built-ins, built in the dialect the first time one is named as a value (intrinsic-*.tsn)
 /** each built-in that is a value: its name, the runtime module and class that build it, and the members still read from the name */
+const typedArrayNames = ['Uint8Array', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uint32Array', 'Float32Array', 'Float64Array'];
 const builtinValueTable: { name: string; file: string; factory: string; staticMembers?: string[] }[] = [
     { name: 'Math', file: 'intrinsic-math', factory: 'BuiltinMath', staticMembers: ['PI', 'E', 'LN2', 'SQRT2'] },
     { name: 'JSON', file: 'intrinsic-json', factory: 'BuiltinJSON' },
@@ -155,6 +156,8 @@ const builtinValueTable: { name: string; file: string; factory: string; staticMe
     { name: 'Set', file: 'intrinsic-constructors', factory: 'BuiltinSet' },
     { name: 'WeakMap', file: 'intrinsic-constructors', factory: 'BuiltinWeakMap' },
     { name: 'WeakSet', file: 'intrinsic-constructors', factory: 'BuiltinWeakSet' },
+    { name: 'ArrayBuffer', file: 'intrinsic-typed-arrays', factory: 'BuiltinArrayBuffer' },
+    ...typedArrayNames.map(name => ({ name, file: 'intrinsic-typed-arrays', factory: `Builtin${name}` })),
 ];
 for (const { name, file, factory, staticMembers } of builtinValueTable)
     registerBuiltinValue(name, runtimeSource(`${file}.tsn`), `${factory}.value`, staticMembers);
@@ -166,6 +169,8 @@ for (const name of ['Number', 'Boolean', 'Symbol', 'BigInt'])
 registerBuiltinPrototype('RegExp', runtimeSource('prototype-regexp.tsn'), 'RegExpPrototype.value');
 for (const name of ['Map', 'Set', 'WeakMap', 'WeakSet'])
     registerBuiltinPrototype(name, runtimeSource('prototype-collections.tsn'), `${name}Prototype.value`);
+for (const name of ['ArrayBuffer', ...typedArrayNames])
+    registerBuiltinPrototype(name, runtimeSource('prototype-typed-arrays.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');

@@ -10,6 +10,8 @@ import { JSObject, FunctionObject } from './js-object.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { TypeError } from './error.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { BuiltinArrayBuffer, BuiltinTypedArray } from './intrinsic-typed-arrays.js';
 import { BuiltinNumber } from './intrinsic-globals.js';
 import { BuiltinObject, BuiltinFunction, BuiltinArray, BuiltinString, BuiltinBoolean, BuiltinSymbol, BuiltinBigInt, BuiltinRegExp, BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
 
@@ -54,6 +56,14 @@ export class BuiltinConstructors
             return BuiltinRegExp.value();
         if (tag === 14)
             return BuiltinBigInt.value();
+        const kind = KindPrototypes.kindOf(value as Value);
+        if (kind === KindPrototypes.arrayBuffer)
+            return BuiltinArrayBuffer.value();
+        if (tag === 15)
+        {
+            const typed: any = BuiltinTypedArray.of(kind - KindPrototypes.typedArray);
+            return typed === undefined ? BuiltinTypedArray.value() : typed;
+        }
         return BuiltinObject.value();
     }
 }

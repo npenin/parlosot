@@ -1,0 +1,141 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `ArrayBuffer.prototype`, the prototype every typed array inherits from, and those of each (`Uint8Array.prototype`), built the first time one is needed
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ArrayBufferMembers } from './array-buffer-members.js';
+import { ArrayPrototype } from './prototype-array.js';
+import { TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinArrayBuffer, BuiltinTypedArray } from './intrinsic-typed-arrays.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { NativeCalls } from './native-calls.js';
+import { NativeMembers } from './native-members.js';
+import { ObjectPrototype } from './prototype-object.js';
+import { TypedArrayElements } from './typed-array-elements.js';
+import { Symbol, Value } from './value.js';
+
+let shared: any;
+let bufferPrototype: any;
+/** by element format (typed-array-elements.tsn) */
+let prototypes: any[];
+
+export class TypedArrayPrototype
+{
+    static value(): any
+    {
+        if (!shared)
+        {
+            const made: any = {};
+            shared = made;
+            ObjectPrototype.value();
+            Intrinsics.prototypeOf(BuiltinTypedArray.value(), made);
+            const words = "at 1 copyWithin 2 entries 0 every 1 fill 1 filter 1 find 1 findIndex 1 findLast 1 findLastIndex 1 forEach 1 includes 1 indexOf 1 join 1 keys 0 lastIndexOf 1 map 1 reduce 1 reduceRight 1 reverse 0 set 1 slice 2 some 1 sort 1 subarray 2 toReversed 0 toSorted 1 values 0 with 2".split(" ");
+            for (let i = 0; i < words.length; i += 2)
+                defineOne(made, words[i], Value.toNumberValue(words[i + 1] as unknown as Value));
+            for (const name of ["buffer", "byteLength", "byteOffset", "length"])
+                defineGetter(made, name);
+            // (the same function as the one of the arrays)
+            Intrinsics.method(made, "toString", ArrayPrototype.value().toString);
+            Object.defineProperty(made, Symbol.iterator, { value: made.values, writable: true, configurable: true });
+            Object.defineProperty(made, Symbol.toStringTag, { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return tagged(self); }, "get [Symbol.toStringTag]", 0), configurable: true });
+            Intrinsics.method(made, "__missing", "toLocaleString");
+            KindPrototypes.set(15, Value.toPointer(made as Value));
+        }
+        return shared;
+    }
+
+    /** the prototype of the arrays of a format; the shared one where JavaScript names none */
+    static of(format: number): any
+    {
+        const parent: any = TypedArrayPrototype.value();
+        const owner: any = BuiltinTypedArray.of(format);
+        if (owner === undefined)
+            return parent;
+        if (!prototypes)
+            prototypes = [];
+        while (prototypes.length <= format)
+            prototypes.push(undefined);
+        if (prototypes[format] === undefined)
+        {
+            const made: any = Object.create(parent);
+            Intrinsics.prototypeOf(owner, made);
+            Intrinsics.constant(made, "BYTES_PER_ELEMENT", TypedArrayElements.widthOf(format));
+            KindPrototypes.set(KindPrototypes.typedArray + format, Value.toPointer(made as Value));
+            prototypes[format] = made;
+        }
+        return prototypes[format];
+    }
+}
+
+export class Uint8ArrayPrototype { static value(): any { return TypedArrayPrototype.of(4); } }
+export class Int16ArrayPrototype { static value(): any { return TypedArrayPrototype.of(9); } }
+export class Uint16ArrayPrototype { static value(): any { return TypedArrayPrototype.of(8); } }
+export class Int32ArrayPrototype { static value(): any { return TypedArrayPrototype.of(17); } }
+export class Uint32ArrayPrototype { static value(): any { return TypedArrayPrototype.of(16); } }
+export class Float32ArrayPrototype { static value(): any { return TypedArrayPrototype.of(18); } }
+export class Float64ArrayPrototype { static value(): any { return TypedArrayPrototype.of(34); } }
+
+export class ArrayBufferPrototype
+{
+    static value(): any
+    {
+        if (!bufferPrototype)
+        {
+            const made: any = {};
+            bufferPrototype = made;
+            ObjectPrototype.value();
+            Intrinsics.prototypeOf(BuiltinArrayBuffer.value(), made);
+            Intrinsics.method(made, "slice", Intrinsics.named(function (...args: any[]): any { const self: any = this; return NativeCalls.call(self, bufferMembers(self, "slice"), "slice", args); }, "slice", 2));
+            Object.defineProperty(made, "byteLength", { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return bufferMembers(self, "byteLength").read(self, "byteLength"); }, "get byteLength", 0), configurable: true });
+            Object.defineProperty(made, Symbol.toStringTag, { value: "ArrayBuffer", configurable: true });
+            Intrinsics.method(made, "__missing", "detached maxByteLength resizable resize transfer transferToFixedLength");
+            KindPrototypes.set(KindPrototypes.arrayBuffer, Value.toPointer(made as Value));
+        }
+        return bufferPrototype;
+    }
+}
+
+function defineOne(made: any, method: string, length: number): void
+{
+    Intrinsics.method(made, method, Intrinsics.named(function (...args: any[]): any { const self: any = this; return NativeCalls.call(self, arrayMembers(self), method, args); }, method, length));
+}
+
+/** (a function: the closures a loop makes share its variable, ROADMAP.md) */
+function registerFormat(format: number): void
+{
+    KindPrototypes.register(KindPrototypes.typedArray + format, (): any => TypedArrayPrototype.of(format));
+}
+
+function defineGetter(made: any, name: string): void
+{
+    Object.defineProperty(made, name, { get: Intrinsics.named(function (...args: any[]): any { const self: any = this; return arrayMembers(self).read(self, name); }, "get " + name, 0), configurable: true });
+}
+
+function tagged(self: any): any
+{
+    return Value.tagOf(self as Value) === 15 ? TypedArrayElements.nameOf(TypedArrayElements.formatOf(self as Value)) : undefined;
+}
+
+function arrayMembers(self: any): NativeMembers
+{
+    if (Value.tagOf(self as Value) !== 15)
+        throw new TypeError("this is not a typed array.");
+    return Value.membersOf(self as Value);
+}
+
+function bufferMembers(self: any, method: string): NativeMembers
+{
+    if (!ArrayBufferMembers.isBuffer(self as Value))
+        throw new TypeError("Method ArrayBuffer.prototype." + method + " called on incompatible receiver");
+    return Value.membersOf(self as Value);
+}
+
+// (when the program starts: a method read off a value is the one of these objects, made or not yet, any-members.tsn)
+KindPrototypes.register(KindPrototypes.arrayBuffer, (): any => ArrayBufferPrototype.value());
+KindPrototypes.register(15, (): any => TypedArrayPrototype.value());
+for (const format of [4, 8, 9, 16, 17, 18, 34])
+    registerFormat(format);

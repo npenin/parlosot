@@ -86,6 +86,9 @@ export function readInherited(value: Value, name: ptr): Value
     const kind = KindPrototypes.of(ObjectRuntime.isArrayValue(value) ? 8 : KindPrototypes.kindOf(value)) as JSObject;
     if (kind && kind.hasOwn(name))
         return readHeld(kind, value, name);
+    const shared = Value.tagOf(value) === 15 ? KindPrototypes.of(15) as JSObject : undefined as ptr as JSObject;
+    if (shared && shared.hasOwn(name))
+        return readHeld(shared, value, name);
     const root = ChainEnd.root() as JSObject;
     return root && root.hasOwn(name) ? readHeld(root, value, name) : undefined as Value;
 }

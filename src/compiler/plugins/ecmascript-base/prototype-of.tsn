@@ -13,6 +13,8 @@ import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { MapPrototype, SetPrototype, WeakMapPrototype, WeakSetPrototype } from './prototype-collections.js';
 import { BigIntPrototype, BooleanPrototype, NumberPrototype, SymbolPrototype } from './prototype-primitives.js';
+import { ArrayBufferPrototype, TypedArrayPrototype } from './prototype-typed-arrays.js';
+import { BuiltinTypedArray } from './intrinsic-typed-arrays.js';
 import { RegExpPrototype } from './prototype-regexp.js';
 import { StringPrototype } from './prototype-string.js';
 import { FunctionPrototype } from './prototype-function.js';
@@ -40,7 +42,7 @@ export class PrototypeOf
                 return ObjectPrototype.value();
             if (JSObject.functionProps(Value.toPointer(value as Value)).proto)
                 throw new Error("Object.getPrototypeOf of a class that extends another is not supported yet");
-            return functions;
+            return BuiltinTypedArray.isConstructor(value) ? BuiltinTypedArray.value() : functions;
         }
         if (ObjectRuntime.isArrayValue(value as Value))
             return ArrayPrototype.value();
@@ -57,6 +59,10 @@ export class PrototypeOf
         if (tag === 13)
             return RegExpPrototype.value();
         const kind = KindPrototypes.kindOf(value as Value);
+        if (tag === 15)
+            return TypedArrayPrototype.of(kind - KindPrototypes.typedArray);
+        if (kind === KindPrototypes.arrayBuffer)
+            return ArrayBufferPrototype.value();
         if (kind === 10)
             return MapPrototype.value();
         if (kind === 11)

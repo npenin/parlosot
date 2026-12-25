@@ -68,7 +68,8 @@ export class Intrinsics
     }
 
     /**
-     * The value of a built-in constructor: `call` is what a call without `new` runs, `construct` what `new` runs. `isInstance` answers
+     * The value of a built-in constructor: `call` is what a call without `new` runs (it can use no variable
+     * of the function that writes it: `construct` is kept in the place of its captures), `construct` what `new` runs. `isInstance` answers
      * `value instanceof it` (the objects a built-in makes have no `prototype` chain yet)
      */
     static constructorValue(call: any, construct: any, name: string, length: number, isInstance: (value: any) => boolean, missing: string): any

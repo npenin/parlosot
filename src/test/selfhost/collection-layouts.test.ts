@@ -40,6 +40,6 @@ describe('the layout of a native object held as any', () =>
         // (the index signature is no field)
         const fields = fieldsOf('typed-array.tsn', 'TypedArray').filter(name => name !== 'index');
         assert.ok(fields.includes('format') && fields.includes('data'), fields.join());
-        assert.deepStrictEqual(fieldsOf('typed-array-members.tsn', 'TypedArrayFields'), fields);
+        assert.deepStrictEqual(fieldsOf('typed-array-elements.tsn', 'TypedArrayFields'), fields);
     });
 });

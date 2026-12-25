@@ -4,6 +4,7 @@
 'use native';
 
 import { NativeMembers } from './native-members.js';
+import { TypedArrayElements } from './typed-array-elements.js';
 import { Value } from './value.js';
 
 /** (objects are plain addresses here, as in chain-end.tsn) */
@@ -28,11 +29,22 @@ export class KindPrototypes
     /** the kinds of `WeakMap` and `WeakSet`, which have the tags of a `Map` and a `Set` */
     static weakMap: number = 16;
     static weakSet: number = 17;
+    /** the kind of an `ArrayBuffer`, whose tag says only that it is a native object */
+    static arrayBuffer: number = 18;
+    /** the kind of a typed array is this and its element format; its tag, 15, is the kind of the prototype they all share */
+    static typedArray: number = 20;
 
-    /** the kind of a value: its tag (value.tsn), or one of the two above */
+    /** the kind of a value: its tag (value.tsn), or one of the four above */
     static kindOf(value: Value): number
     {
         const tag = Value.tagOf(value);
+        if (tag === 15)
+            return KindPrototypes.typedArray + TypedArrayElements.formatOf(value);
+        if (tag === 6)
+        {
+            const members = Value.membersOf(value);
+            return members && members.name === "ArrayBuffer" ? KindPrototypes.arrayBuffer : tag;
+        }
         if (tag !== 10 && tag !== 11 || !NativeMembers.isVariant(Value.membersOf(value)))
             return tag;
         return tag === 10 ? KindPrototypes.weakMap : KindPrototypes.weakSet;

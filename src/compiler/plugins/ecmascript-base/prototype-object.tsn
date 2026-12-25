@@ -13,6 +13,7 @@ import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinObject } from './intrinsic-constructors.js';
 import { JSObject } from './js-object.js';
 import { KindPrototypes } from './kind-prototypes.js';
+import { TypedArrayElements } from './typed-array-elements.js';
 import { NativeMembers } from './native-members.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -98,6 +99,12 @@ function kindOf(self: any): string
     }
     if (tag === 13)
         return "RegExp";
+    // (the prototype that holds the tag may not be made)
+    const named = tag === 15 ? TypedArrayElements.nameOf(TypedArrayElements.formatOf(self as Value)) : "";
+    if (named !== "")
+        return named;
+    if (KindPrototypes.kindOf(self as Value) === KindPrototypes.arrayBuffer)
+        return "ArrayBuffer";
     if (tag !== 4)
         return "Object";
     if (self instanceof Error)

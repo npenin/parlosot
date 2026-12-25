@@ -443,6 +443,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     its element type from the first argument (`emitRestArray`), and spread elements are not converted to it.
   - [ ] Older: `f(...x)` where `f` is itself held as `any` passes the array as one argument: the call counts its arguments when it is compiled.
   - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.
+  - [x] `Uint8Array`, the six other typed arrays that work, and `ArrayBuffer` are values with a prototype (2026-12-25, `intrinsic-typed-arrays.tsn`, `prototype-typed-arrays.tsn`, `any-typed-array-prototypes.test.ts`):
+    `new C(3)`, `instanceof`, `x.constructor`, `Object.getPrototypeOf`, and the constructor and prototype they all inherit from.
+  - [ ] Left out: `ArrayBuffer.isView(x)` and `Uint8Array.from` / `.of` called by name, `Uint8Array(3)` without `new` (does not compile instead of a TypeError), and `Int8Array`, `Uint8ClampedArray`,
+    `BigInt64Array`, `BigUint64Array` as values (test262's `testTypedArray.js` names them all).
+  - [ ] Older: `new (f(x))(8)` and a variable named `abstract` do not compile in JavaScript.
   - [ ] Older: a function called through `any` accepts any native object where it declares a native class: `size(b: ArrayBuffer)` given a `Token` reads the wrong memory (prints 0) with no
     error. A function records each parameter as 4 bits, "a native object" (`AnyMembers.argument`); it has to record which class.
   - [ ] An `ArrayBuffer` read out of an `ArrayBuffer[]` held as `any` has neither its members nor its names, and `new Uint8Array` of it is a TypeError: such an array does not say what it holds.

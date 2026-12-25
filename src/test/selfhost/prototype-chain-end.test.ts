@@ -104,14 +104,14 @@ describe('Object.getPrototypeOf', () =>
     console.log(Object.getPrototypeOf(Object.create(o)) === o, Object.getPrototypeOf(Object.create(Object.prototype)) === Object.prototype);
     console.log(of(o) === Object.prototype);
     report(function () { return Object.getPrototypeOf(null); });
-    report(function () { return Object.getPrototypeOf(new Uint8Array(1)); });`), [
+    console.log(Object.getPrototypeOf(new Uint8Array(1)) === Uint8Array.prototype);`), [
             'true true true',
             'true true true',
             'true true true',
             'true true',
             'true',
             'true Cannot convert undefined or null to object',
-            'false Object.getPrototypeOf of this kind of value is not supported yet',
+            'true',
         ]));
 });
 
