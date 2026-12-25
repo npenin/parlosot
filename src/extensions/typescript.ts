@@ -20,6 +20,7 @@ import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_
 import { emitInOperator, emitInstanceofOperator } from '../compiler/plugins/operator-emit/membership.js';
 import { widen, wrapNarrow } from '../compiler/semantic/plugins/type-inference/_narrowing.js';
 import { propertyFact } from '../compiler/semantic/plugins/type-inference/_property-fact.js';
+import { NumberLiteralTypePlugin } from '../parser/plugins/type/number-literal-plugin.js';
 import { SingleQuotedStringPlugin, BacktickStringPlugin, DoubleQuotedTypeStringPlugin, SingleQuotedTypeStringPlugin, BacktickTypeStringPlugin, DoubleQuotedTypeDefinitionStringPlugin, SingleQuotedTypeDefinitionStringPlugin, BacktickTypeDefinitionStringPlugin } from '../parser/plugins/string-plugin.js';
 
 // Member access and call expressions
@@ -168,6 +169,8 @@ export const TypeScriptExtension: Extension<any> = {
         new DoubleQuotedTypeStringPlugin(),
         new SingleQuotedTypeStringPlugin(),
         new BacktickTypeStringPlugin(),
+        new NumberLiteralTypePlugin('type'),
+        new NumberLiteralTypePlugin('type-definition'),
         new DoubleQuotedTypeDefinitionStringPlugin(),
         new SingleQuotedTypeDefinitionStringPlugin(),
         new BacktickTypeDefinitionStringPlugin(),
