@@ -116,4 +116,40 @@ export function main(): i32
 }
 `), '8 0\n1\n2\n5\non\nx!y!\n');
     });
+
+    it('finds its place whatever goes: before it, at it or after it, in walks that began before and after the first removal', () =>
+    {
+        assert.strictEqual(runProgram(`
+export function main(): i32
+{
+    let text: string = "", once = true, again = true;
+    const s = new Set<number>([1, 2, 3, 4, 5]);
+    for (const v of s)
+    {
+        text = text + "a" + v;
+        if (v === 2) { s.delete(1); s.delete(2); s.delete(4); s.add(1); }
+        if (v === 3)
+            for (const w of s) { text = text + "b" + w; if (w === 3 && again) { again = false; s.delete(3); s.add(3); } if (w === 5) s.delete(1); }
+        if (v === 5 && once) { once = false; s.clear(); s.add(5); s.add(7); }
+    }
+    console.log(text, s.size);
+    text = "";
+    for (const v of s) { text = text + v; if (v === 5) { s.delete(5); s.add(5); s.delete(7); } if (text.length > 4) break; }
+    console.log(text);
+    const m = new Map<number, string>();
+    for (const [k] of m) console.log(k);
+    m.set(1, "x"); m.delete(1); m.set(1, "y"); m.set(2, "z");
+    for (const [k, v] of m) console.log(k, v);
+    const u: any = m;
+    for (const [k, v] of m) { if (k === 1) { u.delete(1); u.set(3, "w"); } console.log(k, v); }
+    for (const [k, v] of u) { if (k === 2) { u.clear(); m.set(4, "q"); } console.log(k, v); }
+    const e = new Map<number, string>([[1, "a"], [2, "b"], [3, "c"]]);
+    text = "";
+    e.forEach((v, k) => { text = text + v; if (k === 1) e.delete(1); if (k === 2) { e.set(4, "d"); e.delete(3); e.forEach(w => { text = text + "-" + w; e.delete(2); }); } });
+    e.forEach((v, k) => { text = text + v; if (k === 4) { e.delete(4); e.set(5, "e"); } });
+    console.log(text);
+    return 0 as i32;
+}
+`), 'a1a2a3b3b5b3a5a5a7 2\n55555\n1 y\n2 z\n1 y\n2 z\n3 w\n2 z\n4 q\nab-b-ddde\n');
+    });
 });

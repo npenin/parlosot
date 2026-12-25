@@ -407,6 +407,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `undefined` (booleans, structs) allow no gap: a TypeError. `src/test/selfhost/array-writes-past-end.test.ts`.
   - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write to it is a RangeError, as is an index of
     268435456 or more (arrays are dense).
+  - [ ] Older: a `Map` held as `any` that is used as a queue (`q.set(i, i); q.delete(i - 1)`) keeps about 150 bytes a round, with the collector and without a loop
+    over it (137 MB after 900,000 rounds). A typed one stays at 3 MB.
   - [ ] Older: `console.log(a[7])` past the end of a `number[]` prints `NaN`, and `join` writes `undefined` for a missing element, where JavaScript writes nothing.
   - [ ] Older: reading past the end of an array of structs stops the program (a null address), and such an array held as `any` does not say what it holds:
     `u[0] as Point` reads wrong, and a write of anything is accepted.

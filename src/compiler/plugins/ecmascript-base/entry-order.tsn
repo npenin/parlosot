@@ -1,0 +1,85 @@
+///<reference path="../../../llvm.d.ts" />
+
+// Which entries of a `Map` or a `Set` came before which, for the loops over it (collection-walk.tsn): entries move down when one is removed, so a
+// loop finds its place again by the number of the last entry it gave.
+//
+// Numbers only go up, and a key that is deleted and added again gets a new one. They are written at the first removal after something walked the
+// collection: until then the position of an entry is its number. The collection does not know its walks, so one that is left early costs nothing.
+'use native';
+
+export class EntryOrder
+{
+    /** the number of each entry, in the order of the entries; undefined until a removal */
+    numbers: number[];
+    /** the number the next entry gets */
+    private next: number;
+    /** how often entries were removed: a walk that saw another count looks for its place */
+    version: number;
+
+    constructor()
+    {
+        this.numbers = undefined as ptr as number[];
+        this.next = 0;
+        this.version = 0;
+    }
+
+    /** the entry at `index` goes, of `size` before that; `order` is undefined while nothing has walked the collection */
+    static removed(order: EntryOrder, index: number, size: number): void
+    {
+        if (!order)
+            return;
+        if (!order.numbers)
+            order.start(size);
+        const numbers = order.numbers;
+        for (let i = index; i < size - 1; i++)
+            numbers[i] = numbers[i + 1];
+        numbers.pop();
+        order.version = order.version + 1;
+    }
+
+    /** every entry goes, `size` of them */
+    static cleared(order: EntryOrder, size: number): void
+    {
+        if (!order)
+            return;
+        if (!order.numbers)
+            order.next = size;
+        order.numbers = [];
+        order.version = order.version + 1;
+    }
+
+    /** an entry was added after the others */
+    static added(order: EntryOrder): void
+    {
+        if (!order || !order.numbers)
+            return;
+        order.numbers.push(order.next);
+        order.next = order.next + 1;
+    }
+
+    private start(size: number): void
+    {
+        const numbers: number[] = [];
+        for (let i = 0; i < size; i++)
+            numbers.push(i);
+        this.numbers = numbers;
+        this.next = size;
+    }
+
+    /** the position of the first entry with a number above `last`: the numbers go up */
+    after(last: number): number
+    {
+        const numbers = this.numbers;
+        let low = 0;
+        let high = numbers.length as number;
+        while (low < high)
+        {
+            const middle = (((low + high) / 2) as u32) as number;
+            if (numbers[middle] > last)
+                high = middle;
+            else
+                low = middle + 1;
+        }
+        return low;
+    }
+}

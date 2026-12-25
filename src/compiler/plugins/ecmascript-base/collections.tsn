@@ -6,7 +6,8 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { CollectionWalk, Removal } from './collection-walk.js';
+import { CollectionWalk } from './collection-walk.js';
+import { EntryOrder } from './entry-order.js';
 import { CollectionIterator } from './collection-iterator.js';
 import { KeyIndex } from './key-index.js';
 import { Value } from './value.js';
@@ -35,8 +36,8 @@ export native class Map<K, V>
     valueShape: number;
     // only once there are more than a few keys (dropped by a write through `any`, collection-members.tsn)
     private index: KeyIndex;
-    /** the end of the chain of removals, once something walks the entries (collection-walk.tsn) */
-    private removals: Removal;
+    /** once something walks the entries (entry-order.tsn) */
+    private order: EntryOrder;
 
     // `entries` are written by the program (`new Map(pairs)`), the rest is added by the compiler from the type arguments
     constructor(entries?: [K, V][], kind: number = 0, keyShape: number = -1, valueShape: number = -1)
@@ -49,7 +50,7 @@ export native class Map<K, V>
         this.keyShape = keyShape;
         this.valueShape = valueShape;
         this.index = undefined as KeyIndex;
-        this.removals = undefined as Removal;
+        this.order = undefined as EntryOrder;
         if (entries !== undefined)
         {
             const pairs = entries as ptr as JSValue[];
@@ -110,6 +111,8 @@ export native class Map<K, V>
             if (this.index)
                 this.index.add(key as JSValue, this.size as u32, this.kind);
             this.size = this.size + 1;
+            if (this.order)
+                EntryOrder.added(this.order);
         }
         else
             this.valueSlots[index] = value as JSValue;
@@ -133,8 +136,8 @@ export native class Map<K, V>
         }
         this.keySlots.pop();
         this.valueSlots.pop();
+        EntryOrder.removed(this.order, index, this.size);
         this.size = this.size - 1;
-        this.removals = Removal.after(this.removals, index);
         if (this.index)
             this.index.invalidate();
         return true;
@@ -144,8 +147,8 @@ export native class Map<K, V>
     {
         this.keySlots = [];
         this.valueSlots = [];
+        EntryOrder.cleared(this.order, this.size);
         this.size = 0;
-        this.removals = Removal.after(this.removals, 0 - 1);
         if (this.index)
             this.index.invalidate();
     }
@@ -153,16 +156,19 @@ export native class Map<K, V>
     // (the callback may add and delete entries: collection-walk.tsn)
     forEach(callback: (value: V, key: K, map: Map<K, V>) => void): void
     {
-        const walk = this.__walk() as CollectionWalk;
-        // (as `CollectionWalk.advance`, without a call for each entry)
-        for (;;)
+        if (!this.order)
+            this.order = new EntryOrder();
+        // (a walk of its own only once something was removed)
+        let walk = undefined as CollectionWalk;
+        for (let at = 0; ; at++)
         {
-            if (walk.unseen.next)
-                CollectionWalk.catchUp(walk);
-            const at = walk.at;
+            if (this.order.numbers)
+            {
+                walk = CollectionWalk.resume(walk, this.order, at);
+                at = walk.at;
+            }
             if (at >= this.size)
                 break;
-            walk.at = at + 1;
             callback(this.valueSlots[at] as V, this.keySlots[at] as K, this);
         }
     }
@@ -170,17 +176,17 @@ export native class Map<K, V>
     // `for..of` over the collection, `keys()`, `values()` or `entries()` (collection-loop.ts writes the calls)
     __walk(): ptr
     {
-        if (!this.removals)
-            this.removals = new Removal();
-        return new CollectionWalk(this.removals) as ptr;
+        if (!this.order)
+            this.order = new EntryOrder();
+        return new CollectionWalk(this.order) as ptr;
     }
 
     __advance(given: ptr): boolean
     {
         // (as `CollectionWalk.advance`, in place: a loop calls this for each entry)
         const walk = given as CollectionWalk;
-        if (walk.unseen.next)
-            CollectionWalk.catchUp(walk);
+        if (walk.order.numbers)
+            CollectionWalk.follow(walk);
         if (walk.at >= this.size)
             return false;
         walk.at = walk.at + 1;
@@ -266,8 +272,8 @@ export native class Set<T>
     valueShape: number;
     // only once there are more than a few values
     private index: KeyIndex;
-    /** the end of the chain of removals, once something walks the entries (collection-walk.tsn) */
-    private removals: Removal;
+    /** once something walks the entries (entry-order.tsn) */
+    private order: EntryOrder;
 
     // `values` are written by the program (`new Set(list)`), the rest is added by the compiler from the element type
     constructor(values?: T[], kind: number = 0, shape: number = -1)
@@ -278,7 +284,7 @@ export native class Set<T>
         this.size = 0;
         this.valueShape = shape;
         this.index = undefined as KeyIndex;
-        this.removals = undefined as Removal;
+        this.order = undefined as EntryOrder;
         if (values !== undefined)
         {
             const items: JSValue[] = values as ptr as JSValue[];
@@ -326,6 +332,8 @@ export native class Set<T>
             if (this.index)
                 this.index.add(value as JSValue, this.size as u32, this.kind);
             this.size = this.size + 1;
+            if (this.order)
+                EntryOrder.added(this.order);
         }
         return this;
     }
@@ -343,8 +351,8 @@ export native class Set<T>
         for (let i = index; i < this.size - 1; i++)
             this.valueSlots[i] = this.valueSlots[i + 1];
         this.valueSlots.pop();
+        EntryOrder.removed(this.order, index, this.size);
         this.size = this.size - 1;
-        this.removals = Removal.after(this.removals, index);
         if (this.index)
             this.index.invalidate();
         return true;
@@ -353,8 +361,8 @@ export native class Set<T>
     clear(): void
     {
         this.valueSlots = [];
+        EntryOrder.cleared(this.order, this.size);
         this.size = 0;
-        this.removals = Removal.after(this.removals, 0 - 1);
         if (this.index)
             this.index.invalidate();
     }
@@ -362,16 +370,19 @@ export native class Set<T>
     // as in `Map`
     forEach(callback: (value: T, again: T, set: Set<T>) => void): void
     {
-        const walk = this.__walk() as CollectionWalk;
-        // (as `CollectionWalk.advance`, without a call for each entry)
-        for (;;)
+        if (!this.order)
+            this.order = new EntryOrder();
+        // (a walk of its own only once something was removed)
+        let walk = undefined as CollectionWalk;
+        for (let at = 0; ; at++)
         {
-            if (walk.unseen.next)
-                CollectionWalk.catchUp(walk);
-            const at = walk.at;
+            if (this.order.numbers)
+            {
+                walk = CollectionWalk.resume(walk, this.order, at);
+                at = walk.at;
+            }
             if (at >= this.size)
                 break;
-            walk.at = at + 1;
             callback(this.valueSlots[at] as T, this.valueSlots[at] as T, this);
         }
     }
@@ -379,17 +390,17 @@ export native class Set<T>
     // `for..of` as in `Map`
     __walk(): ptr
     {
-        if (!this.removals)
-            this.removals = new Removal();
-        return new CollectionWalk(this.removals) as ptr;
+        if (!this.order)
+            this.order = new EntryOrder();
+        return new CollectionWalk(this.order) as ptr;
     }
 
     __advance(given: ptr): boolean
     {
         // (as `CollectionWalk.advance`, in place: a loop calls this for each entry)
         const walk = given as CollectionWalk;
-        if (walk.unseen.next)
-            CollectionWalk.catchUp(walk);
+        if (walk.order.numbers)
+            CollectionWalk.follow(walk);
         if (walk.at >= this.size)
             return false;
         walk.at = walk.at + 1;

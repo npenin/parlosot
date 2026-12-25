@@ -8,7 +8,8 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { CollectionWalk, Removal } from './collection-walk.js';
+import { CollectionWalk } from './collection-walk.js';
+import { EntryOrder } from './entry-order.js';
 import { Error } from './error.js';
 import { NativeMembers } from './native-members.js';
 import { Value, SlotValues } from './value.js';
@@ -29,7 +30,7 @@ class MapFields
     keyShape: number;
     valueShape: number;
     index: ptr;
-    removals: ptr;
+    order: ptr;
 }
 
 /** the layout of a `Set`, likewise */
@@ -43,7 +44,7 @@ class SetFields
     size: number;
     valueShape: number;
     index: ptr;
-    removals: ptr;
+    order: ptr;
 }
 
 export class CollectionMembers
@@ -97,9 +98,9 @@ function mapMember(self: any, method: string, args: any[]): any
                 return Value.fromBoolean(false);
             SlotValues.removeAt(keys, at);
             SlotValues.removeAt(values, at);
+            EntryOrder.removed(map.order as EntryOrder, at, map.size);
             map.size = map.size - 1;
             map.index = undefined as ptr;
-            map.removals = Removal.after(map.removals as Removal, at) as ptr;
             return Value.fromBoolean(true);
         }
         const slot = slotOf(map.valueShape, SlotValues.argument(args, 1));
@@ -108,6 +109,7 @@ function mapMember(self: any, method: string, args: any[]): any
             keys.push(slotOf(map.keyShape, key));
             values.push(slot);
             map.size = map.size + 1;
+            EntryOrder.added(map.order as EntryOrder);
             map.index = undefined as ptr;
         }
         else
@@ -116,6 +118,7 @@ function mapMember(self: any, method: string, args: any[]): any
     }
     if (method === "clear")
     {
+        EntryOrder.cleared(map.order as EntryOrder, map.size);
         while (map.size > 0)
         {
             keys.pop();
@@ -123,7 +126,6 @@ function mapMember(self: any, method: string, args: any[]): any
             map.size = map.size - 1;
         }
         map.index = undefined as ptr;
-        map.removals = Removal.after(map.removals as Removal, 0 - 1) as ptr;
         return undefined;
     }
     if (method === "keys")
@@ -159,6 +161,7 @@ function setMember(self: any, method: string, args: any[]): any
         {
             values.push(slotOf(set.valueShape, wanted));
             set.size = set.size + 1;
+            EntryOrder.added(set.order as EntryOrder);
             set.index = undefined as ptr;
         }
         return Value.fromPointer(11, target);
@@ -169,20 +172,20 @@ function setMember(self: any, method: string, args: any[]): any
         if (at < 0)
             return Value.fromBoolean(false);
         SlotValues.removeAt(values, at);
+        EntryOrder.removed(set.order as EntryOrder, at, set.size);
         set.size = set.size - 1;
         set.index = undefined as ptr;
-        set.removals = Removal.after(set.removals as Removal, at) as ptr;
         return Value.fromBoolean(true);
     }
     if (method === "clear")
     {
+        EntryOrder.cleared(set.order as EntryOrder, set.size);
         while (set.size > 0)
         {
             values.pop();
             set.size = set.size - 1;
         }
         set.index = undefined as ptr;
-        set.removals = Removal.after(set.removals as Removal, 0 - 1) as ptr;
         return undefined;
     }
     if (method === "entries")
@@ -202,9 +205,9 @@ function setMember(self: any, method: string, args: any[]): any
 function walkMap(self: any): JSValue
 {
     const map = Value.nativeTarget(self as Value) as MapFields;
-    if (!map.removals)
-        map.removals = new Removal() as ptr;
-    return new CollectionWalk(map.removals as Removal) as ptr as JSValue;
+    if (!map.order)
+        map.order = new EntryOrder() as ptr;
+    return new CollectionWalk(map.order as EntryOrder) as ptr as JSValue;
 }
 
 function stepMap(self: any, given: JSValue): boolean
@@ -225,9 +228,9 @@ function stepMap(self: any, given: JSValue): boolean
 function walkSet(self: any): JSValue
 {
     const set = Value.nativeTarget(self as Value) as SetFields;
-    if (!set.removals)
-        set.removals = new Removal() as ptr;
-    return new CollectionWalk(set.removals as Removal) as ptr as JSValue;
+    if (!set.order)
+        set.order = new EntryOrder() as ptr;
+    return new CollectionWalk(set.order as EntryOrder) as ptr as JSValue;
 }
 
 function stepSet(self: any, given: JSValue): boolean
