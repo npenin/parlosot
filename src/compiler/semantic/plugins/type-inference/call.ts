@@ -715,7 +715,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         if (expanded)
                             callback = expanded;
                     }
-                    const lambda = expression.arguments[i] as unknown as { parameters: { declaredType?: Type<any> }[] };
+                    const lambda = expression.arguments[i] as unknown as { parameters: { declaredType?: Type<any>; rest?: boolean }[] };
                     if (callback?.kind === 'function')
                     {
                         coerceBooleanResult(expression.arguments[i] as never, callback.returnType);
@@ -725,7 +725,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         lambda.parameters.forEach((parameter, j) =>
                         {
                             const expected = callback.parameters[j]?.type;
-                            if (!parameter.declaredType && expected)
+                            if (!parameter.declaredType && expected && (!parameter.rest || callback.parameters[j]!.rest))
                                 parameter.declaredType = bindings.size ? substituteTypeParams(expected, bindings) : expected;
                         });
                     const newArg = walker.inferType(expression.arguments[i] as ASTNode as LocatedASTNode, context, walker);

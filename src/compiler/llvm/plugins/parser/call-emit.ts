@@ -167,7 +167,7 @@ export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIR
     const args = dynamicChecks(context) ? given.map((value, index) => callBoxRuntime(context, 'AnyMembers.argument',
         [asPointer(context, closure, bytePointer), { kind: 'const-float', value: index, type: f64Type }, value], valuePointer)) : given;
     const positional = (): LLVMIRValue | undefined =>
-        callClosure(context, closure, returnType, args.map((_, i) => ({ name: slotName(i), type: valuePointer })), args, receiver);
+        callClosure(context, closure, returnType, args.map((_, i) => ({ name: slotName(i), type: valuePointer })), args, receiver, args.length);
     // (only a boxed result can be merged from several calls)
     if (!isValuePointer(returnType))
         return positional();
@@ -490,7 +490,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 : concreteForSlot(context, emitted.output, typeContext ? getSemanticType(typeContext, argument) : undefined);
             args.push(convertArgument(context, slotArgument, slotType));
         }
-        const result = callClosure(context, closure, slotType, args.map((arg, i) => ({ name: slotName(i), type: slotType })), args, asPointer(context, object, jsObjectPointer))!;
+        const result = callClosure(context, closure, slotType, args.map((arg, i) => ({ name: slotName(i), type: slotType })), args, asPointer(context, object, jsObjectPointer), args.length)!;
         // the slot, read as a number and as a boolean, and the kind the closure declared
         const bits = context.nextSSA();
         instructions().push({ kind: 'cast', op: 'ptrtoint', result: bits, value: result, toType: i64Type });
@@ -1362,7 +1362,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 args.push(undefinedFor(parameters[args.length]!.type!));
             args.push(emitRestArgument(context, restValues, spreadValues, callee.parameters[restIndex]!.type, typeContext, restValues[0]?.type));
         }
-        const callHeld = () => callClosure(context, closure!, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), asPointer(context, object, jsObjectPointer));
+        const callHeld = () => callClosure(context, closure!, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), asPointer(context, object, jsObjectPointer), restIndex < 0 ? args.length : undefined);
         // (on an object seen as `any`, nothing says what the function takes: called as a value of unknown type)
         const result = box ? this.emitBoxedCall(context, box, name, boxes, returnType, () =>
         {
@@ -1512,7 +1512,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             const restType = calleeSemantic.parameters[restIndex]!.type;
             args.push(emitRestArgument(context, restValues, spreadValues, restType, typeContext, restValues[0]?.type));
         }
-        const result = callClosure(context, closure.output, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]));
+        const result = callClosure(context, closure.output, returnType, parameters as { name: string; type: LLVMIRType }[], padArguments(args, parameters as { type: LLVMIRType }[]), undefined, restIndex < 0 ? args.length : undefined);
         if (!result)
             return context.pass({ kind: 'const-int', value: 0, type: i32Type });
         return context.pass(convertResult(context, result, (context.getType(expression) ?? returnType) as LLVMIRType));

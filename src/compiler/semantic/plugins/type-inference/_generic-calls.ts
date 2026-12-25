@@ -183,13 +183,14 @@ function inferTemplateCall(target: TemplateCall, expression: Call, context: Cont
     }
     for (const i of contextual)
     {
-        const callback = declared[i] as { kind?: string; parameters?: { type?: unknown }[] } | undefined;
-        const lambda = expression.arguments[i] as unknown as { parameters: { declaredType?: unknown }[] };
+        const callback = declared[i] as { kind?: string; parameters?: { type?: unknown; rest?: boolean }[] } | undefined;
+        const lambda = expression.arguments[i] as unknown as { parameters: { declaredType?: unknown; rest?: boolean }[] };
         if (callback?.kind === 'function')
             lambda.parameters.forEach((parameter, j) =>
             {
                 const expected = callback.parameters![j]?.type;
-                if (!parameter.declaredType && expected)
+                // (a `...rest` facing single parameters takes an array of them)
+                if (!parameter.declaredType && expected && (!parameter.rest || callback.parameters![j]!.rest))
                     parameter.declaredType = cloneWith(expected, bindings);
             });
         mono.rewrite(lambda);

@@ -289,9 +289,14 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments
     cannot be `call`ed / `apply`ed; a user function read through `any` has no `name` / `length` (a bound one is named `bound `).
   - [ ] A program that reads `.constructor` of an `any` value links every constructor intrinsic: about +89 KB and +3 s of compile time.
-  - [ ] Seen on the way, already on `main`: a `...rest` function held as a value and passed as a typed callback gets wrong arguments on a number
-    array (`var f = (...a) => a[0]; [5].map(f)` gives `undefined`), so the variadic built-ins held in a variable and passed as a callback
-    (`Number`, `String`, `Math.max`, `Math.min`) give wrong results or crash; spread into a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; `{ add: function add() {} }` does not compile.
+  - [x] A `...rest` function passed as a typed callback (2026-12-25; `[5].map(f)` gave `undefined`, `[1].map(Math.max)` crashed): a call through a
+    type without a rest parameter reads the closure's flags and packs the arguments (`statements/closure-rest.ts`); an inline `(...a) => ..` no
+    longer takes the type of the callback's first parameter; `Math.max` and static methods as values carry the flag. `src/test/selfhost/rest-callback.test.ts`.
+  - [ ] Seen on the way, already on `main`: the callbacks of the typed array methods never get the array, their last argument (`[5].map((...a) => a.length)`
+    gives 2, not 3); a function of single parameters called through a `...rest` type (`const g: (...xs: number[]) => number = (a, b) => a + b`) gets
+    the packed array as its first; a `...rest` function with more than 6 parameters before it, given fewer, reads its rest as `undefined`; spread into
+    a call of an `any` function (`h(...list)`) passes the wrong arguments; `[1, 2, undefined].join()` prints `undefined`; `{ add: function add() {} }`
+    does not compile.
 - [x] A `.js` module with a top-level function or class *and* top-level statements (or an entry point) emits `main` without a terminator (seen
   2026-12-16, fixed 2026-12-22: `main`'s body is the program scope's block; `src/test/selfhost/js-entry-point.test.ts`). Statements next to a `main`
   function run before it, at module initialisation.

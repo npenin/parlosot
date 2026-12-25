@@ -23,7 +23,7 @@ import { erasedSlotType, getActiveSemanticVariableType, getSemanticType, lowerSe
 import { ensureFunctionDeclared, emitMethodCallOn } from '../statements/vtable.js';
 import { definingStaticClass, isBoxedTypeParamName, lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { emitTruthiness } from '../../truthiness.js';
-import { closurePointer, emitFunctionValue } from '../statements/closure.js';
+import { closurePointer, emitFunctionValue, restShape } from '../statements/closure.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import { cast, fromSlot, slotType } from '../slots.js';
 import { isStructValue, structAddress } from '../value-types.js';
@@ -215,7 +215,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const implementation = (signature as { implementation?: string }).implementation;
         if (implementation && !declareRuntimeFunction(context, implementation))
             return context.reportRecoverableError(`Runtime function ${implementation} is not available`, expression.loc);
-        return context.pass(emitFunctionValue(context, implementation ?? `${className}.${method}`, returnType, parameters as { name: string; type: LLVMIRType }[]));
+        return context.pass(emitFunctionValue(context, implementation ?? `${className}.${method}`, returnType, parameters as { name: string; type: LLVMIRType }[], restShape(signature.parameters)));
     }
 
     /**

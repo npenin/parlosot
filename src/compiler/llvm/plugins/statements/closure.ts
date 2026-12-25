@@ -15,7 +15,9 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 export { bytePointer, closureStruct, closurePointer } from './closure-types.js';
 import { bytePointer, closureSize, closureStruct, closurePointer, returnKindOf, returnKindShift, parameterKindsOf } from './closure-types.js';
 export { slotName } from './closure-entry.js';
-import { cast, closureArguments, closureSignature, emitSlotEntry, slotName } from './closure-entry.js';
+export { restShape } from './closure-rest.js';
+import { cast, emitSlotEntry, slotName } from './closure-entry.js';
+import { callEntry, callEntryOneByOne, restFlag } from './closure-rest.js';
 import { closureHeader } from '../../object-header.js';
 
 export function ensureClosureType(context: LLVMCodeGenContext): void
@@ -100,7 +102,7 @@ export function emitClosure(context: LLVMCodeGenContext, concrete: { name: strin
     context.currentBlock!.instructions.push({ kind: 'store', value: env, ptr: fieldPointer(context, closure, 1, bytePointer) });
     // bit 0: a method closure; the upper bits: what it returns (see `returnKindOf`)
     // bit 1: the last parameter is a packed `...rest` array; bits 16..23: how many parameters the function declares (see `closureArity`)
-    const flags = (asMethod ? 1 : 0) + (shape?.rest ? 2 : 0) + (shape?.usesThis ? thisFlag : 0) + (shape?.explicitThis ? explicitThisFlag : 0) + returnKindOf(concrete.returnType) * 256 + (shape ? Math.min(shape.arity, 255) * 65536 : 0); // `returnKindShift` of closure-types.ts (an imported constant is not a number operand yet)
+    const flags = (asMethod ? 1 : 0) + (shape?.rest ? restFlag : 0) + (shape?.usesThis ? thisFlag : 0) + (shape?.explicitThis ? explicitThisFlag : 0) + returnKindOf(concrete.returnType) * 256 + (shape ? Math.min(shape.arity, 255) * 65536 : 0); // `returnKindShift` of closure-types.ts (an imported constant is not a number operand yet)
     if (flags)
         context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: flags, type: i32Type }, ptr: fieldPointer(context, closure, 2, i32Type) });
     const takes = parameterKindsOf(concrete.parameters.slice(1), !!shape?.rest);
@@ -126,8 +128,12 @@ export function captureSlot(context: LLVMCodeGenContext, value: LLVMIRValue): LL
     return toSlot(context, value) ?? value;
 }
 
-/** `closure(args)`: load `fn` and `env`, call `fn(env, args...)` (slots in, slot out: see `emitSlotEntry`) */
-export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], args: LLVMIRValue[], receiver?: LLVMIRValue): LLVMIRValue | undefined
+/**
+ * `closure(args)`: load `fn` and `env`, call `fn(env, args...)` (slots in, slot out: see `emitSlotEntry`). `given`: the type called
+ * through has no `...rest`, but the closure may, and packs the first `given` arguments (closure-rest.ts: those after are omitted ones);
+ * without it `args` are what the closure itself takes.
+ */
+export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], args: LLVMIRValue[], receiver?: LLVMIRValue, given?: number): LLVMIRValue | undefined
 {
     const fnField = fieldPointer(context, closure, 0, bytePointer);
     const rawFn = context.nextSSA();
@@ -171,19 +177,12 @@ export function callClosure(context: LLVMCodeGenContext, closure: LLVMIRValue, r
         const converted = parameters[i] ? convertArgument(context, arg, parameters[i]!.type) : arg;
         return isSlotType(converted.type) ? converted : toSlot(context, converted) ?? converted;
     });
-    const passed = closureArguments(context, slotArgs);
-    // every entry returns a slot, whether this call wants it or not (on wasm the signature of an indirect call is checked)
+    const fn: LLVMIRValue = { kind: 'ssa', name: rawFn, type: bytePointer };
+    const register = given !== undefined
+        ? callEntryOneByOne(context, fn, environment, closureFlags(context, closure), slotArgs, given)
+        : callEntry(context, fn, environment, slotArgs);
     const slotReturn = slotType;
-    const functionType = { kind: 'function' as const, returnType: slotReturn, parameters: closureSignature };
-    const callee = cast(context, 'bitcast', { kind: 'ssa', name: rawFn, type: bytePointer }, { kind: 'ptr', to: functionType });
-    // (named also when unwanted: the call takes a register number)
-    const register = context.nextSSA();
-    const result = returnType.kind === 'void' ? undefined : register;
-    context.currentBlock!.instructions.push({
-        kind: 'call', result: register,
-        func: { kind: 'ssa', name: (callee as { name: string }).name, type: callee.type },
-        args: [environment, ...passed], type: slotReturn,
-    });
+    const result = returnType.kind === 'void' ? undefined : (register as { name: string }).name;
     if (result && boxingEnabled(context) && isValuePointer(returnType))
     {
         // the signature says `any` but the closure may be the implementation of a more precise one (`parse(..)` of a plugin returns its result
@@ -309,7 +308,7 @@ export function capturedByLambdas(node: unknown, seen = new Set<object>()): Set<
  * A named function used as a value (`const f = twice`, `apply(twice, 3)`): a closure around a thunk
  * `name.__thunk(env, params...)` that forwards to the function.
  */
-export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean; usesThis?: boolean; length?: number }): LLVMIRValue
+export function emitFunctionValue(context: LLVMCodeGenContext, name: string, returnType: LLVMIRType, parameters: { name: string; type: LLVMIRType }[], shape?: { arity: number; rest: boolean; usesThis?: boolean; length?: number; unnamed?: boolean }): LLVMIRValue
 {
     const thunkName = `${name}.__thunk`;
     const thunkParameters = parameters.map((parameter, i) => ({ name: slotName(i), type: parameter.type }));
@@ -344,7 +343,7 @@ export function emitFunctionValue(context: LLVMCodeGenContext, name: string, ret
         }
     }
     const create = () => emitClosure(context, { name: thunkName, returnType, parameters: [{ name: '__env', type: bytePointer }, ...thunkParameters] }, [], false, shape);
-    if (!shape)
+    if (!shape || shape.unnamed)
         return create();
     // (`Class.method` and its `$static` spelling are the function `method`)
     const declared = name.slice(name.lastIndexOf('.') + 1).replace('$static', '');

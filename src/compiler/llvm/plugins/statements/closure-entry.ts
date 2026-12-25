@@ -13,7 +13,7 @@ export const cast = (context: LLVMCodeGenContext, op: 'bitcast', value: LLVMIRVa
 };
 
 /** how many arguments have a parameter of their own in the signature of a closure (with the two others, as many as arm64 passes in registers): see `closureSignature` */
-const ownSlots = 6;
+export const ownSlots = 6;
 const extraName = '__extra';
 const undefinedSlot: LLVMIRValue = { kind: 'const-null', type: slotType };
 

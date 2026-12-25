@@ -12,7 +12,7 @@ import { isValue, i1Type, i32Type, type LLVMIRType, type LLVMIRValue } from '../
 import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineContext } from '../../../../index.js';
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { resolvePendingDeclaration } from '../../../semantic/plugins/type-inference/_pending.js';
-import { emitFunctionValue } from '../statements/closure.js';
+import { emitFunctionValue, restShape } from '../statements/closure.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { emitSingletonAccessor, isPlainClass } from '../statements/plain-class.js';
 import { builtinNameTypeOf, emitBuiltinValue } from '../builtin-values.js';
@@ -126,7 +126,7 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
         const type = getSemanticType(typeContext, expression);
         const implementation = type?.kind === 'function' ? (type as { implementation?: string }).implementation : undefined;
         const declared = implementation ? declareRuntimeFunction(context, implementation) : undefined;
-        return declared ? emitFunctionValue(context, implementation!, declared.returnType, declared.parameters) : undefined;
+        return declared ? emitFunctionValue(context, implementation!, declared.returnType, declared.parameters, restShape((type as { parameters: { rest?: boolean }[] }).parameters)) : undefined;
     }
 
     private emitIdentifier<T>(expression: ParameterExpression<T>, context: LLVMCodeGenContext): CompilerResult

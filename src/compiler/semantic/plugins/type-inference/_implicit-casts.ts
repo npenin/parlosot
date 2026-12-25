@@ -530,7 +530,7 @@ export function contextualizeLambdas<Kind>(expression: ExpressionLite | undefine
 {
     if (!expression || !targetType || depth > 4)
         return;
-    const node = expression as { type?: string; name?: unknown; operator?: string; left?: ExpressionLite; newType?: string; init?: { member?: { name?: unknown; value?: unknown }; source?: ExpressionLite }[]; parameters?: { declaredType?: Type<Kind> }[] };
+    const node = expression as { type?: string; name?: unknown; operator?: string; left?: ExpressionLite; newType?: string; init?: { member?: { name?: unknown; value?: unknown }; source?: ExpressionLite }[]; parameters?: { declaredType?: Type<Kind>; rest?: boolean }[] };
     if (node.type === 'function-declaration')
     {
         if (typeof node.name !== 'string' || !node.name.startsWith('anonymous<'))
@@ -552,8 +552,8 @@ export function contextualizeLambdas<Kind>(expression: ExpressionLite | undefine
         {
             const type = wanted[index]?.type;
             // a parameter that learns nothing (generic, `unknown`, nothing) stays unannotated: it is then an `any`.
-            // So does one facing a `...rest`: what it receives is one element or the packed array, as the call decides.
-            if (!parameter.declaredType && type && !(wanted[index] as { rest?: boolean }).rest && type.kind !== 'typeParam'
+            // So does a `...rest`, or one facing it: what it receives is one element or the packed array, as the call decides.
+            if (!parameter.declaredType && type && !parameter.rest && !(wanted[index] as { rest?: boolean }).rest && type.kind !== 'typeParam'
                 && !(type.kind === 'primitive' && ['void', 'never', 'any', 'unknown'].includes(type.name)))
                 parameter.declaredType = type;
         });
