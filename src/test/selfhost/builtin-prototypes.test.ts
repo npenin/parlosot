@@ -72,10 +72,10 @@ describe('Object.prototype', () =>
     it('names the kind of its receiver', () =>
         assert.deepStrictEqual(javascript(`
     const text = Object.prototype.toString;
+    const list = [undefined, null, true, 1, "s", [], {}, function () {}, new Error("e"), /a/, new Map(), new Set(), Symbol("s"), new Date(0), Math, JSON];
     let found = "";
-    function add(x) { found += text.call(x).slice(8, -1) + " "; }
-    add(undefined); add(null); add(true); add(1); add("s"); add([]); add({}); add(function () {});
-    add(new Error("e")); add(/a/); add(new Map()); add(new Set()); add(Symbol("s")); add(new Date(0)); add(Math); add(JSON);
+    for (let i = 0; i < list.length; i++)
+        found += text.call(list[i]).slice(8, -1) + " ";
     console.log(found.trim());
     const own = {};
     own[Symbol.toStringTag] = "Mine";

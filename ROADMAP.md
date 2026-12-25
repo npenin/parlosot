@@ -306,8 +306,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] Not yet: no value has them on its chain, so a property added there is not seen; the other prototypes; `Object.prototype.toString` gives
     `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`, `__defineGetter__` and the like are refused by name;
     an alias (`const O = Object; O.prototype`) reads the object only after `Object.prototype` was evaluated, and throws a clear error before that.
-  - [ ] Seen on the way, older: an array literal of mixed values loses what a built-in or native object is
-    (`[1, Math][1]` is a number, `[/a/, 1][0] instanceof RegExp` false, a `Map`, `Set` or `Symbol` there is a plain object); `xs.join()` on an untyped `[]` that took `any` values does
+  - [x] An array literal of mixed values keeps what each element is (2026-12-25): `[1, Math][1]`, `[/a/, 1][0] instanceof RegExp`, also spread into one.
+    `src/test/selfhost/mixed-array-values.test.ts`.
+  - [ ] A native object (`RegExp`, `Map`, `Set`, `Symbol`) stored as its own type and read through a union is a plain object there: a `RegExp[]` (or `[/a/]`)
+    passed or returned as `(string | RegExp)[]`, `a.push(...regexps)`, `f(...regexps)` into `any[]`, `concat`, a `Map<string, string | RegExp>` value.
+  - [ ] Seen on the way, older: `xs.join()` on an untyped `[]` that took `any` values does
     not compile; `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
     `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments

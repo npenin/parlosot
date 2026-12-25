@@ -11,6 +11,7 @@ import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { LLVMEmitPlugin, type CompilerResult, type ILLVMEmitPlugin } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
+import { mixedElementsOf, mixedSlot, type MixedElements } from './mixed-elements.js';
 import { cast, fromSlot, slotSize, slotType, toSlot } from '../slots.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { boxValue, boxingEnabled, isValuePointer, valuePointer } from '../value-emit.js';
@@ -307,7 +308,7 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
     }
 
     /** a literal with a spread, built by appending: the array, or what stopped it */
-    private emitAppendedLiteral(expression: Located & NewExpression<any>, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, loweredElementType: LLVMIRType, mixedElements: boolean, semanticType: Type<any> | undefined): LLVMIRValue | CompilerResult
+    private emitAppendedLiteral(expression: Located & NewExpression<any>, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, loweredElementType: LLVMIRType, mixed: MixedElements | undefined): LLVMIRValue | CompilerResult
     {
         const result = emitArrayValues(context, [], loweredElementType);
         for (const entry of expression.init)
@@ -319,19 +320,10 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             if (!emitted?.success || !emitted.output || !isValue(emitted.output))
                 return context.reportRecoverableError('Array element did not produce an LLVM value', expression.loc);
             if (isSpread)
-                emitAppendAll(context, result, emitted.output, loweredElementType);
-            else if (mixedElements)
-            {
-                // elements of different types are slots, as in a literal without a spread: a number is a double first
-                let element = emitted.output;
-                const isBooleanElement = (element.type as { kind: string }).kind === 'i1';
-                const absent = element as { undefinedLiteral?: boolean };
-                const unionHasNumber = semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union'
-                    && (semanticType.typeArgs[0] as { members: { kind: string; name?: string }[] }).members.some(member => member.kind === 'primitive' && member.name === 'number');
-                if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
-                    element = coerceNumeric(element, f64Type, context) ?? element;
-                emitArrayPush(context, result, [toSlot(context, element) ?? element], loweredElementType);
-            }
+                emitAppendAll(context, result, emitted.output, loweredElementType, (mixed?.values || isValuePointer(loweredElementType)) ? { mixed: mixed ?? mixedElementsOf(undefined, true), elementType: spreadElementType(valueNode, context) } : undefined);
+            // elements of different types are slots, as in a literal without a spread
+            else if (mixed)
+                emitArrayPush(context, result, [mixedSlot(context, emitted.output, mixed).slot], loweredElementType);
             else
                 emitArrayPush(context, result, [coerceElement(context, emitted.output, loweredElementType)], loweredElementType);
         }
@@ -364,7 +356,7 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
         // `[...a, 1]`: appended into an array first, which the class then copies (`TypedArray.fromValues`)
         if (expression.init.some(entry => (entry.source as { type?: string }).type === 'spread'))
         {
-            const appended = this.emitAppendedLiteral(expression, context, walker, element.native, false, undefined);
+            const appended = this.emitAppendedLiteral(expression, context, walker, element.native, undefined);
             if ('success' in appended)
                 return appended;
             return context.pass(call('fromValues', { name: 'items', type: appended.type }, appended));
@@ -423,16 +415,17 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
         // `["x", 5]`: elements of different types (an unlowerable union) are stored as slots, the layout of a tuple
         // a literal built for `any` holds boxes, however mixed its elements are
         const boxed = !!(expression as { boxedElements?: boolean }).boxedElements && boxingEnabled(context);
-        const mixedElements = !boxed && (semanticType?.kind === 'tuple' || semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union' && !elementType);
+        const isMixed = !boxed && (semanticType?.kind === 'tuple' || semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union' && !elementType);
+        const mixed = isMixed ? mixedElementsOf(semanticType?.kind === 'typeRef' ? semanticType.typeArgs?.[0] : undefined, !!lowerableElementType && semanticType?.kind !== 'tuple') : undefined;
         const isVoidElement = (inferredElementType as { kind: string }).kind === 'void';
         const loweredElementType = boxed ? valuePointer
-            : mixedElements || isVoidElement ? bytePointer : inferredElementType;
+            : mixed || isVoidElement ? bytePointer : inferredElementType;
         const elementSize = sizeOfElement(loweredElementType);
 
         // `[...xs, 1, ...ys]`: built by appending
         if (expression.init.some(entry => (entry.source as { type?: string }).type === 'spread'))
         {
-            const appended = this.emitAppendedLiteral(expression, context, walker, loweredElementType, mixedElements, semanticType);
+            const appended = this.emitAppendedLiteral(expression, context, walker, loweredElementType, mixed);
             return 'success' in appended ? appended : context.pass(appended);
         }
 
@@ -468,7 +461,7 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
             ptr: lengthField,
         });
         // (an empty literal is described where it becomes `any`, once its element type matters)
-        const kinds = mixedElements || !expression.init.length ? 0 : arrayKindsOf(slotKind(loweredElementType));
+        const kinds = mixed || !expression.init.length ? 0 : arrayKindsOf(slotKind(loweredElementType));
         if (kinds)
             context.currentBlock!.instructions.push({ kind: 'store', value: { kind: 'const-int', value: kinds, type: i32Type }, ptr: emitFieldPointer(context, typedInstance, 2, i32Type) });
         // mixed slots that say what they are (boxes, plain objects, strings, numbers) are read as they are, seen as `any`
@@ -489,24 +482,15 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                 if (lowered?.kind === 'native')
                     tupleElement = coerceNumeric(tupleElement, lowered.native, context) ?? tupleElement;
             }
-            // `["z", 4]` without a tuple annotation: a `number` member of the union means numeric values are doubles
-            let unionHasNumber = false;
-            if (mixedElements && semanticType?.kind === 'typeRef' && semanticType.typeArgs?.[0]?.kind === 'union')
-                for (const unionMember of (semanticType.typeArgs[0] as { members: { kind: string; name?: string }[] }).members)
-                    if (unionMember.kind === 'primitive' && unionMember.name === 'number')
-                        unionHasNumber = true;
-            // (an absent element is no number: converting it would make it NaN)
-            const absent = tupleElement as { undefinedLiteral?: boolean; nullLiteral?: boolean };
-            // (a boolean next to a number stays a boolean: `[2, true]` is not `[2, 1]`)
-            const isBooleanElement = (tupleElement.type as { kind: string; bits?: number }).kind === 'i1';
-            if (unionHasNumber && !absent.undefinedLiteral && !isBooleanElement)
-                tupleElement = coerceNumeric(tupleElement, f64Type, context) ?? tupleElement;
-            // a slot read as a value tells `null` from `undefined`
-            if (mixedElements && absent.nullLiteral && boxingEnabled(context))
-                tupleElement = boxValue(context, tupleElement) ?? tupleElement;
-            if (mixedElements && !slotSpeaksForItself(tupleElement.type))
-                opaque = true;
-            const item = mixedElements ? toSlot(context, tupleElement) ?? tupleElement : coerceElement(context, itemResult.output, loweredElementType);
+            let item: LLVMIRValue;
+            if (mixed)
+            {
+                const stored = mixedSlot(context, tupleElement, mixed);
+                item = stored.slot;
+                opaque ||= stored.opaque;
+            }
+            else
+                item = coerceElement(context, itemResult.output, loweredElementType);
             storeElement(context, data, { kind: 'const-int', value: index, type: i32Type }, item);
         }
         // (one bare word among them, and the slots say nothing about themselves: seen as `any` they read as opaque pointers, which nothing follows)
@@ -602,8 +586,17 @@ export function emitArrayPush(
     return length;
 }
 
+/** what the elements of the spread array `node` lower to, `undefined` when that is not known */
+function spreadElementType(node: LocatedASTNode, context: LLVMCodeGenContext): LLVMIRType | undefined
+{
+    const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext;
+    const element = arrayElementOf(getSemanticType(typeContext, node) as never) as Type<any> | undefined;
+    const lowered = element && element.kind !== 'typeParam' ? lowerSemanticType(element, typeContext) : undefined;
+    return lowered?.kind === 'native' ? lowered.native : undefined;
+}
+
 /** `dest.push(...source)`: appends every element of the array `source` to `dest` (inline loop) */
-export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRValue, source: LLVMIRValue, elementType: LLVMIRType): void
+export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRValue, source: LLVMIRValue, elementType: LLVMIRType, into?: { mixed: MixedElements; elementType: LLVMIRType | undefined }): void
 {
     // an `i32[]` holds its elements raw: `values()` hands them out as an array
     if (source.type.kind === 'ptr' && isTypedArrayStruct(source.type.to))
@@ -626,8 +619,9 @@ export function emitAppendAll(context: LLVMCodeGenContext, destination: LLVMIRVa
     const inRange = ssa(i1Type);
     instructions().push({ kind: 'icmp', result: inRange.name, type: i32Type, cond: 'slt', left: index.value, right: length.value });
     instructions().push({ kind: 'condbr', condition: inRange.value, thenLabel: bodyLabel, elseLabel: endLabel }, { kind: 'label', text: bodyLabel });
-    const element = loadElement(context, dataRaw.value, index.value, elementType);
-    emitArrayPush(context, destination, [element], elementType);
+    // (into a literal of mixed values, an element is stored as what the array it comes from holds)
+    const element = loadElement(context, dataRaw.value, index.value, into?.elementType ?? elementType);
+    emitArrayPush(context, destination, [into?.elementType ? mixedSlot(context, element, into.mixed).slot : element], elementType);
     const next = ssa(i32Type);
     instructions().push({ kind: 'binop', op: 'add', result: next.name, type: i32Type, left: index.value, right: { kind: 'const-int', value: 1, type: i32Type } });
     instructions().push({ kind: 'store', value: next.value, ptr: indexSlot.value }, { kind: 'br', label: condLabel }, { kind: 'label', text: endLabel });

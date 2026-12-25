@@ -73,7 +73,6 @@
  "src/compiler/llvm/plugins/ownership/owned-array.ts 'splice' (method)": 1,
  "src/compiler/llvm/plugins/ownership/owned-array.ts 'unshift' (method)": 1,
  "src/compiler/llvm/plugins/parser/array-emit.ts 'length' (method)": 3,
- "src/compiler/llvm/plugins/parser/array-emit.ts 'number' (type)": 2,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'Array' (runtime class)": 4,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'Object' (runtime class)": 6,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'any' (type)": 4,
