@@ -17,7 +17,8 @@ import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProp
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { mentionsUndescribed, readCallee } from '../statements/callee-emit.js';
-import { definingRegisteredClass, definingStaticClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
+import { staticMethodSymbol } from '../statements/static-method-symbol.js';
+import { definingRegisteredClass, lookupRegisteredAlias, lookupRegisteredClass, lookupTypeAliasParams } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { substituteTypeParams } from '../../../semantic/plugins/type-inference/_type-match.js';
 import { CallExpression } from '../../../../parser/expressions/call-expression.js';
 import { emitPrototypeOperation } from './object-prototype-emit.js';
@@ -753,11 +754,8 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         const argValues: LLVMIRValue[] = [];
         if (staticClassName)
         {
-            // a static method that shares its name with an instance method of the same class is emitted as `Class.name$static`
             const named = lookupRegisteredClass(staticClassName);
-            const staticOwner = named && definingStaticClass(named, methodName);
-            const clashes = staticOwner?.native === false && staticOwner.instanceType.kind === 'object' && staticOwner.instanceType.properties.has(methodName) && staticOwner.staticType.kind === 'object' && staticOwner.staticType.properties.has(methodName);
-            emittedMethodName = `${staticOwner?.name ?? staticClassName}.${methodName}${clashes ? '$static' : ''}`;
+            emittedMethodName = named ? staticMethodSymbol(named, methodName) : `${staticClassName}.${methodName}`;
         }
         if (sourceValue && expression.source)
         {

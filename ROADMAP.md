@@ -294,7 +294,18 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   one value per module. `src/test/selfhost/class-values.test.ts`.
 - [x] Inherited static members (2026-12-16): `Derived.describe()` resolves to the declaring class. `this` there is the *declaring* class, where
   JavaScript gives the class the call went through (accepted; `src/test/selfhost/static-this.test.ts` shows it).
-- [ ] `super` in a static method is an error.
+- [x] `super` in a static member (2026-12-25): `super.m(..)`, `super.x` and `super.getter` are the parent's static members, inherited ones included, in methods,
+  accessors, arrows, static fields and blocks, plain and native classes. `super` is renamed to the parent before inference, as `this` is to the
+  declaring class (`_static-receivers.ts`). Refused: no parent, `super()`, a parent member that is only an instance one, a parameter or variable
+  named like the parent, `super.x = ..` (JavaScript writes to the class the member runs for). Also fixed: a static method named like an
+  inherited instance method did not link (`B.m$static`), one hidden by an instance method of a class between got that method's type, and
+  `const f = A.m` took the instance method of the same name. test262, 307 files on `super` and static members: pass 18 → 24, none lost.
+  `src/test/selfhost/static-super*.test.ts`.
+  - [ ] Gaps seen on the way, all there without `super` too: `A.m()` where `m` is only an instance method compiles and calls it; `A[key]` with a key known at
+    run time is "Cannot set type"; a class static block that assigns an unannotated static field in `.js` is "Could not determine the type of property";
+    `[...B.gen()][0]` on a generator crashes in `.js`; `class B extends ns.A` does not resolve; a parameter named like the class hides what `this` means in a
+    static member; `super.x` (not a call) in an instance method is "Could not infer type for 'super'";
+    `super` in a class that extends nothing is refused where JavaScript reads `Function.prototype` / `Object.prototype`.
 - [x] Built-ins as values, stage 2 (2026-12-20): `Math`, `JSON`, `Reflect`, `parseInt`, `parseFloat`, `isNaN`, `isFinite`, `Number`, `Object`,
   `Function`, `Array`, `String`, `Boolean`, `Symbol`, `BigInt`, `RegExp`, `Map`, `Set`, `WeakMap`, `WeakSet` and their statics are values (dialect
   intrinsics, built on first use, one per program); `constructor`, `instanceof`, run-time `call` / `apply` / `bind`. Written calls compile as before;
@@ -553,6 +564,10 @@ drop it here if it already passes.
     - [ ] A native object, a `Map` or a `Set` stored in a `Map<.., any>` or a `Set<any>` is stored without what it is (`Value.toSlot`, so that keys keep their
       identity). With `const m = new Map<string, any>(); m.set('k', new Set<string>(['a']))`, `(m.get('k') as Has).has('a')` is a `TypeError`; in Node it is true.
     - [ ] An element of a `Token[]` read as `any` has no known names: `(tokens as any)[0].value` is `undefined`, not a `TypeError` (older).
+      Through an object type it is the other way round: a member the class does NOT have is a `TypeError` where Node gives `undefined`, as the names are not known
+      (`refuseUnknown`, structural.tsn). `native class Leaf { type = "leaf" }`, `class Plain { kids: Leaf[] }`: `const r = p as Record<string, unknown>;
+      (r['kids'] as unknown[]).forEach(k => (k as Record<string, unknown>)['source'])` throws; the same for a value out of a `Map<string, any>`; a field, or an
+      array literal passed directly, is right. It broke the self-compiled compiler once (2026-12-25, `_static-receivers.ts`); code that walks the AST loops over `Object.keys`.
     - [ ] `Object.keys` and `JSON.stringify` find nothing in a native object (older).
     - [x] A getter or a setter declared in an interface is a property of it: the parser left them out, so `in` took such an interface out of a union.
     - [ ] `===` between two equal strings held as `{ length: number }` compares their addresses.

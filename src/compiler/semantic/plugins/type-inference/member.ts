@@ -13,7 +13,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { isClassValue, classValueOf, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
-import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, OBJECT_SUFFIX, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
+import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, OBJECT_SUFFIX, definingStaticClass, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
 import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
 import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
@@ -684,7 +684,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                             return undefined as unknown as Type<any>;
                         }
                     }
-                    let currentType: ClassType<any> | TypeReference<any> | undefined = sourceType;
+                    let currentType: ClassType<any> | TypeReference<any> | undefined = isStaticAccess && typeof member === 'string' ? definingStaticClass(sourceType, member) : sourceType;
                     do
                     {
                         if (isStaticAccess)

@@ -77,7 +77,7 @@
  "src/compiler/llvm/plugins/parser/call-emit.ts 'Object' (runtime class)": 6,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'any' (type)": 4,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'null' (type)": 3,
- "src/compiler/llvm/plugins/parser/call-emit.ts 'object' (type)": 13,
+ "src/compiler/llvm/plugins/parser/call-emit.ts 'object' (type)": 11,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'string' (type)": 1,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'toString' (method)": 3,
  "src/compiler/llvm/plugins/parser/call-emit.ts 'undefined' (type)": 3,
