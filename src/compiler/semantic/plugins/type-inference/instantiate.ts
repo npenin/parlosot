@@ -13,6 +13,7 @@ import { memberTypeOf } from './member.js';
 import { bindTypeParams } from './call.js';
 import { needsClassSpecialization, specializeInstantiatedClass } from './_generic-calls.js';
 import { noteRestParameter } from './_call-spreads.js';
+import { spreadIntoParameters } from '../../../plugins/ecmascript-base/spread-into-parameters.js';
 import { resolveTypeReference, collectionAsArray, contextualizeObjectLiteral } from './_implicit-casts.js';
 import { substituteTypeParams } from './_type-match.js';
 import { findClassDeclaration, lookupTypeAliasParams } from './_inheritance.js';
@@ -137,6 +138,11 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
             for (let argumentIndex = 0; argumentIndex < expression.callExpression.arguments.length; argumentIndex++)
                 if (functionMembersNeedingContext(expression.callExpression.arguments[argumentIndex]!))
                     lateArguments.push(argumentIndex);
+            const own = typeof constructedName === 'string' ? context.lookupVariable(constructedName)?.type : undefined;
+            const ownParameters = own?.kind === 'class' && !(own as { native?: unknown }).native ? findClassDeclaration(context, own.name)?.constructor?.parameters ?? [] : undefined;
+            const listed = spreadIntoParameters(expression as never, expression.callExpression, ownParameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+            if (listed)
+                return context.pass(listed as ASTNode as LocatedASTNode);
             for (let i = 0; i < expression.callExpression.arguments.length; i++)
             {
                 if (lateArguments.includes(i))

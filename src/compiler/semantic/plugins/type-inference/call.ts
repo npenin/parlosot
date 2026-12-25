@@ -1,12 +1,10 @@
 import { NewExpression } from '../../../../parser/expressions/new-expression.js';
 import { copyPatternSource } from './instantiate.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
-import { builtInType, type ParamDescriptor } from './_types.js';
 import { markElementArgument } from './_structural.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import type { TypeInferenceContext } from '../type-inference.js';
-import type { TypeInferenceAnalyzer } from '../type-inference.js';
+import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
 import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
@@ -30,15 +28,15 @@ import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import { calledMember } from './_builtin-members.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { spreadIntoParameters } from '../../../plugins/ecmascript-base/spread-into-parameters.js';
 import { expandTupleSpreads, noteRestParameter } from './_call-spreads.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
 import { bindAliasParam, findClassDeclaration, resolveClassType, lookupTypeAliasParams, lookupRegisteredAlias } from './_inheritance.js';
 import { resolveDeclared } from './interface.js';
 import { resolveImportedFunction } from './class.js';
 import { rewriteCallAndBind } from './_function-methods.js';
-import { isClassValue, arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType, i32 as nativeI32 } from './_types.js';
+import { builtInType, type ParamDescriptor, isClassValue, arrayElementOf, numberType, anyType, ArrayClassType, booleanType, stringType, unknownType, voidType, i32 as nativeI32 } from './_types.js';
 import type { ClassDeclaration } from '../../../../parser/statements/index.js';
-
 
 const smallNumberKinds = new Set(['i8', 'i16', 'i32', 'u8', 'u16', 'u32', 'float', 'double']);
 
@@ -598,6 +596,9 @@ export class TypeInferenceCallExpressionWalkerPlugin
 
             // A lambda whose parameters carry no annotation takes them from the callee's callback parameter
             // (`xs.map(x => x * 2)`); it is inferred after the other arguments, which may bind type parameters.
+            const listed = spreadIntoParameters(expression, expression, calleeSignature(expression, context, previous)?.parameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+            if (listed)
+                return context.pass(listed as ASTNode as LocatedASTNode);
             const contextual: number[] = [];
             for (let argumentIndex = 0; argumentIndex < expression.arguments.length; argumentIndex++)
                 if (awaitsParameterTypes(expression.arguments[argumentIndex]!))
@@ -997,6 +998,9 @@ function inferSuperCall(expression: Located & CallExpression<any, any>, context:
 
     const baseDecl = findClassDeclaration(context, base.name) as (Located & ClassDeclaration<Type<any>>) | undefined;
     const parameters = baseDecl?.constructor?.parameters ?? [];
+    const listed = spreadIntoParameters(expression, expression, parameters, context, node => augmentResults(context, walker.inferType(node, context, walker)));
+    if (listed)
+        return context.pass(listed as ASTNode as LocatedASTNode);
     // `class B extends A<X>`: bind A's type parameters to X so a generic callback parameter gets concrete types
     const selfDecl = findClassDeclaration(context, self.name);
     const extendsNode = selfDecl?.extends as unknown as { typeParams?: Type<any>[]; typeArgs?: Type<any>[] } | undefined;
@@ -1104,7 +1108,6 @@ function specializeGenericCall(fn: FunctionType<any>, expression: CallExpression
     return specializeFunction(fn, fn.typeParams.map(param => bindings.get(param.name) ?? (param.constraint ?? unknownType)));
 }
 
-
 /** the array `type` without the elements an `Array.isArray` passed as the filter rejects */
 function guardedElements(type: Type<any>): Type<any>
 {
@@ -1149,9 +1152,6 @@ function calleeSignature(expression: CallExpression<any, any>, context: TypeInfe
     const member = memberTypeOf(sourceType, method, context, expression.loc!, isStaticAccess);
     return member?.kind === 'function' ? member : undefined;
 }
-
-
-
 
 /** a union listing the same type several times is that type */
 function oneOf(type: Type<any>): Type<any>

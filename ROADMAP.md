@@ -444,9 +444,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] In JavaScript, `f('x', ...[1, 2])` and `f('x', 1)` with `function f(...a)` gave wrong values or did not build: an unwritten rest parameter was
     typed as one `any`, and is an `any[]` now (`_unwritten-parameter.ts`, 2026-12-25).
   - [x] `f(...x)` and `o.f(...x)` with `f` or `o` held as `any` passed the array as one argument (`AnyMembers.spread`; at most 8 arguments, as `apply`).
-  - [ ] Older: in JavaScript,
-    a spread into parameters that are no rest gives wrong values without a word (`k(...[1, 2])` with `function k(x, y)` gives x = `1,2`); `f.apply(null, xs)` of a function of the
-    same `.js` file does not compile.
+  - [x] In JavaScript, a spread into parameters that are no rest gave wrong values (`k(...[1, 2])` with `function k(x, y)` gave x = `1,2`): the
+    arguments go in one list the parameters read (`spread-into-parameters.ts`, 2026-12-25). In typed code it is still refused or wrong.
   - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.
   - [x] `Uint8Array`, the six other typed arrays that work, and `ArrayBuffer` are values with a prototype (2026-12-25, `intrinsic-typed-arrays.tsn`, `prototype-typed-arrays.tsn`, `any-typed-array-prototypes.test.ts`):
     `new C(3)`, `instanceof`, `x.constructor`, `Object.getPrototypeOf`, and the constructor and prototype they all inherit from.
@@ -617,7 +616,7 @@ drop it here if it already passes.
 
 - [ ] A method read through an interface-typed value does not find a class field. An `instanceof` narrowing stays on the variable afterwards.
 - [ ] `Array.isArray` is static. `typeof x === 'function'` on an `any` is static.
-- [ ] A computed key in a spread literal; destructuring defaults; a call spread into non-rest parameters.
+- [ ] A computed key in a spread literal; destructuring defaults; in typed code, a call spread into non-rest parameters.
 - [ ] `o[key]` on an `any` compiles to pointer arithmetic; indexed access on a boxed `any` needs `Value.indexAt`.
 - [ ] Indexed-access types (`X['tokens']`) are not resolved natively.
 - [ ] `new Set([x])` / `new Map([[k, v]])` with iterable arguments; iterator helpers on Map, Set and `Object.entries`.
