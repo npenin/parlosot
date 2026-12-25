@@ -357,8 +357,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] Seen on the way, older: calling a method of a `RegExp` held as `any` throws (`r.test("b")`); a write past the end of a typed array is lost
     (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
   - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write of a typed array to it goes outside its elements.
-  - [ ] Iteration, older: `yield` inside a `for..of` over an `any` that is no array or string gives `undefined` without end (`generator-lowering.ts` walks it by
-    `length`); `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable
+  - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).
+  - [ ] Iteration, older: `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable
     (`for (const n of xs) fs.push(() => n)`); `for..of` over a value typed `string` does not compile; nor does `x[Symbol.iterator]()` on an `any`.
   - [ ] Seen on the way, older: `new Uint8Array([250, 5])` (and the other typed arrays) reads the array as if it were an `ArrayBuffer`;
     `if (++i > 4)` does not compile (`++` is given the comparison).

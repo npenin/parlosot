@@ -1,7 +1,7 @@
 import { nextInModule } from '../../../../pipeline/module-counters.js';
 import type { ForOfStatement } from '../../../../parser/statements/index.js';
 import type { Located } from '../../../../shared/extensions.js';
-import { i1Type, i8Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { i1Type, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { CompilerResult, LLVMEmitPlugin } from '../../emit-plugin.js';
 import { callBoxRuntime, valuePointer } from '../value-emit.js';
@@ -20,7 +20,7 @@ export function emitForOfAny(statement: Located & ForOfStatement, iterable: LLVM
         context.registerVariable({ name, type: { kind: 'native', native: valuePointer }, mutable: true, exported: false });
         const variableSlot: LLVMIRValue = { kind: 'ssa', name: context.getVariableSSA(name)!, type: { kind: 'ptr', to: valuePointer } };
 
-        const walk = callBoxRuntime(context, 'AnyIteration.begin', [iterable], pointerType);
+        const walk = callBoxRuntime(context, 'AnyIteration.begin', [iterable], valuePointer);
         block.instructions.push({ kind: 'br', label: condLabel }, { kind: 'label', text: condLabel });
         const more = callBoxRuntime(context, 'AnyIteration.advance', [walk], i1Type);
         block.instructions.push({ kind: 'condbr', condition: more, thenLabel: bodyLabel, elseLabel: endLabel }, { kind: 'label', text: bodyLabel });
@@ -51,5 +51,3 @@ export function emitForOfAny(statement: Located & ForOfStatement, iterable: LLVM
         }
     }
 }
-
-const pointerType: LLVMIRType = { kind: 'ptr', to: i8Type };

@@ -37,7 +37,13 @@ export class AnyIteration
         this.current = undefined;
     }
 
-    static begin(value: any): AnyIteration
+    /** the walk of `value`, as an `any`: a generator keeps it from one `yield` to the next (generator-for-of.ts) */
+    static begin(value: any): any
+    {
+        return Value.fromPointer(6, AnyIteration.over(value) as ptr) as any;
+    }
+
+    private static over(value: any): AnyIteration
     {
         const tag = Value.tagOf(value as Value);
         const name = ObjectRuntime.keyOf("__iterator" as unknown as Value);
@@ -67,8 +73,9 @@ export class AnyIteration
     }
 
     /** goes to the next element; false when there is none */
-    static advance(walk: AnyIteration): boolean
+    static advance(held: any): boolean
     {
+        const walk = Value.toPointer(held as Value) as AnyIteration;
         const index = walk.index;
         if (walk.tag === 8)
         {
@@ -109,9 +116,9 @@ export class AnyIteration
         return true;
     }
 
-    static element(walk: AnyIteration): any
+    static element(held: any): any
     {
-        return walk.current;
+        return (Value.toPointer(held as Value) as AnyIteration).current;
     }
 
     private static notIterable(value: any): TypeError

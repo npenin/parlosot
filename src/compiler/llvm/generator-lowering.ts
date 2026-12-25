@@ -12,6 +12,7 @@
  */
 import { Parser, ParseContext, StringCursor } from '../../parser/parser.js';
 import type { CompilationOptions } from '../types.js';
+import { forOfSteps } from './generator-for-of.js';
 import { irKind } from '../../llvm-adapter/llvm-ir-ast.js';
 
 type Node = Record<string, any>;
@@ -660,41 +661,19 @@ class StateMachine
     private forOf(node: Node): void
     {
         this.extract(node, 'iterable');
-        const iterable = node['iterable'];
-        const iterableType = this.types.getType(iterable);
-        const element = node['elementType'];
-        const name = node['variable'] as string;
-        const id = this.temporaries++;
-        this.hoist(name, element, node);
-        const iterator = iterableType?.kind === 'class' && iterableType.native === false && iterableType.name !== 'Array' ? iterableType.instanceType.properties.get('__iterator')?.type : undefined;
-        const source = `__source${id}`, index = `__index${id}`;
-        this.hoist(source, iterator?.returnType ?? iterableType, node);
+        this.hoist(node['variable'], node['elementType'], node);
         const test = this.newState(), body = this.newState(), increment = this.newState(), after = this.newState();
-        if (iterator)
-            this.add(statement(this.options, `${source} = __E.__iterator();`, iterable));
-        else
-        {
-            this.hoist(index, { kind: 'primitive', name: 'number' }, node);
-            this.add(this.assign(source, iterable), statement(this.options, `${index} = 0;`));
-        }
+        const steps = forOfSteps(node, this.types.getType(node['iterable']), this.temporaries++, after, (text, expression) => statement(this.options, text, expression));
+        for (const local of steps.hoisted)
+            this.hoist(local.name, local.type, node);
+        this.add(...steps.begin);
         this.goto(test);
         this.current = test;
-        if (iterator)
-            this.add(
-                statement(this.options, `const __result${id} = ${source}.next();`),
-                statement(this.options, `if (__result${id}.done) { __state = ${after}; continue __dispatch; }`),
-                statement(this.options, `${name} = __result${id}.value;`),
-                this.jump(body));
-        else
-            this.add(
-                statement(this.options, `if (${index} >= ${source}.length) { __state = ${after}; continue __dispatch; }`),
-                statement(this.options, `${name} = ${source}[${index}];`),
-                this.jump(body));
+        this.add(...steps.test, this.jump(body));
         this.current = -1;
         this.loop(node, body, { breakTo: after, continueTo: increment }, increment);
         this.current = increment;
-        if (!iterator)
-            this.add(statement(this.options, `${index} = ${index} + 1;`));
+        this.add(...steps.increment);
         this.goto(test);
         this.current = after;
     }
