@@ -10,7 +10,7 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
-import { callClosure, closureFlags, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
+import { callClosure, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { emitVirtualCall, ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
 import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps, isFunctionValue } from '../statements/plain-class.js';
@@ -162,53 +162,10 @@ const objectAttributeFunctions = new Set(['defineProperty', 'getOwnPropertyDescr
  */
 export function emitAnyFunctionCall(context: LLVMCodeGenContext, closure: LLVMIRValue, returnType: LLVMIRType, given: LLVMIRValue[], receiver?: LLVMIRValue): LLVMIRValue | undefined
 {
-    const instructions = () => context.currentBlock!.instructions;
     // the callee was compiled for its parameter types: each argument is checked against what the closure says it takes
     const args = dynamicChecks(context) ? given.map((value, index) => callBoxRuntime(context, 'AnyMembers.argument',
         [asPointer(context, closure, bytePointer), { kind: 'const-float', value: index, type: f64Type }, value], valuePointer)) : given;
-    const positional = (): LLVMIRValue | undefined =>
-        callClosure(context, closure, returnType, args.map((_, i) => ({ name: slotName(i), type: valuePointer })), args, receiver, args.length);
-    // (only a boxed result can be merged from several calls)
-    if (!isValuePointer(returnType))
-        return positional();
-
-    const slot = context.nextSSA();
-    instructions().push({ kind: 'alloca', result: slot, type: valuePointer });
-    const slotPointer: LLVMIRValue = { kind: 'ssa', name: slot, type: { kind: 'ptr', to: valuePointer } };
-    const flags = closureFlags(context, closure);
-    const restBit = context.nextSSA();
-    instructions().push({ kind: 'binop', op: 'and', result: restBit, type: i32Type, left: flags, right: { kind: 'const-int', value: 2, type: i32Type } });
-    const isRest = context.nextSSA();
-    instructions().push({ kind: 'icmp', result: isRest, type: i32Type, cond: 'ne', left: { kind: 'ssa', name: restBit, type: i32Type }, right: { kind: 'const-int', value: 0, type: i32Type } });
-    const restLabel = context.nextLabel('anycall_rest'), plainLabel = context.nextLabel('anycall_plain'), endLabel = context.nextLabel('anycall_end');
-    instructions().push({ kind: 'condbr', condition: { kind: 'ssa', name: isRest, type: { kind: 'i1' } }, thenLabel: restLabel, elseLabel: plainLabel }, { kind: 'label', text: restLabel });
-
-    // the parameter count is in bits 16..23 of the flags: the packed array is its last one
-    const shifted = context.nextSSA();
-    instructions().push({ kind: 'binop', op: 'udiv', result: shifted, type: i32Type, left: flags, right: { kind: 'const-int', value: 65536, type: i32Type } });
-    const arity = context.nextSSA();
-    instructions().push({ kind: 'binop', op: 'and', result: arity, type: i32Type, left: { kind: 'ssa', name: shifted, type: i32Type }, right: { kind: 'const-int', value: 255, type: i32Type } });
-    for (let fixed = 0; fixed <= args.length; fixed++)
-    {
-        const matches = context.nextSSA();
-        instructions().push({ kind: 'icmp', result: matches, type: i32Type, cond: 'eq', left: { kind: 'ssa', name: arity, type: i32Type }, right: { kind: 'const-int', value: fixed + 1, type: i32Type } });
-        const caseLabel = context.nextLabel('anycall_pack'), nextLabel = context.nextLabel('anycall_next');
-        instructions().push({ kind: 'condbr', condition: { kind: 'ssa', name: matches, type: { kind: 'i1' } }, thenLabel: caseLabel, elseLabel: nextLabel }, { kind: 'label', text: caseLabel });
-        const packed = args.slice(0, fixed);
-        packed.push(emitArrayValues(context, args.slice(fixed), valuePointer));
-        const packedResult = callClosure(context, closure, returnType, packed.map((_, i) => ({ name: slotName(i), type: i === fixed ? bytePointer : valuePointer })), packed, receiver);
-        if (packedResult)
-            instructions().push({ kind: 'store', value: packedResult, ptr: slotPointer });
-        instructions().push({ kind: 'br', label: endLabel }, { kind: 'label', text: nextLabel });
-    }
-    instructions().push({ kind: 'br', label: plainLabel }, { kind: 'label', text: plainLabel });
-    const plainResult = positional();
-    if (plainResult)
-        instructions().push({ kind: 'store', value: plainResult, ptr: slotPointer });
-    instructions().push({ kind: 'br', label: endLabel }, { kind: 'label', text: endLabel });
-    const loaded = context.nextSSA();
-    instructions().push({ kind: 'load', result: loaded, type: valuePointer, ptr: slotPointer });
-    return { kind: 'ssa', name: loaded, type: valuePointer };
+    return callClosure(context, closure, returnType, args.map((_, i) => ({ name: slotName(i), type: valuePointer })), args, receiver, args.length);
 }
 
 /** the signature of a method that is a symbol (`this` left out) */
