@@ -287,7 +287,7 @@ for (const name of ['Int8Array', 'Int16Array', 'Uint16Array', 'Int32Array', 'Uin
 registerImplicitImport({ name: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
 // (the copy of `Map` / `Set` made for value types builds the iterator in the program's own module)
-registerImplicitImport({ name: 'CollectionIterator', from: runtimeSource('collections.tsn'), when: 'used', triggeredBy: node =>
+registerImplicitImport({ name: 'CollectionIterator', from: runtimeSource('collection-iterator.tsn'), when: 'used', triggeredBy: node =>
     (node as { type?: unknown; name?: unknown }).type === 'param' && ['Map', 'Set'].includes((node as { name?: string }).name!) });
 registerImplicitImport({ name: 'WeakMap', exportName: 'Map', from: runtimeSource('collections.tsn'), when: 'used' });
 registerImplicitImport({ name: 'WeakSet', exportName: 'Set', from: runtimeSource('collections.tsn'), when: 'used' });
