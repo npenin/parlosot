@@ -1,0 +1,95 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Object.prototype`, built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { Error, TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinObject } from './intrinsic-constructors.js';
+import { JSObject } from './js-object.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Symbol, Value } from './value.js';
+
+let objectPrototype: any;
+
+export class ObjectPrototype
+{
+    static value(): any
+    {
+        if (!objectPrototype)
+        {
+            const made: any = {};
+            objectPrototype = made;
+            Intrinsics.prototypeOf(BuiltinObject.value(), made);
+            Intrinsics.method(made, "hasOwnProperty", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "hasOwnProperty", args); }, "hasOwnProperty", 1));
+            Intrinsics.method(made, "isPrototypeOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return isPrototypeOf(self, args); }, "isPrototypeOf", 1));
+            Intrinsics.method(made, "propertyIsEnumerable", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "propertyIsEnumerable", args); }, "propertyIsEnumerable", 1));
+            Intrinsics.method(made, "toLocaleString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "toLocaleString", args); }, "toLocaleString", 0));
+            Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return "[object " + kindOf(self) + "]"; }, "toString", 0));
+            Intrinsics.method(made, "valueOf", Intrinsics.named(function (...args: any[]): any { const self: any = this; return onObject(self, "valueOf", args); }, "valueOf", 0));
+            Intrinsics.method(made, "__missing", "__defineGetter__ __defineSetter__ __lookupGetter__ __lookupSetter__ __proto__");
+        }
+        return objectPrototype;
+    }
+}
+
+function onObject(self: any, method: string, args: any[]): any
+{
+    if (self === undefined || self === null)
+        throw new TypeError("Cannot convert undefined or null to object");
+    return AnyMembers.onObject(self, method, args);
+}
+
+/** (the argument is looked at before the receiver) */
+function isPrototypeOf(self: any, args: any[]): any
+{
+    const value: any = args.length > 0 ? args[0] : undefined;
+    if (value === null || typeof value !== 'object' && typeof value !== 'function')
+        return false;
+    return onObject(self, "isPrototypeOf", args);
+}
+
+/** the name `toString` puts between `[object ` and `]` */
+function kindOf(self: any): string
+{
+    const tag = Value.tagOf(self as Value);
+    if (tag === 0)
+        return "Undefined";
+    if (tag === 9)
+        return "Null";
+    if (tag === 1)
+        return "Boolean";
+    if (tag === 2)
+        return "Number";
+    if (tag === 3)
+        return "String";
+    if (tag === 12)
+        return "Symbol";
+    if (tag === 14)
+        return "BigInt";
+    const own: any = AnyMembers.readByKey(self, Symbol.toStringTag);
+    if (typeof own === 'string')
+        return own as string;
+    if (Value.isArray(self as Value))
+        return "Array";
+    if (tag === 5)
+        return "Function";
+    if (tag === 10)
+        return "Map";
+    if (tag === 11)
+        return "Set";
+    if (tag === 13)
+        return "RegExp";
+    if (tag !== 4)
+        return "Object";
+    if (self instanceof Error)
+        return "Error";
+    // (a class of the runtime that JavaScript knows by name, `Date`)
+    const name = ObjectRuntime.keyOf("__builtinTag" as unknown as Value);
+    const object = Value.toPointer(self as Value) as JSObject;
+    return object.isPlain() && object.has(name) ? self.__builtinTag() as string : "Object";
+}

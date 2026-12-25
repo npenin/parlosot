@@ -190,6 +190,8 @@ export interface BuiltinValue
 {
     factory: string;
     staticMembers: ReadonlySet<string>;
+    /** gives `name.prototype`, where that object exists (`registerBuiltinPrototype`) */
+    prototype?: string;
 }
 
 const builtinValues = new Map<string, BuiltinValue>();
@@ -198,6 +200,13 @@ export function registerBuiltinValue(name: string, modulePath: string, factory: 
 {
     registerRuntimeModule(factory.split('.')[0]!, modulePath);
     builtinValues.set(name, { factory, staticMembers: new Set(staticMembers) });
+}
+
+/** `name.prototype` is what `factory`, a static function of a runtime module, gives; `name` is a registered built-in value. Only a program that writes it links the module. */
+export function registerBuiltinPrototype(name: string, modulePath: string, factory: string): void
+{
+    registerRuntimeModule(factory.split('.')[0]!, modulePath);
+    builtinValues.get(name)!.prototype = factory;
 }
 
 export function builtinValueOf(name: unknown): BuiltinValue | undefined

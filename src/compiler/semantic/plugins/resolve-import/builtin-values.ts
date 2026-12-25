@@ -6,7 +6,8 @@ import { builtInType } from '../type-inference/_types.js';
 
 /**
  * Marks the places where a built-in (`registerBuiltinValue`) may be taken as a value: its name anywhere but as what a member is read from or a
- * function called by it (`builtinValue`), and a member of it read without a call (`builtinMember`). Only the position is known here:
+ * function called by it (`builtinValue`), a member of it read without a call (`builtinMember`), and its `prototype`, when it has one
+ * (`builtinPrototype`). Only the position is known here:
  * whether the name is the built-in (no declaration of the program hides it) and whether a value of it is wanted is up to inference and emit.
  */
 export function markBuiltinValues(program: Located & Program): void
@@ -34,7 +35,7 @@ export function markBuiltinValues(program: Located & Program): void
         }
         if (value instanceof Map || value instanceof Set || value instanceof RegExp)
             return;
-        const node = value as { type?: unknown; name?: unknown; source?: { type?: unknown; name?: unknown }; member?: { value?: unknown }; builtinValue?: string; builtinMember?: string; builtinRead?: string };
+        const node = value as { type?: unknown; name?: unknown; source?: { type?: unknown; name?: unknown }; member?: { value?: unknown }; builtinValue?: string; builtinMember?: string; builtinPrototype?: string; builtinRead?: string };
         if (node.type === ExpressionType.ParameterExpression)
         {
             if (asValue && marked(node.name))
@@ -43,6 +44,8 @@ export function markBuiltinValues(program: Located & Program): void
         else if (node.type === ExpressionType.MemberExpression && asValue)
         {
             const member = node.member?.value;
+            if (member === 'prototype' && node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && builtinValueOf(node.source.name)!.prototype)
+                node.builtinPrototype = node.source.name as string;
             if (node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && typeof member === 'string' && member !== 'prototype' && !builtinValueOf(node.source.name)!.staticMembers.has(member))
                 node.builtinMember = node.source.name as string;
             const read = builtinMemberOf(member);

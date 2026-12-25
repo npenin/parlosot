@@ -97,7 +97,7 @@ import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerBuiltinMember, registerBuiltinValue, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerBuiltinMember, registerBuiltinPrototype, registerBuiltinValue, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 import { registerStructuralClass } from '../compiler/structural-classes.js';
 import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.js';
 
@@ -156,6 +156,8 @@ const builtinValueTable: { name: string; file: string; factory: string; staticMe
 ];
 for (const { name, file, factory, staticMembers } of builtinValueTable)
     registerBuiltinValue(name, runtimeSource(`${file}.tsn`), `${factory}.value`, staticMembers);
+registerBuiltinPrototype('Object', runtimeSource('prototype-object.tsn'), 'ObjectPrototype.value');
+registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));

@@ -2,9 +2,9 @@
 
 'use native';
 
-import { AnyMembers } from './any-members.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
 import { FunctionObject } from './js-object.js';
 import { RegExp, RegExpExecArray } from './regexp.js';
 import { ECMAScriptString } from './string.js';
@@ -32,7 +32,7 @@ function replaced(replacer: any, args: any[]): ECMAScriptString
     if (!takesRest && taken <= (8 as u32))
         while (args.length > 8)
             args.pop();
-    return Value.toString(AnyMembers.invoke(replacer, undefined, args) as Value) as unknown as ECMAScriptString;
+    return Value.toString(FunctionMembers.invoke(replacer, undefined, args) as Value) as unknown as ECMAScriptString;
 }
 
 /** the matches of `pattern` in `input`: all of them when it is global, else the first. `lastIndex` moves as it does in JavaScript */

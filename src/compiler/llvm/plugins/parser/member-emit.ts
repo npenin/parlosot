@@ -1,6 +1,5 @@
-import { boxedTypeOf, emitBuiltinValue } from '../builtin-values.js';
-import { propertyKeyFunctionOf } from '../../../runtime-classes.js';
-import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
+import { boxedTypeOf, emitBuiltinMember } from '../builtin-values.js';
+import { hiddenConstructorArgumentsOf, propertyKeyFunctionOf, templateOf } from '../../../runtime-classes.js';
 import { emitPresence, guardedByChain } from './optional-chain.js';
 import type { FunctionType } from '../../../semantic/plugins/type-inference/_types.js';
 import { LLVMEmitPlugin, type CompilerResult, type IEmitPlugin, type ILLVMEmitPlugin, type LLVMOutput, type LLVMTypeInferenceContext } from '../../emit-plugin.js';
@@ -302,10 +301,11 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
             return this.emitOptional(expression, context, walker);
         const isIndexAccess = expression.member.type !== ExpressionType.ConstantExpression
             || typeof (expression.member as ConstantExpression<unknown>).value !== 'string';
-        const marks = expression as { builtinMember?: string; builtinRead?: string };
+        const marks = expression as { builtinRead?: string };
         // a method of a built-in read without a call (`Math.floor`), where `any` is expected: the one the built-in's value has
-        if (marks.builtinMember && boxedTypeOf(context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined, expression))
-            return context.pass(callBoxRuntime(context, 'AnyMembers.read', [emitBuiltinValue(context, marks.builtinMember), emitKey(context, (expression.member as ConstantExpression<string>).value)], valuePointer));
+        const builtinMember = emitBuiltinMember(context, expression);
+        if (builtinMember)
+            return context.pass(builtinMember);
         const staticRead = isIndexAccess ? undefined : this.emitStaticRead(expression, context);
         if (staticRead)
             return staticRead;

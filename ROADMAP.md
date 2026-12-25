@@ -300,6 +300,15 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   intrinsics, built on first use, one per program); `constructor`, `instanceof`, run-time `call` / `apply` / `bind`. Written calls compile as before;
   in `.tsn` a built-in is a value only where `any` / `unknown` is expected. `src/test/selfhost/builtins-as-values.test.ts`. Not done: prototype
   objects and their methods (stages 3, 4), overrides, wrappers, descriptors.
+  - [x] `Object.prototype` and `Function.prototype` are objects (2026-12-25), built by the program that writes them, with their methods as values that take
+    any receiver. A function whose `this` is an `any` is handed the value itself by `call` / `apply` / `bind` (`null`, a `Map`, a `RegExp`), `apply` takes
+    an array-like, and `Object.defineProperty` / `getOwnPropertyDescriptor` take a symbol key. `src/test/selfhost/builtin-prototypes.test.ts`.
+  - [ ] Not yet: no value has them on its chain, so a property added there is not seen; the other prototypes; `Object.prototype.toString` gives
+    `Object` for a typed array and a promise and `Map` / `Set` for `WeakMap` / `WeakSet`; `__proto__`, `__defineGetter__` and the like are refused by name;
+    an alias (`const O = Object; O.prototype`) reads the object only after `Object.prototype` was evaluated, and throws a clear error before that.
+  - [ ] Seen on the way, older: an array literal of mixed values loses what a built-in or native object is
+    (`[1, Math][1]` is a number, `[/a/, 1][0] instanceof RegExp` false, a `Map`, `Set` or `Symbol` there is a plain object); `xs.join()` on an untyped `[]` that took `any` values does
+    not compile; `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
     `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments
     cannot be `call`ed / `apply`ed; a user function read through `any` has no `name` / `length` (a bound one is named `bound `).

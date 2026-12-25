@@ -32,6 +32,12 @@ export class Date
         return (time(undefined) as number) * 1000;
     }
 
+    /** what `Object.prototype.toString` calls it (prototype-object.tsn) */
+    __builtinTag(): string
+    {
+        return "Date";
+    }
+
     getTime(): number
     {
         return this.ms;

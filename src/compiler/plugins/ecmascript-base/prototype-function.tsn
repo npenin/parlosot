@@ -1,0 +1,41 @@
+///<reference path="../../../llvm.d.ts" />
+
+// `Function.prototype`, built the first time the program writes it
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { TypeError } from './error.js';
+import { Intrinsics } from './intrinsic-common.js';
+import { BuiltinFunction } from './intrinsic-constructors.js';
+import { Value } from './value.js';
+
+let functionPrototype: any;
+
+export class FunctionPrototype
+{
+    static value(): any
+    {
+        if (!functionPrototype)
+        {
+            // (it is itself a function, which takes anything and gives `undefined`)
+            const made: any = Intrinsics.named((...args: any[]): any => undefined, "", 0);
+            functionPrototype = made;
+            Intrinsics.prototypeOf(BuiltinFunction.value(), made);
+            Intrinsics.method(made, "apply", Intrinsics.named(function (...args: any[]): any { const self: any = this; return AnyMembers.onFunction(callable(self, "apply"), "apply", args); }, "apply", 2));
+            Intrinsics.method(made, "bind", Intrinsics.named(function (...args: any[]): any { const self: any = this; return AnyMembers.onFunction(callable(self, "bind"), "bind", args); }, "bind", 1));
+            Intrinsics.method(made, "call", Intrinsics.named(function (...args: any[]): any { const self: any = this; return AnyMembers.onFunction(callable(self, "call"), "call", args); }, "call", 1));
+            Intrinsics.method(made, "toString", Intrinsics.named(function (...args: any[]): any { const self: any = this; return Value.objectText(callable(self, "toString") as Value); }, "toString", 0));
+        }
+        return functionPrototype;
+    }
+}
+
+function callable(self: any, method: string): any
+{
+    if (typeof self !== 'function')
+        throw new TypeError("Function.prototype." + method + " was called on a value that is not a function");
+    return self;
+}

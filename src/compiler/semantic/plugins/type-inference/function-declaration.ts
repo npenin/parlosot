@@ -84,10 +84,10 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     // the signature calls and function values read says the function takes the receiver
                     const hoisted = (statement as { hoistedSignature?: Type<any> }).hoistedSignature;
                     if (hoisted)
-                        (hoisted as { usesThis?: boolean }).usesThis = true;
+                        Object.assign(hoisted, { usesThis: true, anyThis: thisType === anyType });
                     const bound = typeof statement.name === 'string' ? context.lookupVariable(statement.name)?.type : undefined;
                     if (bound?.kind === 'function')
-                        (bound as { usesThis?: boolean }).usesThis = true;
+                        Object.assign(bound, { usesThis: true, anyThis: thisType === anyType });
                 }
                 for (const param of statement.parameters ?? [])
                 {

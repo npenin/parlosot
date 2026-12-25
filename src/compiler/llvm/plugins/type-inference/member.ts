@@ -1,5 +1,5 @@
 import { applyAliasArguments } from '../../../semantic/plugins/type-inference/_alias-arguments.js';
-import { boxedTypeOf } from '../builtin-values.js';
+import { builtinMemberTypeOf } from '../builtin-values.js';
 import { chainHasOptional } from '../parser/optional-chain.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -89,7 +89,7 @@ export class LLVMTypeInferenceMemberExpressionWalkerPlugin
         )
         {
             // a method of a built-in taken as a value: the built-in's own value is read, not the name
-            const boxed = (expression as { builtinMember?: string }).builtinMember ? boxedTypeOf(context, expression) : undefined;
+            const boxed = builtinMemberTypeOf(context, expression);
             if (boxed)
             {
                 context.setType(expression, { kind: 'native', native: boxed });

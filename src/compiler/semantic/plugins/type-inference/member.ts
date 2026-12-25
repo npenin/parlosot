@@ -20,7 +20,8 @@ import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosi
 import type { ConstantExpression } from '../../../../parser/expressions/index.js';
 import { ParameterExpression } from '../../../../parser/expressions/index.js';
 import { resolveIndexedAccess } from './interface.js';
-import { isGlobalName, isJavaScriptModule } from './_javascript.js';
+import { isJavaScriptModule } from './_javascript.js';
+import { builtinMemberType, isHeldMember } from './_builtin-members.js';
 import { exportOfModule } from './_declare.js';
 
 // a name this module does not import (a type reached through another module's signature): built from the module that declares it, else the compilation's
@@ -238,17 +239,12 @@ export class TypeInferenceMemberExpressionWalkerPlugin
             walker: TypeInferenceAnalyzer<any>
         ): PipelineRunResult<Located & MemberExpression<any, any, any>>
         {
-            const marks = expression as { builtinMember?: string; builtinRead?: string };
-            if (marks.builtinMember)
+            const marks = expression as { builtinRead?: string };
+            const builtinMember = builtinMemberType(expression, context);
+            if (builtinMember)
             {
-                if (!isGlobalName(context, marks.builtinMember))
-                    delete marks.builtinMember;
-                // (in `.js` the built-in's value is read, so what it gives is `any`; `.tsn` keeps the function the name stands for)
-                else if (isJavaScriptModule(context))
-                {
-                    context.setType(expression, anyType);
-                    return context.pass(expression as never) as any;
-                }
+                context.setType(expression, builtinMember);
+                return context.pass(expression as never) as any;
             }
             let previous = expression.source as ExpressionLite as Located & ExpressionLite | undefined;
             // `ns.name` on a namespace import: the aliased import `ns.name`
@@ -309,7 +305,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         break;
                     }
                     // `x.constructor` in `.js`, on a value no class of the program made: a built-in's value
-                    if (marks.builtinRead && isJavaScriptModule(context) && (['array', 'tuple', 'primitive', 'literal', 'function'].includes(sourceType.kind)
+                    if (isHeldMember(sourceType) || marks.builtinRead && isJavaScriptModule(context) && (['array', 'tuple', 'primitive', 'literal', 'function'].includes(sourceType.kind)
                         || (sourceType.kind === 'class' || sourceType.kind === 'typeRef') && (!!builtinValueOf(sourceType.name!) || sourceType.name === arrayClassName() || !!arrayElementOf(sourceType))))
                     {
                         context.setType(expression, anyType);

@@ -1,0 +1,86 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Error } from './error.js';
+import { FunctionObject, JSObject } from './js-object.js';
+import { MemberCall } from './member-call.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
+native function tsn_set_this(self: ptr): void;
+
+/** calls a function that is only known at run time, now or later */
+export class FunctionMembers
+{
+    /** calls the function `fn` on `receiver` with the arguments of `list` */
+    static invoke(fn: any, receiver: any, list: any[]): any
+    {
+        const closure = Value.toPointer(fn as Value) as FunctionObject;
+        const flags = closure.flags as u32;
+        // a function that takes the receiver as its first parameter (an accessor) is handed it there, one that reads `this` through the call convention
+        if (((flags / (8 as u32)) % (2 as u32)) !== (0 as u32))
+        {
+            const given: any[] = [receiver];
+            for (let i = 0; i < list.length; i++)
+                given.push(list[i]);
+            list = given;
+        }
+        if (list.length > 8)
+            throw new Error("Calling a function value with more than 8 arguments through call, apply or bind is not supported yet");
+        const a = MemberCall.argument(list, 0) as any;
+        const b = MemberCall.argument(list, 1) as any;
+        const c = MemberCall.argument(list, 2) as any;
+        const d = MemberCall.argument(list, 3) as any;
+        const e = MemberCall.argument(list, 4) as any;
+        const f = MemberCall.argument(list, 5) as any;
+        const g = MemberCall.argument(list, 6) as any;
+        const h = MemberCall.argument(list, 7) as any;
+        if (((flags / (4 as u32)) % (2 as u32)) !== (0 as u32))
+            // (32: its `this` is an `any`, closure.ts)
+            tsn_set_this((((flags / (32 as u32)) % (2 as u32)) !== (0 as u32) ? Value.bitsAsSlot(receiver as Value) : Value.toSlot(receiver as Value)) as ptr);
+        // (the exact number: a rest parameter takes every argument it is given)
+        if (list.length === 0)
+            return fn();
+        if (list.length === 1)
+            return fn(a);
+        if (list.length === 2)
+            return fn(a, b);
+        if (list.length === 3)
+            return fn(a, b, c);
+        if (list.length === 4)
+            return fn(a, b, c, d);
+        if (list.length === 5)
+            return fn(a, b, c, d, e);
+        if (list.length === 6)
+            return fn(a, b, c, d, e, f);
+        if (list.length === 7)
+            return fn(a, b, c, d, e, f, g);
+        return fn(a, b, c, d, e, f, g, h);
+    }
+
+    /** `fn.bind(receiver, ...preset)`: its `name` and `length` as JavaScript gives them */
+    static bound(fn: any, receiver: any, preset: any[]): any
+    {
+        const made: any = (...rest: any[]): any =>
+        {
+            const all: any[] = [];
+            for (let i = 0; i < preset.length; i++)
+                all.push(preset[i]);
+            for (let i = 0; i < rest.length; i++)
+                all.push(rest[i]);
+            return FunctionMembers.invoke(fn, receiver, all);
+        };
+        const props = JSObject.functionProps(Value.toPointer(fn as Value));
+        const name = Value.fromBits(props.get(ObjectRuntime.keyOf("name" as unknown as Value)));
+        const length = Value.fromBits(props.get(ObjectRuntime.keyOf("length" as unknown as Value)));
+        const left = Value.tagOf(length) === 2 ? Value.toNumberValue(length) - preset.length : 0;
+        const boundName: any = "bound " + (Value.tagOf(name) === 3 ? Value.toString(name) : "");
+        const boundLength: any = left > 0 ? left : 0;
+        Object.defineProperty(made, "name", { value: boundName, configurable: true });
+        Object.defineProperty(made, "length", { value: boundLength, configurable: true });
+        return made;
+    }
+}

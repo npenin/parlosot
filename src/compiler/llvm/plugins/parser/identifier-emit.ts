@@ -225,7 +225,7 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             const returnType = lowerPart(resolved.returnType);
             const parameters = resolved.parameters.map(parameter => ({ name: String(parameter.name), type: lowerPart(parameter.type) }));
             if (returnType && parameters.every(parameter => parameter.type))
-                return context.pass(emitFunctionValue(context, expression.name.toString(), returnType, parameters as { name: string; type: LLVMIRType }[], { arity: resolved.parameters.length, length: declaredLength(resolved.parameters), rest: resolved.parameters.some(parameter => parameter.rest === true), usesThis: (resolved as { usesThis?: boolean }).usesThis === true }));
+                return context.pass(emitFunctionValue(context, expression.name.toString(), returnType, parameters as { name: string; type: LLVMIRType }[], { arity: resolved.parameters.length, length: declaredLength(resolved.parameters), rest: resolved.parameters.some(parameter => parameter.rest === true), usesThis: (resolved as { usesThis?: boolean }).usesThis === true, anyThis: (resolved as { anyThis?: boolean }).anyThis === true }));
         }
         // nothing here has a value: the name of a declaration that only exists at compile time
         const name = expression.name.toString();

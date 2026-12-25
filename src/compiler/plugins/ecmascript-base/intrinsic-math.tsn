@@ -15,7 +15,7 @@ export class BuiltinMath
     {
         if (!mathValue)
         {
-            const made: any = Intrinsics.namespace("random cbrt clz32 hypot imul log2 log10 log1p expm1 fround sinh cosh tanh asinh acosh atanh");
+            const made: any = Intrinsics.namespace("Math", "random cbrt clz32 hypot imul log2 log10 log1p expm1 fround sinh cosh tanh asinh acosh atanh");
             Intrinsics.method(made, "floor", Intrinsics.named((x: any): any => Math.floor(Value.toNumberValue(x as Value)), "floor", 1));
             Intrinsics.method(made, "ceil", Intrinsics.named((x: any): any => Math.ceil(Value.toNumberValue(x as Value)), "ceil", 1));
             Intrinsics.method(made, "trunc", Intrinsics.named((x: any): any => Math.trunc(Value.toNumberValue(x as Value)), "trunc", 1));

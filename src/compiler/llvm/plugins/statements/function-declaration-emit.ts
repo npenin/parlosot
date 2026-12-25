@@ -213,7 +213,7 @@ export class FunctionDeclarationEmitPlugin
         });
         if ('failure' in emitted)
             return emitted.failure;
-        return context.pass(emitClosure(context, emitted.lifted, emitted.slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true), usesThis: !!(statement as { thisType?: unknown }).thisType, explicitThis: statement.parameters[0]?.name === 'this' }));
+        return context.pass(emitClosure(context, emitted.lifted, emitted.slots, false, { arity: statement.parameters.length, rest: statement.parameters.some(parameter => parameter.rest === true), usesThis: !!(statement as { thisType?: unknown }).thisType, anyThis: isValuePointer(thisTypeOf(statement, typeContext)), explicitThis: statement.parameters[0]?.name === 'this' }));
     }
 }
 
@@ -354,15 +354,23 @@ function bitcastTo(context: LLVMCodeGenContext, value: LLVMIRValue, toType: LLVM
     return { kind: 'ssa', name: result, type: toType };
 }
 
-/** `this` of a function that reads it: what the call left in `thisSlot` (an object, or nothing when the function was called plainly) */
-function declareThis(context: LLVMCodeGenContext, statement: FunctionDeclaration<LLVMIRType>, typeContext: LLVMTypeInferenceContext | undefined): void
+/** what `this` is held as in a function that reads it, `undefined` in any other */
+function thisTypeOf(statement: FunctionDeclaration<LLVMIRType>, typeContext: LLVMTypeInferenceContext | undefined): LLVMIRType | undefined
 {
     const thisType = (statement as { thisType?: Type<LLVMIRType> }).thisType;
     if (!thisType)
+        return undefined;
+    const lowered = lowerSemanticType(thisType, typeContext);
+    return lowered?.kind === 'native' ? lowered.native : valuePointer;
+}
+
+/** `this` of a function that reads it: what the call left in `thisSlot` (an object, or nothing when the function was called plainly) */
+function declareThis(context: LLVMCodeGenContext, statement: FunctionDeclaration<LLVMIRType>, typeContext: LLVMTypeInferenceContext | undefined): void
+{
+    const target = thisTypeOf(statement, typeContext);
+    if (!target)
         return;
     const raw = takeThis(context);
-    const lowered = lowerSemanticType(thisType, typeContext);
-    const target = lowered?.kind === 'native' ? lowered.native : valuePointer;
     let receiver: LLVMIRValue;
     if (isValuePointer(target))
     {
