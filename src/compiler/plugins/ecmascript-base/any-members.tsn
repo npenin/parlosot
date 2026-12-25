@@ -19,6 +19,7 @@ import { NativeNames } from './native-names.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { ownAttributes, hasBagProperty, readBagProperty, readInherited } from './held-properties.js';
+import { KindPrototypes } from './kind-prototypes.js';
 import { StringMembers } from './string-members.js';
 import { Value, Symbol } from './value.js';
 
@@ -37,6 +38,14 @@ export const arrayMethods = "at concat constructor copyWithin entries every fill
 export const stringMethods = "at charAt charCodeAt codePointAt concat constructor endsWith includes indexOf isWellFormed lastIndexOf localeCompare match matchAll normalize padEnd padStart repeat replace replaceAll search slice split startsWith substring substr toLocaleLowerCase toLocaleUpperCase toLowerCase toString toUpperCase toWellFormed trim trimEnd trimStart valueOf";
 const numberMethods = "constructor toExponential toFixed toLocaleString toPrecision toString valueOf";
 export const regExpMethods = "constructor exec test toString";
+
+/** the method `property` of a value as a value: the one its prototype holds, which only a program that names the prototype somewhere has */
+function methodOfPrototype(value: Value, name: ptr, property: string, kind: string): any
+{
+    if (!KindPrototypes.made(KindPrototypes.kindOf(value)))
+        throw noValueYet(property, kind);
+    return readInherited(value, name) as any;
+}
 
 /** a built-in method read as a value: said, where `undefined` would be read without a word */
 function noValueYet(name: string, kind: string): Error
@@ -177,7 +186,7 @@ export class AnyMembers
         if (ObjectRuntime.builtinProperty(value as Value, property) === 2)
             return Value.fromNumber(ObjectRuntime.lastIndexOf(value as Value));
         if (tag === 13 && isMethodOf(property, regExpMethods))
-            throw noValueYet(property, "a RegExp");
+            return methodOfPrototype(value as Value, name, property, "a RegExp");
         if (tag === 6)
             return NativeNames.read(value as Value, property);
         if (property === "length")
@@ -185,17 +194,17 @@ export class AnyMembers
         if (property === "description" && tag === 12)
             return Value.symbolOf(value as Value).description;
         if (tag === 8 && isMethodOf(property, arrayMethods))
-            throw noValueYet(property, "an array");
+            return methodOfPrototype(value as Value, name, property, "an array");
         if (tag === 3 && isMethodOf(property, stringMethods))
-            throw noValueYet(property, "a string");
+            return methodOfPrototype(value as Value, name, property, "a string");
         if (tag === 2 && isMethodOf(property, numberMethods))
-            throw noValueYet(property, "a number");
+            return methodOfPrototype(value as Value, name, property, "a number");
         // a native object: what its class registered (collections.tsn)
         const members = Value.membersOf(value as Value);
         if (members && members.hasProperty(property))
             return members.read(value, property);
         if (members && members.hasMethod(property))
-            throw noValueYet(property, "an object of this kind");
+            return methodOfPrototype(value as Value, name, property, "an object of this kind");
         return readInherited(value as Value, name) as any;
     }
 

@@ -77,3 +77,6 @@ function textOf(self: any): any
     const own: any = typeof join === 'function' ? join : ObjectPrototype.value().toString;
     return AnyMembers.onFunction(own, "call", [self]);
 }
+
+// (when the program starts: a method read off a value is the one of this object, made or not yet, any-members.tsn)
+KindPrototypes.register(8, (): any => ArrayPrototype.value());

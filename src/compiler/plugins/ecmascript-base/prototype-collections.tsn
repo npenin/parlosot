@@ -103,3 +103,9 @@ function membersOf(self: any, kind: number, name: string, method: string): Nativ
         throw new TypeError("Method " + name + ".prototype." + method + " called on incompatible receiver");
     return Value.membersOf(self as Value);
 }
+
+// (when the program starts: a method read off a value is the one of this object, made or not yet, any-members.tsn)
+KindPrototypes.register(10, (): any => MapPrototype.value());
+KindPrototypes.register(11, (): any => SetPrototype.value());
+KindPrototypes.register(16, (): any => WeakMapPrototype.value());
+KindPrototypes.register(17, (): any => WeakSetPrototype.value());

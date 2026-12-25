@@ -134,3 +134,6 @@ function flagsOf(self: any): any
         flags = flags + "y";
     return flags;
 }
+
+// (when the program starts: a method read off a value is the one of this object, made or not yet, any-members.tsn)
+KindPrototypes.register(13, (): any => RegExpPrototype.value());

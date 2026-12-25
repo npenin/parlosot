@@ -10,6 +10,8 @@ import { Value } from './value.js';
 class KindPrototype
 {
     object: ptr;
+    /** what makes it, when a module that can is linked (the program names the prototype somewhere) */
+    make: () => any;
 
     constructor(object: ptr)
     {
@@ -42,12 +44,34 @@ export class KindPrototypes
         return kinds[kind]!.object;
     }
 
+    /** as `of`, making it when the program names it somewhere, before that place has run */
+    static made(kind: number): ptr
+    {
+        const found = KindPrototypes.of(kind);
+        if (found || !kinds || kind >= kinds.length || !kinds[kind]!.make)
+            return found;
+        const make = kinds[kind]!.make;
+        make();
+        return KindPrototypes.of(kind);
+    }
+
     static set(kind: number, object: ptr): void
+    {
+        KindPrototypes.entry(kind).object = object;
+    }
+
+    /** (when the program starts) */
+    static register(kind: number, make: () => any): void
+    {
+        KindPrototypes.entry(kind).make = make;
+    }
+
+    private static entry(kind: number): KindPrototype
     {
         if (!kinds)
             kinds = [];
         while (kinds.length <= kind)
             kinds.push(new KindPrototype(undefined as ptr));
-        kinds[kind]!.object = object;
+        return kinds[kind]!;
     }
 }

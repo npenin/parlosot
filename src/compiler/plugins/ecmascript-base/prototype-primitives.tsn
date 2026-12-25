@@ -114,3 +114,6 @@ function textOf(value: any, tag: number, args: any[]): any
         throw new Error("BigInt.prototype.toString with a radix is not supported yet");
     return MemberCall.boxText(Value.toString(value as Value) as unknown as ECMAScriptString);
 }
+
+// (when the program starts: a method read off a value is the one of this object, made or not yet, any-members.tsn)
+KindPrototypes.register(2, (): any => NumberPrototype.value());

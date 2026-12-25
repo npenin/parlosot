@@ -344,6 +344,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `unicodeSets` (the flags `s d u v` are read but do nothing).
   - [ ] Its limits: `RegExp.prototype[Symbol.match]`, `matchAll`, `replace`, `search`, `split` are `undefined`; `m.input` of a typed `exec` result does not compile (only `index` does);
     a function that returns an object or `null` hands over `undefined` for `null` through `any`, so an `exec` that returns `undefined` counts as no match instead of a TypeError.
+  - [x] A method read off a value held as `any` (`m.get`, `[].push`, `"a".trim`) is the one of its prototype, for a program that names that prototype
+    somewhere (2026-12-25, `src/test/selfhost/instance-method-values.test.ts`); any other program still gets the refusal by name.
   - [x] `forEach` of a `Map` or a `Set` skipped an entry when its callback deleted one, typed and through `any` (2026-12-25, `collection-walk.tsn`,
     `src/test/selfhost/collection-each-changes.test.ts`): the collection knows its running walks, and `delete` and `clear` move them.
   - [ ] `for..of`, `keys()`, `values()` and `entries()` of a `Map` or a `Set`, typed or `any`, walk a copy made at the start: an entry deleted during the loop is still
@@ -394,8 +396,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A class method read through an `any` and run with `call`, `apply` or `bind` had no `this` and crashed (2026-12-25).
   - [x] `for..of` over an `any` (2026-12-25): arrays, strings, `Map`, `Set`, typed arrays, objects with `[Symbol.iterator]()`; anything else throws a
     TypeError (`any-iteration.tsn`). A `Map` or `Set` is walked as it was when the loop began, as in the typed loops.
-  - [ ] Seen on the way, older: calling a method of a `RegExp` held as `any` throws (`r.test("b")`); a write past the end of a typed array is lost
-    (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
+  - [ ] Seen on the way, older: a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`).
   - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write of a typed array to it goes outside its elements.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).
   - [ ] Iteration, older: `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable

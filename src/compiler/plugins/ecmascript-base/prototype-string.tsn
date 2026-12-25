@@ -86,3 +86,6 @@ function characters(self: any): any
         list.push(MemberCall.boxText(text.charAt(i)));
     return MemberCall.boxArray(list);
 }
+
+// (when the program starts: a method read off a value is the one of this object, made or not yet, any-members.tsn)
+KindPrototypes.register(3, (): any => StringPrototype.value());
