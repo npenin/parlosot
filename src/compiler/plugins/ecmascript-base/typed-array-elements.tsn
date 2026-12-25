@@ -1,0 +1,37 @@
+///<reference path="../../../llvm.d.ts" />
+
+// How an element of a typed array is stored when its type is known at run time only: by its format (`elementFormat`: width * 4, +2 real, +1 signed)
+'use native';
+
+export class TypedArrayElements
+{
+    static widthOf(format: number): number
+    {
+        return (format - format % 4) / 4;
+    }
+
+    /** writes element `index` at `data`; an integer keeps the low bits of the number (ECMAScript's ToUint8 and the others) */
+    static write(data: ptr, format: number, index: number, value: number): void
+    {
+        const at = index as u32;
+        if (format === 34)
+            (data as RawPointer<f64>)[at] = value;
+        else if (format === 18)
+            (data as RawPointer<f32>)[at] = value as f32;
+        else
+        {
+            const width = TypedArrayElements.widthOf(format);
+            // (what `%` leaves of NaN and of an infinity is NaN)
+            const rest = width === 8 ? value : value % 4294967296;
+            const whole = rest === rest ? rest as i64 : 0 as i64;
+            if (width === 1)
+                (data as RawPointer<u8>)[at] = whole as u8;
+            else if (width === 2)
+                (data as RawPointer<u16>)[at] = whole as u16;
+            else if (width === 4)
+                (data as RawPointer<u32>)[at] = whole as u32;
+            else
+                (data as RawPointer<i64>)[at] = whole;
+        }
+    }
+}

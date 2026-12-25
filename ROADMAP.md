@@ -437,7 +437,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     array was read as a buffer, a `Set` crashed, and another typed array shared its memory. The elements of an array, a typed array, an iterable or an object with a `length` are copied
     and converted, typed and through `any`; a negative length held as `any` is a RangeError.
   - [ ] Seen on the way, older: an `Int8Array` takes 8 bytes for each element and reads `undefined` (`RawPointer<i8>` is `i8*`, the compiler's pointer to anything); `Uint8Array.from` /
-    `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` is empty.
+    `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` was empty (done, `any-spread.ts`).
+  - [x] `2 * x` with `x` held as `any` read it as an integer (0 for 0.5), as did `/`, `-` and `%` with a whole number on the left (2026-12-25, `scalar.ts`, `any-arithmetic.test.ts`).
+  - [ ] Older: in JavaScript, `f('x', ...[1, 2])` with `function f(...a)` gives `1.0000000000000002`, `f(0, ...[1, 2])` gives `undefined`s, and `f(1, ...['a'])` crashes: the rest array takes
+    its element type from the first argument (`emitRestArray`), and spread elements are not converted to it.
+  - [ ] Older: `f(...x)` where `f` is itself held as `any` passes the array as one argument: the call counts its arguments when it is compiled.
+  - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.
   - [ ] Older: a function called through `any` accepts any native object where it declares a native class: `size(b: ArrayBuffer)` given a `Token` reads the wrong memory (prints 0) with no
     error. A function records each parameter as 4 bits, "a native object" (`AnyMembers.argument`); it has to record which class.
   - [ ] An `ArrayBuffer` read out of an `ArrayBuffer[]` held as `any` has neither its members nor its names, and `new Uint8Array` of it is a TypeError: such an array does not say what it holds.

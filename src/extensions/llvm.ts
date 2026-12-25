@@ -247,6 +247,7 @@ registerBoxTag('RegExp', 13);
 registerBoxTag('BigInt', 14);
 // (every element type shares it: the array records its own format)
 registerBoxTag('TypedArray', 15);
+registerNativeMembers('TypedArray', runtimeSource('typed-array-members.tsn'), 'TypedArrayMembers.table');
 registerNativeMembers('ArrayBuffer', runtimeSource('array-buffer-members.tsn'), 'ArrayBufferMembers.table');
 registerTypeofName('BigInt', 'bigint');
 registerTypeofName('Symbol', 'symbol');

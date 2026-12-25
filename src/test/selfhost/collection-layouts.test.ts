@@ -1,5 +1,5 @@
 /**
- * The runtime writes the fields of `Map` and `Set` a second time, for `any` (an import cycle hides the classes there): the two must agree,
+ * The runtime writes the fields of `Map`, `Set` and `TypedArray` a second time, for `any` (an import cycle hides the classes there): the two must agree,
  * or `any` reads the wrong memory without an error.
  * Run with: pnpm build && node dist/test/support/run-tests.js dist/test/selfhost/collection-layouts.test.js
  */
@@ -24,7 +24,7 @@ function fieldsOf(file: string, className: string): string[]
     return [...body.slice(0, end).matchAll(/(\w+)\s*:\s*[^;]+;/g)].map(match => match[1]!);
 }
 
-describe('the layout of a collection held as any', () =>
+describe('the layout of a native object held as any', () =>
 {
     for (const [className, view, some] of [['Map', 'MapFields', 'keySlots'], ['Set', 'SetFields', 'valueSlots']] as const)
         it(`is the one of ${className}`, () =>
@@ -34,4 +34,12 @@ describe('the layout of a collection held as any', () =>
             // (the table of methods comes first in every object with one, and is not written in the class)
             assert.deepStrictEqual(fieldsOf('collection-members.tsn', view), ['methods', ...fields]);
         });
+
+    it('is the one of TypedArray', () =>
+    {
+        // (the index signature is no field)
+        const fields = fieldsOf('typed-array.tsn', 'TypedArray').filter(name => name !== 'index');
+        assert.ok(fields.includes('format') && fields.includes('data'), fields.join());
+        assert.deepStrictEqual(fieldsOf('typed-array-members.tsn', 'TypedArrayFields'), fields);
+    });
 });

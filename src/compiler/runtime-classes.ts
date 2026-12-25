@@ -138,7 +138,7 @@ export function boxTagOfStruct(structName: string): number | undefined
 const nativeMemberTables = new Map<string, string>();
 
 /**
- * What `any` reaches on an instance of the native class `className`, which has no box tag of its own: `functionName` (`Class.method`, of the module
+ * What `any` reaches on an instance of the native class `className`: `functionName` (`Class.method`, of the module
  * `modulePath`) gives its table of members. Only a program that makes a value of such an instance links that module.
  */
 export function registerNativeMembers(className: string, modulePath: string, functionName: string): void

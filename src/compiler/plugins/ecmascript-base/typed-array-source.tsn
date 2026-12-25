@@ -11,6 +11,7 @@ import { hasBagProperty } from './held-properties.js';
 import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { ArrayBuffer, TypedArray } from './typed-array.js';
+import { TypedArrayElements } from './typed-array-elements.js';
 import { Uint8Array } from './uint8array.js';
 import { Value } from './value.js';
 
@@ -39,7 +40,7 @@ export class TypedArraySource
             const count = typed.length as number;
             const buffer = TypedArraySource.zeroed(count, format);
             for (let i = 0; i < count; i++)
-                TypedArraySource.write(buffer, format, i, typed.numberAt(i as u32));
+                TypedArrayElements.write(buffer.address(), format, i, typed.numberAt(i as u32));
             return buffer;
         }
         if (tag === 8 && plain)
@@ -64,7 +65,7 @@ export class TypedArraySource
         const count = items.length as number;
         const buffer = TypedArraySource.zeroed(count, format);
         for (let i = 0; i < count; i++)
-            TypedArraySource.write(buffer, format, i, i < (items.length as number) ? Value.toNumberValue(Value.element(items, i)) : Value.toNumberValue(undefined as ptr as Value));
+            TypedArrayElements.write(buffer.address(), format, i, i < (items.length as number) ? Value.toNumberValue(Value.element(items, i)) : Value.toNumberValue(undefined as ptr as Value));
         return buffer;
     }
 
@@ -75,14 +76,14 @@ export class TypedArraySource
         const buffer = TypedArraySource.zeroed(length > 0 ? length : 0, format);
         const count = length > 0 ? (length as i64) as number : 0;
         for (let i = 0; i < count; i++)
-            TypedArraySource.write(buffer, format, i, Value.toNumberValue(AnyMembers.readByKey(value, i) as Value));
+            TypedArrayElements.write(buffer.address(), format, i, Value.toNumberValue(AnyMembers.readByKey(value, i) as Value));
         return buffer;
     }
 
     private static zeroed(length: number, format: number): ArrayBuffer
     {
         const count = TypedArraySource.finite(length) ? (length as i64) as number : length !== length ? 0 : length;
-        const bytes = count * ((format - format % 4) / 4);
+        const bytes = count * TypedArrayElements.widthOf(format);
         if (bytes < 0 || bytes >= 4294967296)
             throw new RangeError("Invalid typed array length: " + Value.toString(Value.fromNumber(count)));
         return new ArrayBuffer(bytes as u32);
@@ -91,31 +92,5 @@ export class TypedArraySource
     private static finite(value: number): boolean
     {
         return value > -9000000000000000 && value < 9000000000000000;
-    }
-
-    /** writes element `index`; an integer keeps the low bits of the number (ECMAScript's ToUint8 and the others) */
-    private static write(buffer: ArrayBuffer, format: number, index: number, value: number): void
-    {
-        const data = buffer.address();
-        const at = index as u32;
-        if (format === 34)
-            (data as RawPointer<f64>)[at] = value;
-        else if (format === 18)
-            (data as RawPointer<f32>)[at] = value as f32;
-        else
-        {
-            const width = (format - format % 4) / 4;
-            // (what `%` leaves of NaN and of an infinity is NaN)
-            const rest = width === 8 ? value : value % 4294967296;
-            const whole = rest === rest ? rest as i64 : 0 as i64;
-            if (width === 1)
-                (data as RawPointer<u8>)[at] = whole as u8;
-            else if (width === 2)
-                (data as RawPointer<u16>)[at] = whole as u16;
-            else if (width === 4)
-                (data as RawPointer<u32>)[at] = whole as u32;
-            else
-                (data as RawPointer<i64>)[at] = whole;
-        }
     }
 }

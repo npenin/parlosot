@@ -387,17 +387,15 @@ export class Value
         if (tag === 3)
         {
             const text = Value.toPointer(value) as ECMAScriptString;
-            if (index < 0 || index >= text.length)
-                return undefined as Value;
-            return Value.fromPointer(3, text.charAt(index as u32) as ptr);
+            return index < 0 || index >= text.length ? undefined as Value : Value.fromPointer(3, text.charAt(index as u32) as ptr);
         }
         // a plain object holds a number key under its text (`o[1]` is `o['1']`)
         if (tag === 4)
-        {
-            const object = Value.toPointer(value) as Record<string, any>;
-            return object[NumberRuntime.toString(index)] as Value;
-        }
-        return undefined as Value;
+            return (Value.toPointer(value) as Record<string, any>)[NumberRuntime.toString(index)] as Value;
+        if (tag !== 15)
+            return undefined as Value;
+        const typed = Value.toPointer(value) as TypedArray<u8>;
+        return index >= 0 && index < typed.length && index % 1 === 0 ? Value.fromNumber(typed.numberAt(index as u32)) : undefined as Value;
     }
 
     /** `value.length`: of the array or string the box holds, else the object's own `length` property */

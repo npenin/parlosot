@@ -46,12 +46,15 @@ export class NativeNames
     }
 
     /** as `wrap`, for a class that registered the table `members` (`registerNativeMembers`): the table alone then says what the object has */
-    static wrapWith(target: ptr, names: ptr, members: ptr): Value
+    static wrapWith(tag: number, target: ptr, names: ptr, members: ptr): Value
     {
-        const value = NativeNames.wrap(target, names);
+        const value = Value.fromPointer(tag, target);
         const wrapper = wrapperOf(value);
         if (wrapper && wrapper !== target)
+        {
+            (wrapper as NamedWrapper).names = names;
             (wrapper as NamedWrapper).members = members;
+        }
         return value;
     }
 

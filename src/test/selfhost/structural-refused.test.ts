@@ -61,7 +61,7 @@ export function main(): i32
     return 0 as i32;
 }
 `);
-        assert.strictEqual(out.trim(), 'field true\nmethod true\nbytes true');
+        assert.strictEqual(out.trim(), 'field true\nmethod true\nbytes no error');
     });
 });
 

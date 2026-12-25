@@ -15,6 +15,7 @@ import { PropertyAccessor } from './property-accessor.js';
 import { MemberCall } from './member-call.js';
 import { NumberMembers } from './number-members.js';
 import { NativeCalls } from './native-calls.js';
+import { NativeMembers } from './native-members.js';
 import { NativeNames } from './native-names.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -138,7 +139,7 @@ export class AnyMembers
     {
         if (Value.tagOf(value as Value) === 5)
             return Value.fromBits(JSObject.functionProps(Value.toPointer(value as Value)).get(name));
-        return Value.tagOf(value as Value) === 6 ? AnyMembers.read(value, name) : Value.lengthOf(value as Value);
+        return Value.tagOf(value as Value) === 6 || Value.tagOf(value as Value) === 15 ? AnyMembers.read(value, name) : Value.lengthOf(value as Value);
     }
 
     /** `value.name` */
@@ -189,7 +190,7 @@ export class AnyMembers
             return methodOfPrototype(value as Value, name, property, "a RegExp");
         if (tag === 6 && !Value.membersOf(value as Value))
             return NativeNames.read(value as Value, property);
-        if (property === "length")
+        if (property === "length" && tag !== 15)
             return Value.lengthOf(value as Value);
         if (property === "description" && tag === 12)
             return Value.symbolOf(value as Value).description;
@@ -199,6 +200,8 @@ export class AnyMembers
             return methodOfPrototype(value as Value, name, property, "a string");
         if (tag === 2 && isMethodOf(property, numberMethods))
             return methodOfPrototype(value as Value, name, property, "a number");
+        if (tag === 15 && ObjectRuntime.indexOfName(name) >= 0)
+            return Value.indexAt(value as Value, ObjectRuntime.indexOfName(name));
         // a native object: what its class registered (collections.tsn)
         const members = Value.membersOf(value as Value);
         if (members && members.hasProperty(property))
@@ -241,7 +244,7 @@ export class AnyMembers
     static readByKey(value: any, key: any): any
     {
         const tag = Value.tagOf(value as Value);
-        if (tag === 8 || tag === 3)
+        if (tag === 8 || tag === 3 || tag === 15)
         {
             const index = AnyMembers.arrayIndex(key as Value);
             if (index >= 0)
@@ -264,6 +267,13 @@ export class AnyMembers
                 ObjectRuntime.setElement(Value.toPointer(value as Value) as ECMAScriptArray<JSValue>, index, stored as Value);
                 return;
             }
+        }
+        const members = Value.tagOf(value as Value) === 15 ? Value.membersOf(value as Value) : undefined as NativeMembers;
+        if (members && (Value.tagOf(key as Value) === 2 || AnyMembers.arrayIndex(key as Value) >= 0))
+        {
+            const given: any[] = [Value.fromNumber(Value.toNumberValue(key as Value)), stored];
+            members.call(value, "__set", given);
+            return;
         }
         AnyMembers.write(value, ObjectRuntime.keyOf(Value.propertyKeyText(key as Value) as unknown as Value), stored);
     }
@@ -303,6 +313,9 @@ export class AnyMembers
         }
         if (ObjectRuntime.isArrayValue(value as Value) && (ObjectRuntime.indexOfName(key) >= 0 || property === "length"))
             return ObjectRuntime.elementView(value as Value, key);
+        const index = tag === 15 ? ObjectRuntime.indexOfName(key) : 0 - 1;
+        if (index >= 0)
+            return ObjectRuntime.accessorView(key, undefined, (self: JSValue, stored: JSValue): void => { AnyMembers.writeByKey(value, index, Value.fromBits(stored)); });
         const builtin = ObjectRuntime.builtinProperty(value as Value, property);
         if (builtin === 1)
             throw new TypeError("Cannot set property " + property + " which has only a getter");

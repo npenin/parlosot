@@ -37,7 +37,7 @@ function boundMethod(self: any, key: ptr): any
 function refuseUnknown(value: Value, name: string): void
 {
     const tag = Value.tagOf(value);
-    if (tag === 6 && !NativeNames.known(value) && !Value.membersOf(value) || tag === 15 || tag === 13 && ObjectRuntime.builtinProperty(value, name) === 1)
+    if (tag === 6 && !NativeNames.known(value) && !Value.membersOf(value) || tag === 15 && !Value.membersOf(value) || tag === 13 && ObjectRuntime.builtinProperty(value, name) === 1)
         throw new TypeError("Cannot read '" + name + "' of a native object held as 'any' where an object type is declared");
 }
 
@@ -48,7 +48,7 @@ function readMember(self: JSValue, address: number): JSValue
     const name = ObjectRuntime.fromKey(key) as unknown as string;
     if ((Value.membersOf(value) || !NativeNames.has(value, name)) && hasMethod(value, name))
         return Value.bitsAsSlot(boundMethod(value as any, key) as Value);
-    const found = AnyMembers.read(value as any, key) as Value;
+    const found = AnyMembers.readByKey(value as any, name) as Value;
     if (Value.tagOf(found) === 0)
         refuseUnknown(value, name);
     return Value.bitsAsSlot(found);
@@ -59,7 +59,7 @@ function hasMember(self: JSValue, address: number): boolean
     const key = bitcast<ptr>(bitcast<u64>(address));
     const value = Value.fromBits(self);
     const name = ObjectRuntime.fromKey(key) as unknown as string;
-    return !Value.membersOf(value) && NativeNames.has(value, name) || hasMethod(value, name) || Value.tagOf(AnyMembers.read(value as any, key) as Value) !== 0;
+    return !Value.membersOf(value) && NativeNames.has(value, name) || hasMethod(value, name) || Value.tagOf(AnyMembers.readByKey(value as any, name) as Value) !== 0;
 }
 
 /** Values that are no plain object, held where an object type is declared (DYNAMIC_CALL_PLAN.md: `JSNative` is the glue) */

@@ -12,6 +12,7 @@ import { JSObject } from './js-object.js';
 import { PropertyAccessor } from './property-accessor.js';
 import { KindPrototypes } from './kind-prototypes.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { TypedArray } from './typed-array.js';
 import { Value } from './value.js';
 
 /** the array index `name` reads as (digits, no leading zero), else -1 */
@@ -45,6 +46,12 @@ export function ownAttributes(value: Value, key: Value): number
         return JSObject.attributesOf(pointer as JSObject, ObjectRuntime.keyOf(name as unknown as Value));
     if (ObjectRuntime.builtinProperty(value, name) === 2)
         return 2;
+    // a typed array: its elements only (`length` is its class's)
+    if (tag === 15)
+    {
+        const at = arrayIndex(name as unknown as ECMAScriptString);
+        return at >= 0 && at < ((pointer as TypedArray<u8>).length as number) ? 7 : 0 - 1;
+    }
     // an array (also one held where an object is declared) or a string: its indices and `length`; then what its property bag holds
     if (tag !== 3 && !ObjectRuntime.isArrayValue(value))
         return ownBagAttributes(value, name);

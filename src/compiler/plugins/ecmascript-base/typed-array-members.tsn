@@ -1,0 +1,278 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What `any` reaches on a typed array, whatever its elements are (registered for the class in extensions/llvm.ts): linked by a program that
+// makes a value of one. The methods that change nothing are those of any object with a length (array-like-reads.tsn).
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnySort } from './any-sort.js';
+import { ArrayBufferMembers } from './array-buffer-members.js';
+import { ArrayLike } from './array-like.js';
+import { ArrayLikeReads } from './array-like-reads.js';
+import { ArrayMembers } from './array-members.js';
+import { RangeError, TypeError } from './error.js';
+import { MemberCall } from './member-call.js';
+import { NativeMembers } from './native-members.js';
+import { ArrayBuffer, TypedArray } from './typed-array.js';
+import { TypedArrayElements } from './typed-array-elements.js';
+import { Value } from './value.js';
+
+/** a `TypedArray<T>` without its `T` (typed-array.tsn): the same fields, in the same order (typed-array-layout.test.ts) */
+export class TypedArrayFields
+{
+    length: u32;
+    data: ptr;
+    buffer: ArrayBuffer;
+    byteOffset: u32;
+    isView: boolean;
+    format: u32;
+}
+
+let members: NativeMembers;
+
+export class TypedArrayMembers
+{
+    static table(): ptr
+    {
+        if (!members)
+        {
+            members = new NativeMembers("TypedArray", typedArrayMember).getter("length").getter("byteLength").getter("byteOffset").getter("buffer");
+            const methods = "at copyWithin entries every fill filter find findIndex findLast findLastIndex forEach includes indexOf join keys lastIndexOf map reduce reduceRight reverse set slice some sort subarray toReversed toSorted toString values with __iterator __set";
+            for (const name of methods.split(" "))
+                members.add(name);
+            // (one read out of a `Map` or an array then has it too)
+            Value.registerMembers(15, members);
+        }
+        return members as ptr;
+    }
+}
+
+function lengthOf(target: TypedArrayFields): number
+{
+    return target.length as number;
+}
+
+function valueOf(target: ptr): any
+{
+    return Value.fromPointer(15, target) as any;
+}
+
+function read(target: TypedArrayFields, index: number): number
+{
+    return (target as ptr as TypedArray<u8>).numberAt(index as u32);
+}
+
+function write(target: TypedArrayFields, index: number, value: number): void
+{
+    TypedArrayElements.write(target.data, target.format as number, index, value);
+}
+
+/** the `count` elements of `buffer` from byte `offset` on, of the type of those of `like` */
+function over(like: TypedArrayFields, buffer: ArrayBuffer, offset: number, count: number): TypedArrayFields
+{
+    const made = new TypedArray<u8>(buffer, offset as u32, 0 as u32) as ptr as TypedArrayFields;
+    made.length = count as u32;
+    made.format = like.format;
+    return made;
+}
+
+/** a new array of `count` zeroed elements of the type of those of `like` */
+function similar(like: TypedArrayFields, count: number): TypedArrayFields
+{
+    const bytes = count * TypedArrayElements.widthOf(like.format as number);
+    return over(like, new ArrayBuffer(bytes as u32), 0, count);
+}
+
+function between(target: TypedArrayFields, from: number, to: number): TypedArrayFields
+{
+    const count = to > from ? to - from : 0;
+    const made = similar(target, count);
+    for (let i = 0; i < count; i++)
+        write(made, i, read(target, from + i));
+    return made;
+}
+
+function typedArrayMember(self: any, method: string, args: any[]): any
+{
+    const target = Value.nativeTarget(self as Value) as TypedArrayFields;
+    const length = lengthOf(target);
+    if (method === "length")
+        return length;
+    // (`self[index] = value`: outside the array it does nothing)
+    if (method === "__set")
+    {
+        const at = Value.toNumber(args[0] as Value);
+        const stored = Value.toNumberValue(args[1] as Value);
+        if (at >= 0 && at < length && at % 1 === 0)
+            write(target, at, stored);
+        return undefined;
+    }
+    if (method === "byteLength")
+        return length * TypedArrayElements.widthOf(target.format as number);
+    if (method === "byteOffset")
+        return target.byteOffset as number;
+    if (method === "buffer")
+        return ArrayBufferMembers.wrap(target.buffer);
+    if (method === "slice")
+    {
+        const from = MemberCall.position(args, 0, length, 0);
+        return valueOf(between(target, from, MemberCall.position(args, 1, length, length)) as ptr);
+    }
+    if (method === "subarray")
+    {
+        const from = MemberCall.position(args, 0, length, 0);
+        const to = MemberCall.position(args, 1, length, length);
+        const offset = (target.byteOffset as number) + from * TypedArrayElements.widthOf(target.format as number);
+        return valueOf(over(target, target.buffer, offset, to > from ? to - from : 0) as ptr);
+    }
+    if (method === "keys")
+    {
+        const keys: any[] = [];
+        for (let i = 0; i < length; i++)
+            keys.push(i);
+        return keys;
+    }
+    if (method === "map" || method === "filter")
+        return visited(self, target, length, method, args);
+    if (method === "findLast" || method === "findLastIndex" || method === "reduceRight")
+        return backwards(self, target, length, method, args);
+    if (method === "toString")
+        return ArrayLikeReads.call(self, "join", []);
+    if (method === "__iterator")
+        return ArrayLikeReads.call(self, "values", args);
+    const isCopy = method === "toReversed" || method === "toSorted" || method === "with";
+    if (isCopy || method === "fill" || method === "set" || method === "copyWithin" || method === "reverse" || method === "sort")
+        return changed(self, target, length, method, args, isCopy);
+    return ArrayLikeReads.call(self, method, args);
+}
+
+/** the methods that change the array, or a copy of it for `toReversed`, `toSorted` and `with` */
+function changed(self: any, target: TypedArrayFields, length: number, method: string, args: any[], isCopy: boolean): any
+{
+    if (method === "fill")
+    {
+        const value = Value.toNumberValue(MemberCall.argument(args, 0));
+        const to = MemberCall.position(args, 2, length, length);
+        for (let i = MemberCall.position(args, 1, length, 0); i < to; i++)
+            write(target, i, value);
+        return self;
+    }
+    if (method === "set")
+        return setFrom(target, length, args);
+    if (method === "copyWithin")
+    {
+        const to = MemberCall.position(args, 0, length, 0);
+        const from = MemberCall.position(args, 1, length, 0);
+        const source = between(target, from, MemberCall.position(args, 2, length, length));
+        const count = lengthOf(source);
+        for (let i = 0; i < count && to + i < length; i++)
+            write(target, to + i, read(source, i));
+        return self;
+    }
+    if (method === "sort" || method === "toSorted")
+        AnySort.checkOrder(MemberCall.argument(args, 0) as any);
+    const at = method === "with" ? MemberCall.integer(args, 0, 0) : 0;
+    const stored = method === "with" ? Value.toNumberValue(MemberCall.argument(args, 1)) : 0;
+    const index = at < 0 ? length + at : at;
+    if (method === "with" && (index < 0 || index >= length))
+        throw new RangeError("Invalid typed array index");
+    const result = isCopy ? between(target, 0, length) : target;
+    if (method === "with")
+        write(result, index, stored);
+    else if (method === "reverse" || method === "toReversed")
+        reverse(result, length);
+    else
+        sort(result, length, MemberCall.argument(args, 0) as any);
+    return isCopy ? valueOf(result as ptr) : self;
+}
+
+function setFrom(target: TypedArrayFields, length: number, args: any[]): any
+{
+    const offset = MemberCall.integer(args, 1, 0);
+    if (offset < 0)
+        throw new RangeError("offset is out of bounds");
+    const given: any = ArrayLike.object(MemberCall.argument(args, 0) as any);
+    const count = ArrayLike.length(given);
+    if (count + offset > length)
+        throw new RangeError("offset is out of bounds");
+    // (a view over the same buffer is read before anything is written)
+    const source: any = Value.tagOf(given as Value) === 15 ? valueOf(between(Value.nativeTarget(given as Value) as TypedArrayFields, 0, count) as ptr) : given;
+    for (let i = 0; i < count; i++)
+        write(target, offset + i, Value.toNumberValue(ArrayLike.get(source, i) as Value));
+    return undefined;
+}
+
+function reverse(target: TypedArrayFields, length: number): void
+{
+    for (let low = 0, high = length - 1; low < high; low++)
+    {
+        const kept = read(target, low);
+        write(target, low, read(target, high));
+        write(target, high, kept);
+        high--;
+    }
+}
+
+/** by value when nothing compares them: -0 before 0, NaN last */
+function sort(target: TypedArrayFields, length: number, compare: any): void
+{
+    const byValue: any = (a: any, b: any): any =>
+    {
+        const left = Value.toNumber(a as Value);
+        const right = Value.toNumber(b as Value);
+        if (left !== left || right !== right)
+            return left === left ? 0 - 1 : right === right ? 1 : 0;
+        if (left === 0 && right === 0)
+            return 1 / left - 1 / right < 0 ? 0 - 1 : 1 / left - 1 / right > 0 ? 1 : 0;
+        return left < right ? 0 - 1 : left > right ? 1 : 0;
+    };
+    const items: any[] = [];
+    for (let i = 0; i < length; i++)
+        items.push(read(target, i));
+    AnySort.sort(items as ptr as ECMAScriptArray<JSValue>, Value.tagOf(compare as Value) === 5 ? compare : byValue);
+    for (let i = 0; i < length; i++)
+        write(target, i, Value.toNumberValue(items[i] as Value));
+}
+
+/** `map` and `filter`, which give a typed array of the same elements */
+function visited(self: any, target: TypedArrayFields, length: number, method: string, args: any[]): any
+{
+    const callback: any = ArrayMembers.callback(args);
+    const receiver: any = MemberCall.argument(args, 1);
+    const made = similar(target, length);
+    let count = 0;
+    for (let i = 0; i < length; i++)
+    {
+        const element = read(target, i);
+        const result: any = ArrayMembers.visitOne(callback, receiver, element, i, self);
+        if (method === "map")
+            write(made, count++, Value.toNumberValue(result as Value));
+        else if (Value.truthy(result as Value))
+            write(made, count++, element);
+    }
+    return valueOf((count === length ? made : between(made, 0, count)) as ptr);
+}
+
+function backwards(self: any, target: TypedArrayFields, length: number, method: string, args: any[]): any
+{
+    const callback: any = ArrayMembers.callback(args);
+    let at = length - 1;
+    if (method === "reduceRight")
+    {
+        if (args.length < 2 && length === 0)
+            throw new TypeError("Reduce of empty array with no initial value");
+        let total: any = args.length > 1 ? args[1] : read(target, at--);
+        for (; at >= 0; at--)
+            total = callback(total, read(target, at), Value.fromNumber(at), self);
+        return total;
+    }
+    for (; at >= 0; at--)
+    {
+        const element = read(target, at);
+        if (Value.truthy(ArrayMembers.visitOne(callback, MemberCall.argument(args, 1) as any, element, at, self) as Value))
+            return method === "findLast" ? element : at;
+    }
+    return method === "findLast" ? undefined : 0 - 1;
+}

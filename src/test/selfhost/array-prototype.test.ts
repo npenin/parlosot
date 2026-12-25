@@ -88,13 +88,16 @@ describe('Array.prototype', () =>
             '7,7,,7 7,7',
         ]));
 
+    it('works on a typed array', () =>
+        assert.deepStrictEqual(runJavaScript(`
+    const t = id(new Uint8Array([3, 1, 2])), p = Array.prototype;
+    console.log(p.join.call(t, "-"), p.indexOf.call(t, 2), p.map.call(t, function (x) { return x * 200; }).join());`), ['3-1-2 2 600,200,400']));
+
     it('refuses by name what the runtime does not have', () =>
         assert.deepStrictEqual(runJavaScript(`
     report(function () { return Array.prototype.fill; });
-    report(function () { return Array.prototype.join.call(id(new Uint8Array(2))); });
     console.log("fill" in Array.prototype, Array.prototype.nothing);`), [
             "false Reading the method 'fill' of a built-in as a value is not supported yet",
-            'false A method of Array.prototype on a typed array is not supported yet',
             'false undefined',
         ]));
 });

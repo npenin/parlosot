@@ -134,10 +134,11 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
         if (arrayKinds)
             callValue(context, 'stampArray', [raw, { kind: 'const-float', value: arrayKinds, type: f64Type }], { kind: 'void' });
         const tag = pointerTag(value.type);
-        const names = tag === TAG_OTHER && value.type.kind === 'ptr' && value.type.to.kind === 'struct' && dynamicMembersEnabled(context) ? emitMemberNames(context, value.type.to.name) : undefined;
-        const table = names && value.type.kind === 'ptr' && value.type.to.kind === 'struct' ? nativeMembersOf(value.type.to.name) : undefined;
-        if (names && table)
-            return callBoxRuntime(context, 'NativeNames.wrapWith', [raw, names, callBoxRuntime(context, table, [], addressType)], valuePointer);
+        const struct = value.type.kind === 'ptr' && value.type.to.kind === 'struct' && dynamicMembersEnabled(context) ? value.type.to.name : undefined;
+        const names = tag === TAG_OTHER && struct ? emitMemberNames(context, struct) : undefined;
+        const table = struct ? nativeMembersOf(struct) : undefined;
+        if (table)
+            return callBoxRuntime(context, 'NativeNames.wrapWith', [{ kind: 'const-float', value: tag, type: f64Type }, raw, names ?? { kind: 'const-null', type: addressType }, callBoxRuntime(context, table, [], addressType)], valuePointer);
         if (names)
             return callBoxRuntime(context, 'NativeNames.wrap', [raw, names], valuePointer);
         return callValue(context, 'fromPointer', [{ kind: 'const-float', value: tag, type: f64Type }, raw], valuePointer);

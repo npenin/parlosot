@@ -7,7 +7,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { AnyMembers } from './any-members.js';
-import { Error, RangeError, TypeError } from './error.js';
+import { RangeError, TypeError } from './error.js';
 import { ownAttributes, readInherited } from './held-properties.js';
 import { JSObject } from './js-object.js';
 import { MemberCall } from './member-call.js';
@@ -21,9 +21,6 @@ export class ArrayLike
     {
         if (value === undefined || value === null)
             throw new TypeError("Array.prototype method called on null or undefined");
-        // (its elements are not read by a key known at run time yet)
-        if (Value.tagOf(value as Value) === 15)
-            throw new Error("A method of Array.prototype on a typed array is not supported yet");
         return value;
     }
 

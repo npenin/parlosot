@@ -29,7 +29,7 @@ export class ArrayBufferMembers
 
     static wrap(buffer: ArrayBuffer): any
     {
-        return NativeNames.wrapWith(buffer as ptr, undefined as ptr, ArrayBufferMembers.table()) as any;
+        return NativeNames.wrapWith(6, buffer as ptr, undefined as ptr, ArrayBufferMembers.table()) as any;
     }
 }
 
