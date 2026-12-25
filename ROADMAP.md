@@ -351,8 +351,17 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A `const` or `let` that holds an untyped `[]` in `.js` is an `any` (2026-12-25): its methods and elements did not compile.
     `src/test/selfhost/untyped-empty-array.test.ts`.
   - [x] `[1].concat(x)` where `x` is no array, or an `any` that may be none, appends it (2026-12-25). In `.js` the result of such a call is an `any`.
-  - [ ] Seen on the way, older: calling a method of a `RegExp` held as `any` throws (`r.test("b")`); `for..of` over an `any` does not
-    compile; a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
+  - [x] A class method read through an `any` and run with `call`, `apply` or `bind` had no `this` and crashed (2026-12-25).
+  - [x] `for..of` over an `any` (2026-12-25): arrays, strings, `Map`, `Set`, typed arrays, objects with `[Symbol.iterator]()`; anything else throws a
+    TypeError (`any-iteration.tsn`). A `Map` or `Set` is walked as it was when the loop began, as in the typed loops.
+  - [ ] Seen on the way, older: calling a method of a `RegExp` held as `any` throws (`r.test("b")`); a write past the end of a typed array is lost
+    (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
+  - [ ] A negative index: JavaScript stores `a[-1] = x` as a property named `-1`; here a write of a typed array to it goes outside its elements.
+  - [ ] Iteration, older: `yield` inside a `for..of` over an `any` that is no array or string gives `undefined` without end (`generator-lowering.ts` walks it by
+    `length`); `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable
+    (`for (const n of xs) fs.push(() => n)`); `for..of` over a value typed `string` does not compile; nor does `x[Symbol.iterator]()` on an `any`.
+  - [ ] Seen on the way, older: `new Uint8Array([250, 5])` (and the other typed arrays) reads the array as if it were an `ArrayBuffer`;
+    `if (++i > 4)` does not compile (`++` is given the comparison).
   - [ ] Seen on the way, older: `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
     `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments

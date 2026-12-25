@@ -7,6 +7,8 @@ import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { ForStatement, TraditionalForStatement, ForInStatement, ForOfStatement } from '../../../../parser/statements/index.js';
 import { i1Type, i32Type, i8Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, loadElement, typedArrayData } from '../parser/array-emit.js';
+import { isValuePointer } from '../value-emit.js';
+import { emitForOfAny } from './for-of-any.js';
 import { callMethod, jsObjectPointer, plainClassOf, readProperty } from './plain-class.js';
 
 const i8PointerType: LLVMIRType = { kind: 'ptr', to: i8Type };
@@ -305,6 +307,8 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
         // (an array is walked by index: its `[Symbol.iterator]()` is itself)
         if (iterableClass && iterableClass.name !== 'Array' && iterableClass.instanceType.kind === 'object' && iterableClass.instanceType.properties.has('__iterator'))
             return this.handleProtocolIteration(statement, iterable, context, walker);
+        if (isValuePointer(iterable.type))
+            return emitForOfAny(statement, iterable, context, walker);
         // an `i32[]`: walked by index as well, over its raw elements
         const typedStruct = iterable.type.kind === 'ptr' && isTypedArrayStruct(iterable.type.to) ? iterable.type.to : undefined;
         if (!typedStruct && !isLLVMArrayType(iterable.type))

@@ -1,0 +1,122 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnyMembers } from './any-members.js';
+import { TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { hasBagProperty } from './held-properties.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { TypedArray } from './typed-array.js';
+import { Uint8Array } from './uint8array.js';
+import { Value } from './value.js';
+
+/**
+ * One `for..of` over a value only known at run time (statements/for-of-any.ts makes the calls): `begin`, then `advance` until it says there
+ * is no more, `element` being what the loop variable gets. An array, a string and a typed array are walked by index, anything else through
+ * the iterator its `[Symbol.iterator]()` gives.
+ */
+export class AnyIteration
+{
+    /** what is walked by index, or the iterator */
+    private source: any;
+    /** the tag of `source` when it is walked by index, 0 for an iterator */
+    private tag: number;
+    private index: number;
+    /** the `next` of the iterator, read once */
+    private next: any;
+    private current: any;
+
+    constructor(source: any, tag: number, next: any)
+    {
+        this.source = source;
+        this.tag = tag;
+        this.index = 0;
+        this.next = next;
+        this.current = undefined;
+    }
+
+    static begin(value: any): AnyIteration
+    {
+        const tag = Value.tagOf(value as Value);
+        const name = ObjectRuntime.keyOf("__iterator" as unknown as Value);
+        if (tag === 3 || (tag === 8 || tag === 15) && !hasBagProperty(value as Value, name))
+            return new AnyIteration(value, tag, undefined);
+        if (tag === 0 || tag === 9)
+            throw AnyIteration.notIterable(value);
+        const members = Value.membersOf(value as Value);
+        let iterator: any = undefined;
+        // (a `Map`, a `Set`: the array of what they hold)
+        if (members && members.hasMethod("__iterator") && !hasBagProperty(value as Value, name))
+            iterator = members.call(value, "__iterator", []);
+        else
+        {
+            const method = AnyMembers.read(value, name);
+            if (Value.tagOf(method as Value) !== 5)
+                throw AnyIteration.notIterable(value);
+            iterator = FunctionMembers.invoke(method, value, []);
+        }
+        const given = Value.tagOf(iterator as Value);
+        // (the iterator of an array is the array itself)
+        if (given === 8)
+            return new AnyIteration(iterator, given, undefined);
+        if (!Value.isObjectTag(given))
+            throw new TypeError("Result of the Symbol.iterator method is not an object");
+        return new AnyIteration(iterator, 0, AnyMembers.read(iterator, ObjectRuntime.keyOf("next" as unknown as Value)));
+    }
+
+    /** goes to the next element; false when there is none */
+    static advance(walk: AnyIteration): boolean
+    {
+        const index = walk.index;
+        if (walk.tag === 8)
+        {
+            const items = Value.toPointer(walk.source as Value) as ECMAScriptArray<JSValue>;
+            if (index >= (items.length as number))
+                return false;
+            walk.current = Value.element(items, index) as any;
+            walk.index = index + 1;
+            return true;
+        }
+        if (walk.tag === 3)
+        {
+            // (the elements of a string are whole characters here: `for..of` and an index see the same ones)
+            const character = Value.indexAt(walk.source as Value, index);
+            if (Value.tagOf(character) !== 3)
+                return false;
+            walk.current = character as any;
+            walk.index = index + 1;
+            return true;
+        }
+        if (walk.tag === 15)
+        {
+            const typed = Value.toPointer(walk.source as Value) as TypedArray<u8>;
+            if (index >= (typed.length as number))
+                return false;
+            walk.current = Value.fromNumber(typed.numberAt(index as u32)) as any;
+            walk.index = index + 1;
+            return true;
+        }
+        if (Value.tagOf(walk.next as Value) !== 5)
+            throw new TypeError("The iterator has no next method");
+        const result = FunctionMembers.invoke(walk.next, walk.source, []);
+        if (!Value.isObjectTag(Value.tagOf(result as Value)))
+            throw new TypeError("Iterator result " + Value.toString(result as Value) + " is not an object");
+        if (Value.truthy(AnyMembers.read(result, ObjectRuntime.keyOf("done" as unknown as Value)) as Value))
+            return false;
+        walk.current = AnyMembers.read(result, ObjectRuntime.keyOf("value" as unknown as Value));
+        return true;
+    }
+
+    static element(walk: AnyIteration): any
+    {
+        return walk.current;
+    }
+
+    private static notIterable(value: any): TypeError
+    {
+        const tag = Value.tagOf(value as Value);
+        return new TypeError((tag === 9 ? "null" : Value.typeOf(value as Value)) + " is not iterable");
+    }
+}
