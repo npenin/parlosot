@@ -14,7 +14,6 @@ import { anyType, ArrayClassType, isNativeElementType, neverType, undefinedType,
 import type { ConstantExpression } from '../../../../parser/expressions/constant-expression.js';
 import { nativeArray } from './_generic-calls.js';
 import { resolveNamed } from './interface.js';
-import { collectionAsArray } from './_implicit-casts.js';
 import { isAssignableTo, typesEqual } from './_type-match.js';
 import type { ParameterExpression } from '../../../../parser/expressions/index.js';
 
@@ -63,17 +62,6 @@ export class TypeInferenceNewExpressionWalkerPlugin
                     (initExpr as { source: unknown }).source = inferred.output;
                 if (!context.success)
                     return context;
-                // `[...map]` / `[...set]`: the entries / values of the collection are what is spread
-                const spread = initExpr.source as unknown as { type?: string; source?: ExpressionLite };
-                if (expression.newType === '[' && spread.type === 'spread' && spread.source)
-                {
-                    const asArray = collectionAsArray(spread.source, context.getType(spread.source), context, node => { const result = walker.inferType(node as unknown as LocatedASTNode, context, walker); return (result.output ?? node) as ExpressionLite; }, true);
-                    if (asArray)
-                    {
-                        spread.source = asArray;
-                        context.setType(initExpr.source as ExpressionLite, context.getType(asArray)!);
-                    }
-                }
             }
 
             if (expression.newType == '{')

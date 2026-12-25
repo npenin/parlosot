@@ -444,7 +444,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] In JavaScript, `f('x', ...[1, 2])` and `f('x', 1)` with `function f(...a)` gave wrong values or did not build: an unwritten rest parameter was
     typed as one `any`, and is an `any[]` now (`_unwritten-parameter.ts`, 2026-12-25).
   - [x] `f(...x)` and `o.f(...x)` with `f` or `o` held as `any` passed the array as one argument (`AnyMembers.spread`; at most 8 arguments, as `apply`).
-  - [ ] Older: `new C(1, 'b')` crashes when `constructor(...a)` has no written type; `f(...new Set([1, 2]), 'z')` leaves the set's elements out; in JavaScript,
+  - [ ] Older: `new C(1, 'b')` crashes when `constructor(...a)` has no written type; in JavaScript,
     a spread into parameters that are no rest gives wrong values without a word (`k(...[1, 2])` with `function k(x, y)` gives x = `1,2`); `f.apply(null, xs)` of a function of the
     same `.js` file does not compile.
   - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.

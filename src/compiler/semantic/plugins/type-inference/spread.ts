@@ -7,7 +7,8 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
-import { unknownType, type Type } from './_types.js';
+import { arrayLayoutOf, collectionAsArray } from './_implicit-casts.js';
+import { isJavaScriptModule } from './_javascript.js';
 import { spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';
 import type { SpreadExpression } from '../../../../parser/expressions/index.js';
 
@@ -31,11 +32,19 @@ export class TypeInferenceSpreadPlugin
 
             // (`{ ...x }` copies properties, it iterates over nothing)
             if (!(expression as { ofProperties?: boolean }).ofProperties)
-                expression.source = (spreadAsArray(expression.source, context.getType(expression.source), context, node =>
+            {
+                const infer = (node: ExpressionLite): ExpressionLite =>
                 {
                     const result = walker.inferType(node as unknown as LocatedASTNode, context, walker);
                     return (result.output ?? node) as ExpressionLite;
-                }) ?? expression.source) as Located & ExpressionLite;
+                };
+                // `...map` / `...set`: the entries / values of the collection are what is spread
+                const type = context.getType(expression.source);
+                // (a typed array in plain JavaScript is walked: what its `values()` holds are native numbers)
+                const isWalked = isJavaScriptModule(context) && arrayLayoutOf(type, context)?.raw;
+                expression.source = ((isWalked ? undefined : collectionAsArray(expression.source, type, context, infer, true))
+                    ?? spreadAsArray(expression.source, type, context, infer) ?? expression.source) as Located & ExpressionLite;
+            }
 
             context.setType(expression, context.getType(expression.source)!);
 

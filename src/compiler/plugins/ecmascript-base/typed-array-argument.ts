@@ -73,6 +73,12 @@ export function bufferForElements(constructed: Type<any> | undefined, argument: 
         return undefined;
     const format = formatOf(constructed.name.slice(constructed.name.indexOf('$') + 1));
     const buffer = constructed.instanceType.properties.get('buffer')?.type as Type<any> | undefined;
+    // inferred again (`[...new Uint8Array([1])]`): already converted, and only its type is set anew
+    if (buffer && (argument as { makesBuffer?: boolean }).makesBuffer)
+    {
+        context.setType(argument, buffer);
+        return undefined;
+    }
     // (a written `null` has the type of `undefined`; the constructor would take it for a buffer)
     const isNull = (argument as { isNull?: boolean }).isNull;
     if (!format || !buffer || !isNull && isTaken(type, buffer.kind === 'class' || buffer.kind === 'typeRef' ? String(buffer.name) : ''))
@@ -82,5 +88,5 @@ export function bufferForElements(constructed: Type<any> | undefined, argument: 
     const call = infer(at(Object.assign(new CallExpression(at(new ParameterExpression(typedArraySourceName)) as never, at(new ConstantExpression('buffer')) as never,
         [collected() ?? argument, at(new ConstantExpression(format))] as never, false), { unimported: true })) as unknown as ExpressionLite);
     context.setType(call, buffer);
-    return call;
+    return Object.assign(call, { makesBuffer: true });
 }

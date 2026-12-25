@@ -1,16 +1,5 @@
-import assert from 'node:assert';
-import vm from 'node:vm';
 import { describe, it } from 'node:test';
-import { runJavaScript } from './run-javascript.js';
-
-/** the lines Node prints for the same code */
-function inNode(body: string): string[]
-{
-    const lines: string[] = [];
-    vm.runInNewContext(`function id(x) { return x; } ${body}`, { console: { log: (...values: unknown[]) => lines.push(values.join(' ')) } });
-    return lines;
-}
-const same = (body: string): void => assert.deepStrictEqual(runJavaScript(body), inNode(body));
+import { sameAsNode as same } from './same-as-node.js';
 
 const f = `function f(...a) { return a.length + ':' + a.map(function (x) { return typeof x + String(x); }).join(); }`;
 
