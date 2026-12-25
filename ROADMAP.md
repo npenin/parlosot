@@ -330,6 +330,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `concat([["c"]])` on an array written `Array<string[]>` does not compile (`string[][]` does).
   - [ ] A native object (`RegExp`, `Map`, `Set`, `Symbol`) stored as its own type and read through a union is a plain object there: a `RegExp[]` (or `[/a/]`)
     passed or returned as `(string | RegExp)[]`, `a.push(...regexps)`, `f(...regexps)` into `any[]`, `concat`, a `Map<string, string | RegExp>` value.
+    To decide by the user, with the open question of structural collections (a `Set<string>[]` given as `Has[]`), which is close to it. Options:
+    - A. Convert where the type changes (parameters, returns, `push(...xs)`, `concat`, collection values). Arrays of one type cost nothing; every such
+      place must be found, and each conversion of an array is O(n). It copies the array: a later `push` on the converted one is not seen by the original.
+    - B. Every native object stored in a slot says what it is (`JSVALUE_REFACTOR_PLAN.md`, steps 5 and 6). Covers all cases and keeps one array; each
+      store of a native object in an array of one type then makes a wrapper, and each read goes through it.
+    - C. Leave it: the value reads as a plain object, without an error.
   - [ ] Seen on the way, older: `xs.join()` on an untyped `[]` that took `any` values does
     not compile; `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
