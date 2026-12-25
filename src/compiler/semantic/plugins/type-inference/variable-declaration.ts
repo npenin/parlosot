@@ -1,5 +1,6 @@
 import { arrayElementOf } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { writeUnwrittenTypes } from './_unwritten-parameter.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { adoptDeclaredTypeArguments } from './_contextual.js';
 import { contextualizeLambdas, contextualizeObjectLiteral } from './_implicit-casts.js';
@@ -175,8 +176,7 @@ function writeAnySignature(fn: { parameters?: { declaredType?: Type<any> }[]; re
 {
     if (fn.isAsync || fn.isGenerator)
         return;
-    for (const parameter of fn.parameters ?? [])
-        parameter.declaredType ??= anyType as Type<any>;
+    writeUnwrittenTypes(fn.parameters);
     fn.returnType ??= (returnsNoValue(fn.body) ? voidType : anyType) as Type<any>;
 }
 

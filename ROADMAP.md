@@ -441,9 +441,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `2 * x` with `x` held as `any` read it as an integer (0 for 0.5), as did `/`, `-` and `%` with a whole number on the left (2026-12-25, `scalar.ts`, `any-arithmetic.test.ts`).
     A BigInt held as `any` beside a number is a TypeError (`numeric-operand.tsn`), at no cost for a number.
   - [ ] Older: two BigInts both held as `any` are computed as numbers, and so are `x++` and `-x` of one: `typeof (a * b)` is `number`, and digits are lost above 2^53.
-  - [ ] Older: in JavaScript, `f('x', ...[1, 2])` with `function f(...a)` gives `1.0000000000000002`, `f(0, ...[1, 2])` gives `undefined`s, and `f(1, ...['a'])` crashes: the rest array takes
-    its element type from the first argument (`emitRestArray`), and spread elements are not converted to it.
-  - [ ] Older: `f(...x)` where `f` is itself held as `any` passes the array as one argument: the call counts its arguments when it is compiled.
+  - [x] In JavaScript, `f('x', ...[1, 2])` and `f('x', 1)` with `function f(...a)` gave wrong values or did not build: an unwritten rest parameter was
+    typed as one `any`, and is an `any[]` now (`_unwritten-parameter.ts`, 2026-12-25).
+  - [x] `f(...x)` and `o.f(...x)` with `f` or `o` held as `any` passed the array as one argument (`AnyMembers.spread`; at most 8 arguments, as `apply`).
+  - [ ] Older: `new C(1, 'b')` crashes when `constructor(...a)` has no written type; `f(...new Set([1, 2]), 'z')` leaves the set's elements out; in JavaScript,
+    a spread into parameters that are no rest gives wrong values without a word (`k(...[1, 2])` with `function k(x, y)` gives x = `1,2`); `f.apply(null, xs)` of a function of the
+    same `.js` file does not compile.
   - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.
   - [x] `Uint8Array`, the six other typed arrays that work, and `ArrayBuffer` are values with a prototype (2026-12-25, `intrinsic-typed-arrays.tsn`, `prototype-typed-arrays.tsn`, `any-typed-array-prototypes.test.ts`):
     `new C(3)`, `instanceof`, `x.constructor`, `Object.getPrototypeOf`, and the constructor and prototype they all inherit from.

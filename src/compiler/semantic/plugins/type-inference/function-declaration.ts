@@ -18,6 +18,7 @@ import { typesEqual } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { unwrittenType } from './_unwritten-parameter.js';
 import { resolveTypeQuery } from './member.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 
@@ -101,7 +102,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     if (param?.name)
                     {
                         // an unannotated lambda parameter whose callee is not known (`xs.map(p => ..)` on an `any`) is `any`
-                        let paramType = param.declaredType ?? (typeof statement.name === 'string' && statement.name.startsWith('anonymous<') ? anyType : undefined);
+                        let paramType = param.declaredType ?? (typeof statement.name === 'string' && statement.name.startsWith('anonymous<') ? unwrittenType(param) : undefined);
                         // `(tokens: Ctx['tokens'])`: the declared type of that property
                         if (paramType?.kind === 'typeRef' && (paramType as { indexedAccess?: unknown }).indexedAccess)
                         {
@@ -154,7 +155,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                             contextualizeObjectLiteral(param.initializer as never, paramType, context as never);
                         // plain JavaScript: a parameter nothing gives a type to holds any value
                         if (!paramType && isJavaScriptModule(context))
-                            paramType = anyType;
+                            paramType = unwrittenType(param);
                         if (typeof param.name !== 'string')
                             return context.reportUnrecoverableError('Destructured parameters are not yet supported')
                         context.registerVariable({
@@ -193,7 +194,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     if (declaration.statementKind === 'variable-declaration' && typeof declaration.name === 'string' && arrow?.type === 'function-declaration' && arrow.returnType && arrow.parameters?.every(parameter => parameter.declaredType || parameter.initializer))
                     {
                         // (a parameter typed by its default is filled in when the declaration is inferred: `hoistedSignature`)
-                        const signature = { kind: 'function', parameters: arrow.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType ?? anyType })) as never, returnType: arrow.returnType } as Type<any>;
+                        const signature = { kind: 'function', parameters: arrow.parameters.map(parameter => ({ ...(parameter as object), type: parameter.declaredType ?? unwrittenType(parameter) })) as never, returnType: arrow.returnType } as Type<any>;
                         arrow.hoistedSignature = signature;
                         context.registerVariable({ name: declaration.name, type: signature, mutable: !!declaration.mutable, exported: false });
                     }

@@ -22,6 +22,7 @@ import { anyType, declaredLength, enclosingClassVariable, memberNamesWithVisibil
 import { isAssignableTo, substituteTypeParams } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { writeUnwrittenTypes } from './_unwritten-parameter.js';
 import { nameStaticReceivers, superUsesAreStatic } from './_static-receivers.js';
 import { isBoxedTypeParamName, baseClassName, findClassDeclaration, registerClassType, resolveClassType } from './_inheritance.js';
 
@@ -246,8 +247,7 @@ export class TypeInferenceClassDeclarationPlugin
             // declared in a function); before the signatures, so that calls inferred ahead of a body pass it a box
             if (isJavaScriptModule(context))
                 for (const member of [...classDecl.methods, ...(classDecl.constructor ? [classDecl.constructor] : [])])
-                    for (const parameter of member.parameters ?? [])
-                        (parameter as { declaredType?: Type<any> }).declaredType ??= anyType;
+                    writeUnwrittenTypes(member.parameters);
 
             for (const method of classDecl.methods)
             {
