@@ -1,0 +1,174 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of `Array.prototype` that change their receiver, on any value, in the order of steps ECMAScript gives: a missing element stays missing
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnySort } from './any-sort.js';
+import { ArrayLike } from './array-like.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { TypeError } from './error.js';
+import { MemberCall } from './member-call.js';
+import { Math } from './number.js';
+import { Value } from './value.js';
+
+export class ArrayLikeWrites
+{
+    static call(self: any, method: string, args: any[]): any
+    {
+        // (what is given to compare with is looked at before the receiver)
+        if (method === "sort")
+            AnySort.checkOrder(MemberCall.argument(args, 0) as any);
+        const object = ArrayLike.object(self);
+        const length = ArrayLike.length(object);
+        if (method === "push")
+        {
+            checkLength(length + args.length);
+            for (let i = 0; i < args.length; i++)
+                ArrayLike.set(object, length + i, args[i]);
+            return ArrayLike.setLength(object, length + args.length);
+        }
+        if (method === "pop")
+            return ArrayLikeWrites.pop(object, length);
+        if (method === "shift")
+            return ArrayLikeWrites.shift(object, length);
+        if (method === "unshift")
+        {
+            const count = args.length as number;
+            if (count > 0)
+            {
+                checkLength(length + count);
+                moveUp(object, 0, length, count);
+                for (let i = 0; i < count; i++)
+                    ArrayLike.set(object, i, args[i]);
+            }
+            return ArrayLike.setLength(object, length + count);
+        }
+        if (method === "splice")
+            return ArrayLikeWrites.splice(object, length, args);
+        if (method === "reverse")
+            return ArrayLikeWrites.reverse(object, length);
+        return ArrayLikeWrites.sort(object, length, MemberCall.argument(args, 0) as any);
+    }
+
+    private static pop(object: any, length: number): any
+    {
+        if (length === 0)
+        {
+            ArrayLike.setLength(object, 0);
+            return undefined;
+        }
+        const last: any = ArrayLike.get(object, length - 1);
+        ArrayLike.remove(object, length - 1);
+        ArrayLike.setLength(object, length - 1);
+        return last;
+    }
+
+    private static shift(object: any, length: number): any
+    {
+        if (length === 0)
+        {
+            ArrayLike.setLength(object, 0);
+            return undefined;
+        }
+        const first: any = ArrayLike.get(object, 0);
+        for (let i = 1; i < length; i++)
+            move(object, i, i - 1);
+        ArrayLike.remove(object, length - 1);
+        ArrayLike.setLength(object, length - 1);
+        return first;
+    }
+
+    private static splice(object: any, length: number, args: any[]): any
+    {
+        const start = MemberCall.position(args, 0, length, 0);
+        const added = args.length > 2 ? (args.length as number) - 2 : 0;
+        // (no arguments at all remove nothing, a start alone everything behind it)
+        let removed = args.length === 0 ? 0 : args.length === 1 ? length - start : MemberCall.integer(args, 1, 0);
+        if (removed < 0)
+            removed = 0;
+        if (removed > length - start)
+            removed = length - start;
+        checkLength(length + added - removed);
+        ArrayLike.checkSize(removed);
+        const taken: any[] = [];
+        for (let i = 0; i < removed; i++)
+            taken.push(ArrayLike.has(object, start + i) ? ArrayLike.get(object, start + i) : undefined);
+        if (added < removed)
+        {
+            for (let i = start; i < length - removed; i++)
+                move(object, i + removed, i + added);
+            for (let i = length; i > length - removed + added; i--)
+                ArrayLike.remove(object, i - 1);
+        }
+        else if (added > removed)
+            moveUp(object, start + removed, length, added - removed);
+        for (let i = 0; i < added; i++)
+            ArrayLike.set(object, start + i, args[i + 2]);
+        ArrayLike.setLength(object, length - removed + added);
+        return taken;
+    }
+
+    private static reverse(object: any, length: number): any
+    {
+        const middle = Math.floor(length / 2);
+        for (let low = 0; low < middle; low++)
+        {
+            const high = length - 1 - low;
+            const hasLow = ArrayLike.has(object, low);
+            const lowValue: any = hasLow ? ArrayLike.get(object, low) : undefined;
+            const hasHigh = ArrayLike.has(object, high);
+            const highValue: any = hasHigh ? ArrayLike.get(object, high) : undefined;
+            if (hasHigh)
+                ArrayLike.set(object, low, highValue);
+            else if (hasLow)
+                ArrayLike.remove(object, low);
+            if (hasLow)
+                ArrayLike.set(object, high, lowValue);
+            else if (hasHigh)
+                ArrayLike.remove(object, high);
+        }
+        return object;
+    }
+
+    /** sorts the elements present, writes them back from 0 on, and removes the rest */
+    private static sort(object: any, length: number, compare: any): any
+    {
+        const held: any[] = [];
+        for (let i = 0; i < length; i++)
+            if (ArrayLike.has(object, i))
+                held.push(ArrayLike.get(object, i));
+        AnySort.sort(held as ptr as ECMAScriptArray<JSValue>, compare);
+        const count = held.length as number;
+        for (let i = 0; i < count; i++)
+            ArrayLike.set(object, i, held[i]);
+        for (let i = count; i < length; i++)
+            ArrayLike.remove(object, i);
+        return object;
+    }
+}
+
+/** 2^53 - 1 is the last length there is */
+function checkLength(length: number): void
+{
+    if (length > 9007199254740991)
+        throw new TypeError("The length of an array-like cannot be more than 9007199254740991");
+}
+
+/** what is at `from` goes to `to`, also that nothing is there */
+function move(object: any, from: number, to: number): void
+{
+    if (ArrayLike.has(object, from))
+        ArrayLike.set(object, to, ArrayLike.get(object, from));
+    else
+        ArrayLike.remove(object, to);
+}
+
+/** makes room for `count` elements at `start`: the last one goes first */
+function moveUp(object: any, start: number, length: number, count: number): void
+{
+    for (let i = length - 1; i >= start; i--)
+        move(object, i, i + count);
+}

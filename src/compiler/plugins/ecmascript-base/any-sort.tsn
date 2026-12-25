@@ -4,12 +4,21 @@
 
 import { ArraySort } from './array-sort.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
+import { TypeError } from './error.js';
 import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
 
 /** `sort` of an array held as `any`, with the merge sort of typed arrays */
 export class AnySort
 {
+    /** what `sort` is given to compare with: a function or nothing */
+    static checkOrder(compare: any): void
+    {
+        const tag = Value.tagOf(compare as Value);
+        if (tag !== 0 && tag !== 5)
+            throw new TypeError("The comparison function must be either a function or undefined");
+    }
+
     /**
      * By `compare` when it is a function, else by the text of the elements, each converted once. What is sorted is the positions of the
      * elements: the slots of `items` may hold anything, and are only moved.

@@ -51,6 +51,26 @@ export class ArrayLike
         return AnyMembers.readByKey(object, index);
     }
 
+    /** a write that is refused throws */
+    static set(object: any, index: number, value: any): void
+    {
+        AnyMembers.writeByKey(object, index, value);
+    }
+
+    /** a deletion that is refused throws */
+    static remove(object: any, index: number): void
+    {
+        const key = ArrayLike.keyOf(index);
+        AnyMembers.deleteTarget(object, key).remove(key);
+    }
+
+    /** gives the length back, as a value */
+    static setLength(object: any, length: number): any
+    {
+        AnyMembers.writeByKey(object, "length", length);
+        return length;
+    }
+
     private static keyOf(index: number): ptr
     {
         return ObjectRuntime.keyOf(Value.propertyKeyText(Value.fromNumber(index)) as unknown as Value);

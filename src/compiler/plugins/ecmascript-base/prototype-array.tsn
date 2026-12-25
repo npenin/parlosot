@@ -9,6 +9,7 @@ import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { AnyMembers } from './any-members.js';
 import { ArrayLikeReads } from './array-like-reads.js';
+import { ArrayLikeWrites } from './array-like-writes.js';
 import { ArrayMembers } from './array-members.js';
 import { TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
@@ -63,7 +64,7 @@ function run(self: any, method: string, args: any[]): any
     if (Value.isArray(self as Value) && method !== "concat")
         return ArrayMembers.call(Value.toPointer(self as Value) as ECMAScriptArray<JSValue>, method, args);
     if ((" " + writers + " ").includes(" " + method + " "))
-        throw new TypeError("Array.prototype." + method + " on a value that is not an array is not supported yet");
+        return ArrayLikeWrites.call(self, method, args);
     return ArrayLikeReads.call(self, method, args);
 }
 

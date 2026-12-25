@@ -196,9 +196,7 @@ export class ArrayMembers
         }
         if (method === "sort")
         {
-            const order = Value.tagOf(MemberCall.argument(args, 0));
-            if (order !== 0 && order !== 5)
-                throw new TypeError("The comparison function must be either a function or undefined");
+            AnySort.checkOrder(MemberCall.argument(args, 0) as any);
             AnySort.sort(items, MemberCall.argument(args, 0));
             return Value.fromPointer(8, items as ptr);
         }
