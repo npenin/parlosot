@@ -7,6 +7,7 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { JSObject } from './js-object.js';
+import { InstanceTests } from './instance-tests.js';
 import { Symbol, Value, SlotValues } from './value.js';
 
 /** the argument `index` of a call, `undefined` past the last */
@@ -80,7 +81,7 @@ export class Intrinsics
         Intrinsics.method(call, "__builtin", true);
         if (missing !== "")
             Intrinsics.method(call, "__missing", missing);
-        JSObject.addInstanceTest(closure, isInstance);
+        InstanceTests.add(closure, isInstance);
         return call;
     }
 }

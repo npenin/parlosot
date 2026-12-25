@@ -1,0 +1,49 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The `instanceof` tests of the built-in constructors: the objects a built-in makes need no `prototype` chain. Filled as they are taken as values (intrinsic-common.tsn).
+'use native';
+
+class InstanceTest
+{
+    closure: ptr;
+    test: (value: any) => boolean;
+    next: InstanceTest;
+
+    constructor(closure: ptr, test: (value: any) => boolean)
+    {
+        this.closure = closure;
+        this.test = test;
+    }
+}
+let instanceTests: InstanceTest;
+
+export class InstanceTests
+{
+    static add(closure: ptr, test: (value: any) => boolean): void
+    {
+        const added = new InstanceTest(closure, test);
+        added.next = instanceTests;
+        instanceTests = added;
+    }
+
+    /** whether the function `closure` has a test */
+    static has(closure: ptr): boolean
+    {
+        for (let entry = instanceTests; entry; entry = entry.next)
+            if (entry.closure === closure)
+                return true;
+        return false;
+    }
+
+    /** what the test of `closure` says of `value`; false when it has none */
+    static answer(closure: ptr, value: any): boolean
+    {
+        for (let entry = instanceTests; entry; entry = entry.next)
+            if (entry.closure === closure)
+            {
+                const test = entry.test;
+                return test(value);
+            }
+        return false;
+    }
+}

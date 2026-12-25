@@ -10,6 +10,7 @@ import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
 // (last: the modules above load in the order their code depends on, architecture.md 5.4)
 import { ForeignMembers } from './foreign-members.js';
+import { InstanceTests } from './instance-tests.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
@@ -28,21 +29,6 @@ native function tsn_set_this(self: ptr): void;
 // class prototype) and the constructor object (static members). Instances have `Foo.prototype` as `proto`.
 
 /** the layout of a closure (`closureStruct` in closure-types.ts): only `props` is read here */
-// filled as built-in constructors are taken as values (intrinsic-common.tsn)
-class InstanceTest
-{
-    closure: ptr;
-    test: (value: any) => boolean;
-    next: InstanceTest;
-
-    constructor(closure: ptr, test: (value: any) => boolean)
-    {
-        this.closure = closure;
-        this.test = test;
-    }
-}
-let instanceTests: InstanceTest;
-
 /** the C string of a literal, which is what a property key is */
 function keyOfText(text: ECMAScriptString): ptr
 {
@@ -1585,23 +1571,12 @@ export class JSObject
         return value.inherits(prototype);
     }
 
-    /** the value of a built-in constructor brings its own `instanceof` test */
-    static addInstanceTest(closure: ptr, test: (value: any) => boolean): void
-    {
-        const added = new InstanceTest(closure, test);
-        added.next = instanceTests;
-        instanceTests = added;
-    }
-
     /** `value instanceof f`, for the function `closure`: false while `f` has no `prototype`, nothing having been constructed */
     static instanceOfValue(value: any, closure: ptr, prototypeKey: ptr): boolean
     {
-        for (let entry = instanceTests; entry; entry = entry.next)
-            if (entry.closure === closure)
-            {
-                const test = entry.test;
-                return test(value);
-            }
+        // (a built-in constructor brings its own test)
+        if (InstanceTests.has(closure))
+            return InstanceTests.answer(closure, value);
         if (value === null || typeof value !== 'object')
             return false;
         const prototype = JSObject.functionProps(closure).get(prototypeKey) as any;
