@@ -10,7 +10,7 @@ import type { TypeInferenceContext } from '../type-inference.js';
 import { extendWalker } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
-import { anyType, numberType, voidType, type Type } from './_types.js';
+import { anyType, neverType, numberType, voidType, type Type } from './_types.js';
 import type { LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ConstantExpression, ExpressionLite, NewExpression, ParameterExpression } from '../../../../parser/expressions/index.js';
 import { typesEqual } from './_type-match.js';
@@ -78,6 +78,10 @@ export const BaseFactory = function <TNative>()
 
             // plain JavaScript: a value of a type the inference cannot name is held as any
             if (!inferredType && isJavaScriptModule(context))
+                inferredType = anyType as Type<TNative>;
+            // ... and so is an array written `[]`: nothing says what it will hold
+            const held = !declaredType && inferredType ? arrayElementOf(inferredType as Type<any>) : undefined;
+            if (held?.kind === 'primitive' && held.name === neverType.name && isJavaScriptModule(context))
                 inferredType = anyType as Type<TNative>;
             if (!inferredType)
                 return context.reportRecoverableError('Could not infer type for variable declaration', statement.loc);

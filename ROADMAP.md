@@ -348,8 +348,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     - B. Every native object stored in a slot says what it is (`JSVALUE_REFACTOR_PLAN.md`, steps 5 and 6). Covers all cases and keeps one array; each
       store of a native object in an array of one type then makes a wrapper, and each read goes through it.
     - C. Leave it: the value reads as a plain object, without an error.
-  - [ ] Seen on the way, older: `xs.join()` on an untyped `[]` that took `any` values does
-    not compile; `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
+  - [x] A `const` or `let` that holds an untyped `[]` in `.js` is an `any` (2026-12-25): its methods and elements did not compile.
+    `src/test/selfhost/untyped-empty-array.test.ts`.
+  - [ ] Seen on the way, older: `[1].concat(x)` where `x` is no array does not compile, or crashes when `x` is an `any`; `for..of` over an `any` does not
+    compile; a write past the end of a typed array is lost (`const a = [1]; a[1] = 2`); the text of a `RegExp` held as `any` is `[object Object]`.
+  - [ ] Seen on the way, older: `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
   - [ ] Gaps: `new Number` / `new String` / `new Boolean` through the value throw; `WeakMap` / `WeakSet` values make and match plain `Map` / `Set`;
     `Number` and `String` as direct callbacks (`map(Number)`) stay a compile error; a function read through `any` with more than 8 arguments
     cannot be `call`ed / `apply`ed; a user function read through `any` has no `name` / `length` (a bound one is named `bound `).
