@@ -65,7 +65,7 @@ import { anyType, booleanType, BuiltInTypes, neverType, undefinedType, unknownTy
 // import { operators as u32Operators } from "../../plugins/ecmascript-base/u32.js";
 // import { operators as i1Operators } from "../../plugins/ecmascript-base/i1.js";
 // import { operators as u8Operators } from "../../plugins/ecmascript-base/u8.js";
-import { collectPendingDeclarations } from './type-inference/_pending.js';
+import { registerPending } from './type-inference/_pending.js';
 import { TypeInferenceTryStatementPlugin } from './type-inference/try.js';
 import { TypeInferenceInterfaceDeclarationPlugin, activateNamedTypes, resolveDeclared } from './type-inference/interface.js';
 import { TypeInferenceTypeAliasDeclarationPlugin } from './type-inference/type-alias.js';
@@ -824,7 +824,7 @@ export class TypeInferenceAnalyzer<TNative>
             if (hoisted)
                 hoisted.type = { ...hoisted.type, monomorphicTemplate: name } as unknown as Type<TNative>;
         }
-        (context as { pendingTopLevel?: unknown }).pendingTopLevel = collectPendingDeclarations(program, true);
+        registerPending(context as never, program);
         // the module being inferred: a declaration that comes later in the file (an alias before the interfaces it names) is built from it on demand
         (context as { moduleProgram?: unknown }).moduleProgram = program;
         const result = super.walk(program, context, this);

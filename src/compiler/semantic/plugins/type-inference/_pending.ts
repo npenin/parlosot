@@ -10,6 +10,8 @@ import type { SemanticContext } from '../../../../shared/SemanticContext.js';
 export interface PendingDeclarations
 {
     pendingTopLevel?: Map<string, Located & VariableDeclaration<any>> | undefined;
+    /** the functions without a written return type, until their body is walked: a call before that needs what the body returns */
+    pendingFunctions?: Map<string, LocatedASTNode> | undefined;
 }
 
 export function collectPendingDeclarations(program: Located & Program, includeClasses = false): Map<string, Located & VariableDeclaration<any>>
@@ -25,6 +27,21 @@ export function collectPendingDeclarations(program: Located & Program, includeCl
     return pending;
 }
 
+/** What inference may meet before its declaration: the variables, the classes, and the functions that do not write what they return */
+export function registerPending(context: PendingDeclarations, program: Located & Program): void
+{
+    context.pendingTopLevel = collectPendingDeclarations(program, true);
+    const functions = new Map<string, LocatedASTNode>();
+    for (const statement of program.statements as unknown as { statementKind?: string; declaration?: unknown; expression?: unknown }[])
+    {
+        // (a plain `function f() {}` is an expression statement that holds the declaration)
+        const declaration = (statement.statementKind === 'export-declaration' && statement.declaration || statement.statementKind === 'expression' && statement.expression || statement) as { type?: string; name?: unknown; returnType?: unknown; generic?: unknown[]; hoistedSignature?: unknown };
+        if (declaration.type === 'function-declaration' && typeof declaration.name === 'string' && declaration.hoistedSignature && !declaration.returnType && !declaration.generic?.length)
+            functions.set(declaration.name, declaration as unknown as LocatedASTNode);
+    }
+    context.pendingFunctions = functions;
+}
+
 /** Infers the pending module-level variable `name` now, in the program scope. Returns whether one was found. */
 export function resolvePendingDeclaration(
     context: SemanticContext<any, any> & PendingDeclarations,
@@ -36,6 +53,25 @@ export function resolvePendingDeclaration(
     if (!declaration)
         return false;
     context.pendingTopLevel!.delete(name);
+    inferInProgramScope(context, declaration, infer);
+    return true;
+}
+
+/**
+ * Infers the function `name`, declared further down without a return type, so that a call sees what it returns. A function that is
+ * being inferred is no longer pending: one that calls itself, directly or not, keeps the signature it was hoisted with.
+ */
+export function resolvePendingFunction(context: SemanticContext<any, any> & PendingDeclarations, name: string, infer: (declaration: LocatedASTNode) => unknown): void
+{
+    const declaration = context.pendingFunctions?.get(name);
+    // (a parameter or a local of that name is not the function)
+    if (!declaration || context.lookupVariable(name) !== context.scopeStack[0]!.variables.get(name))
+        return;
+    inferInProgramScope(context, declaration, infer);
+}
+
+function inferInProgramScope<T>(context: SemanticContext<any, any>, declaration: T, infer: (declaration: T) => unknown): void
+{
 
     // infer in the program scope, then come back to wherever the use is
     const inner = context.scopeStack.splice(1);
@@ -51,7 +87,6 @@ export function resolvePendingDeclaration(
         context.scopeStack.push(...inner);
         context.currentScope = savedScope;
     }
-    return true;
 }
 
 export type { LocatedASTNode, Statement };

@@ -118,6 +118,12 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   `JSObject` case of `tagStrings` can go: nothing else reached it, in 10 programs and a self-compile.
 - [ ] `checkMove` (`ownership-utils.ts`) passes the error code as the location: `addOwnershipError(context, message, 'E0382')` where the third
   parameter is `loc` and the fourth `code`, so these two diagnostics have neither (2026-12-24; `any` in the type of `loc` hides it).
+- [x] A top-level function without a written return type, called above its declaration, was typed `void` there (2026-12-25, `_pending.ts`,
+  `src/test/selfhost/later-functions.test.ts`): "Expected return value to be an SSA value", or no overload for `void + number`. The call now infers it first.
+  - [ ] Functions that call themselves or each other without a return type still see `void` (`function fact(n: number) { .. return n * fact(n - 1); }`: no overload
+    for `number * void`). TypeScript often asks for the type there too; the error should ask for it as well.
+- [ ] A global used in a runtime source (`crypto` in `ecmascript-base/`), where no host global is imported (`global-imports.ts`), gives "cannot infer the type of the
+  receiver 'crypto'". The error should say that the global is not provided in that file. Only `pnpm selfhost:check` meets it: Node has the global.
 - [ ] A string joined with an `&&` of two comparisons to `undefined` does not compile: `function f(a?: string): string { return 'r ' + (a !== undefined
   && undefined !== a); }`, "could not determine type of toString on narrow". Two plain booleans work. Older: also on main 68adebd2 (2026-12-24).
 - [ ] The language has no import for its side effects only (`import './x.js'`: "Expected 'from' keyword"), so the sources of the compiler cannot use

@@ -10,7 +10,7 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { anyType, builtinValueType, classValueOf, type Type } from './_types.js';
 import { isGlobalName, isJavaScriptModule } from './_javascript.js';
-import { resolvePendingDeclaration } from './_pending.js';
+import { resolvePendingDeclaration, resolvePendingFunction } from './_pending.js';
 
 export class TypeInferenceParameterExpressionWalkerPlugin
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & ParameterExpression<any>, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
@@ -28,6 +28,7 @@ export class TypeInferenceParameterExpressionWalkerPlugin
             // a module-level variable declared further down: infer it now
             if (!context.lookupVariable(expression.name))
                 resolvePendingDeclaration(context as never, expression.name, declaration => walker.inferType(declaration as LocatedASTNode, context, walker));
+            resolvePendingFunction(context as never, expression.name, declaration => walker.inferType(declaration, context, walker));
             const variable = context.lookupVariable(expression.name);
             const marked = expression as { builtinValue?: string };
             if (marked.builtinValue)

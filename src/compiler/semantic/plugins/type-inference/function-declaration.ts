@@ -13,6 +13,7 @@ import { extendWalker } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { generatorName, yieldedType } from './generator.js';
 import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../../llvm/generator-lowering.js';
+import type { PendingDeclarations } from './_pending.js';
 import { typesEqual } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
@@ -33,6 +34,12 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
             walker: TypeInferenceAnalyzer<any>
         )
         {
+            // (inferred on demand by a call above it: _pending.ts)
+            if ((statement as { inferenceDone?: boolean }).inferenceDone)
+                return context;
+            const pendingFunctions = (context as PendingDeclarations).pendingFunctions;
+            if (typeof statement.name === 'string' && pendingFunctions?.get(statement.name) === (statement as LocatedASTNode))
+                pendingFunctions.delete(statement.name);
             const generic = (statement as { generic?: { name?: unknown; constraint?: unknown }[] }).generic;
             // (the parameters of a method are decided with those of its class)
             if (!(statement as { genericOwnerIsClass?: boolean }).genericOwnerIsClass)
