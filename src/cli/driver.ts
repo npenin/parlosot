@@ -38,6 +38,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { collectorFiles, useCollectorAllocator } from '../shared/gc.js';
+import { useMasklessJumps } from '../shared/exception-jumps.js';
 import { compileCached } from '../shared/object-cache.js';
 import { findJSValueMixes } from '../compiler/llvm/jsvalue-check.js';
 import { buildImportGraph, renderImportTree } from '../shared/import-cycle-tool.js';
@@ -686,15 +687,15 @@ async function handleNativeOutput(ir: LLVMIRModule, options: CLIOptions, modules
     const objFile = path.join(buildDir, 'out.o');
     // bdwgc is not built for musl yet
     const collector = !wasm && options.gc !== false && runtime !== 'musl' ? collectorFiles(targetArch) : undefined;
-    const allocating = (llvm: string): string => collector ? useCollectorAllocator(llvm) : llvm;
-    await fs.writeFile(llFile, allocating(serialized.output!) + targetDefinitions(modules, triple));
+    await fs.writeFile(llFile, (collector ? useCollectorAllocator(serialized.output!) : serialized.output!) + targetDefinitions(modules, triple));
 
     // Write imported modules
     const modulePathOfFile = new Map<string, string>();
     const moduleLlFiles = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile, session);
     if (collector)
         for (const moduleLl of moduleLlFiles)
-            await fs.writeFile(moduleLl, allocating(await fs.readFile(moduleLl, 'utf8')));
+            await fs.writeFile(moduleLl, useCollectorAllocator(await fs.readFile(moduleLl, 'utf8')));
+    await useMasklessJumps(wasm ? [] : [llFile, ...moduleLlFiles]);
 
     // Mach-O runs the module initialisers in link order (priorities only count inside one object): dependencies first, root module last
     const rootPath = options.source ? path.resolve(options.source) : undefined;
@@ -825,16 +826,15 @@ async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules
     if (!serialized.success)
         throw new Error(`Serialization failed: ${serialized.diagnostics.map(x => formatAnalysisError(x)).join(', ')}`);
 
-    const arch = (options.arch === 'x64' ? 'x86_64' : options.arch === 'arm64' ? 'arm64' : os.arch() === 'arm64' ? 'arm64' : 'x86_64');
-    const triple = options.arch === 'wasm32' ? wasm32Triple
-        : options.arch === 'any' ? 'wasm64-unknown-unknown'
-            : os.platform() === 'darwin' ? `${arch}-apple-macos` : `${arch}-unknown-linux-gnu`;
+    const wasm = options.arch === 'wasm32' || options.arch === 'any';
+    const triple = options.arch === 'wasm32' ? wasm32Triple : targetTriple(options.arch ?? os.arch(), 'libc', wasm);
 
     const buildDir = await fs.mkdtemp(path.join(os.tmpdir(), 'psot-object-'));
     const rootLl = path.join(buildDir, 'out.ll');
     await fs.writeFile(rootLl, serialized.output!);
     const modulePathOfFile = new Map<string, string>();
     const moduleLls = writeModuleOutputs(modules, options.loader!, buildDir, options.source, modulePathOfFile);
+    await useMasklessJumps(wasm ? [] : [rootLl, ...moduleLls]);
     const isRuntime = (file: string): boolean => isRuntimeSource(modulePathOfFile.get(file) ?? '');
     const programLls = [rootLl, ...moduleLls.filter(file => !isRuntime(file))];
     const runtimeLls = moduleLls.filter(isRuntime);
@@ -871,7 +871,7 @@ async function handleObjectOutput(ir: LLVMIRModule, options: CLIOptions, modules
     for (const file of options.freestanding ? programLls : [...runtimeLls, ...programLls])
         objects.push(await compile(file));
     // (a WebAssembly object is joined by wasm-ld, which the system `ld` does not read)
-    const code = await runCommand(`${options.arch === 'wasm32' || options.arch === 'any' ? 'wasm-ld' : 'ld'} -r ${objects.map(object => `"${object}"`).join(' ')} -o "${objectFile}"`);
+    const code = await runCommand(`${wasm ? 'wasm-ld' : 'ld'} -r ${objects.map(object => `"${object}"`).join(' ')} -o "${objectFile}"`);
     if (code !== 0)
         throw new Error('ld -r failed');
     if (process.env.PSOT_KEEP !== '1')

@@ -353,7 +353,12 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] In `.js`, `const m = new Map(); m.set('a', 1); m.forEach((v, k) => { if (v < 3) .. })` does not compile ("Failed to find overload" for `<`): the callback's
     parameters keep the type parameters `V` and `K` of an untyped `new Map()`.
   - [ ] `new Map(iterable)`, `new Set(iterable)` and the weak ones crash when a program gives them an object with `[Symbol.iterator]()` that is no array.
-  - [ ] On macOS each `try` costs about 3,500 instructions: `setjmp` saves the signal mask with a system call, `_setjmp` / `_longjmp` do not (`try-emit.ts`, `exceptions.tsn`).
+  - [x] On macOS each `try` cost about 3,500 instructions, and 6,900 when it threw: `setjmp` saves the signal mask with a system call. Native outputs (executables, `--object`) now use
+    `_setjmp` / `_longjmp` (2026-12-25, `src/shared/exception-jumps.ts`, `src/test/exception-jumps.test.ts`): about 830 and 900. The driver renames both in the IR text of every module, as
+    it does for the collector's allocator, so WebAssembly (where they are imports from `env`) and the IR written without `--arch` keep `setjmp` / `longjmp`.
+    Not run: Linux, glibc and musl (both provide the pair).
+  - [ ] An `--object` whose program makes an `Error` (`throw new Error("x")`) crashes when a C program calls it (macOS; `throw "x"` works): a runtime module's initialiser
+    (`TypedArray$u8.constructor`, called before `main`) reads what another one has not set yet. Two such objects do not link together either: each defines the runtime.
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
     `src/test/selfhost/collection-any-writes.test.ts`).
   - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the
