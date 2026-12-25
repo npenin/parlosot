@@ -19,7 +19,7 @@ import { CollectionMembers } from './collection-members.js';
 // to and from slots at every call site (the generic boundary: erasure.ts, slots.ts). Entries stay in arrays, in insertion
 // order; past `scanLimit` of them a `KeyIndex` (hash table of positions) finds a key. Nothing is ever freed.
 //
-// `kind` tells how keys are compared: 1 = string content, anything else = identity (pointer / number bits).
+// `kind` tells how keys are compared: 1 = string content, 2 = where both are text, anything else = identity (pointer / number bits), below 0 for a `WeakMap` / `WeakSet`.
 // A missing key reads as the null slot (so a `Map<string, number>` miss reads as 0).
 
 // Open addressing over the positions of a key array it does not own: a bucket holds position + 1, 0 is free.
@@ -141,7 +141,7 @@ export class KeyIndex
 
     private matches(left: JSValue, right: JSValue, kind: number): boolean
     {
-        if (kind !== 0)
+        if (kind > 0)
             return KeyIndex.equalKeys(left, right, kind);
         return left === right;
     }
@@ -390,7 +390,7 @@ export native class Map<K, V>
         }
         for (let i = 0; i < this.size; i++)
         {
-            if (this.kind !== 0)
+            if (this.kind > 0)
             {
                 if (KeyIndex.equalKeys(this.keySlots[i], key as JSValue, this.kind))
                     return i;
@@ -561,7 +561,7 @@ export native class Set<T>
         }
         for (let i = 0; i < this.size; i++)
         {
-            if (this.kind !== 0)
+            if (this.kind > 0)
             {
                 if (KeyIndex.equalKeys(this.valueSlots[i], value as JSValue, this.kind))
                     return i;

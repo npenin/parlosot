@@ -11,7 +11,7 @@ import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { TypeError } from './error.js';
 import { BuiltinNumber } from './intrinsic-globals.js';
-import { BuiltinObject, BuiltinFunction, BuiltinArray, BuiltinString, BuiltinBoolean, BuiltinSymbol, BuiltinBigInt, BuiltinRegExp, BuiltinMap, BuiltinSet } from './intrinsic-constructors.js';
+import { BuiltinObject, BuiltinFunction, BuiltinArray, BuiltinString, BuiltinBoolean, BuiltinSymbol, BuiltinBigInt, BuiltinRegExp, BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
 
 export class BuiltinConstructors
 {
@@ -45,9 +45,9 @@ export class BuiltinConstructors
         if (tag === 8 || Value.isArray(value as Value))
             return BuiltinArray.value();
         if (tag === 10)
-            return BuiltinMap.value();
+            return Value.isMap(value as Value) ? BuiltinMap.value() : BuiltinWeakMap.value();
         if (tag === 11)
-            return BuiltinSet.value();
+            return Value.isSet(value as Value) ? BuiltinSet.value() : BuiltinWeakSet.value();
         if (tag === 12)
             return BuiltinSymbol.value();
         if (tag === 13)

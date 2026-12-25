@@ -243,8 +243,8 @@ export class BuiltinWeakMap
         {
             const made: any = Intrinsics.constructorValue(
                 (...args: any[]): any => { throw new TypeError("Constructor WeakMap requires 'new'"); },
-                (...args: any[]): any => new Map<any, any>(given(args, 0)),
-                "WeakMap", 0, (value: any): boolean => Value.isMap(value as Value), "");
+                (...args: any[]): any => weakMap(given(args, 0)),
+                "WeakMap", 0, (value: any): boolean => Value.tagOf(value as Value) === 10 && !Value.isMap(value as Value), "");
             builtinWeakMapValue = made;
         }
         return builtinWeakMapValue;
@@ -261,8 +261,8 @@ export class BuiltinWeakSet
         {
             const made: any = Intrinsics.constructorValue(
                 (...args: any[]): any => { throw new TypeError("Constructor WeakSet requires 'new'"); },
-                (...args: any[]): any => new Set<any>(given(args, 0)),
-                "WeakSet", 0, (value: any): boolean => Value.isSet(value as Value), "");
+                (...args: any[]): any => weakSet(given(args, 0)),
+                "WeakSet", 0, (value: any): boolean => Value.tagOf(value as Value) === 11 && !Value.isSet(value as Value), "");
             builtinWeakSetValue = made;
         }
         return builtinWeakSetValue;
@@ -332,4 +332,19 @@ function expression(args: any[]): any
     const source = given(args, 0) === undefined ? "(?:)" : textGiven(args, 0);
     const flags = given(args, 1) === undefined ? "" : textGiven(args, 1);
     return new RegExp(source as unknown as ECMAScriptString, flags as unknown as ECMAScriptString);
+}
+
+/** `new WeakMap(entries)`: see `kind` in collections.tsn */
+function weakMap(entries: any): any
+{
+    const made = new Map<any, any>(entries);
+    made.kind = 0 - 1;
+    return made;
+}
+
+function weakSet(values: any): any
+{
+    const made = new Set<any>(values);
+    made.kind = 0 - 1;
+    return made;
 }

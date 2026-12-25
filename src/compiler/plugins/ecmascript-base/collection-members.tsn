@@ -45,13 +45,15 @@ export class CollectionMembers
     static ofMap(): NativeMembers
     {
         return new NativeMembers("Map", mapMember)
-            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("__iterator");
+            .getter("size").add("get").add("has").add("delete").add("set").add("clear").add("keys").add("values").add("entries").add("__iterator")
+            .withVariant(new NativeMembers("WeakMap", mapMember).add("get").add("has").add("delete").add("set"), (target: JSValue): boolean => (target as ptr as MapFields).kind < 0);
     }
 
     static ofSet(): NativeMembers
     {
         return new NativeMembers("Set", setMember)
-            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("__iterator");
+            .getter("size").add("has").add("add").add("delete").add("clear").add("keys").add("values").add("__iterator")
+            .withVariant(new NativeMembers("WeakSet", setMember).add("has").add("add").add("delete"), (target: JSValue): boolean => (target as ptr as SetFields).kind < 0);
     }
 }
 

@@ -66,9 +66,9 @@ export function implicitImportList(): readonly ImplicitImport[]
 /**
  * Extra constants some runtime classes take as trailing constructor arguments, computed from the type arguments of the `new` expression
  * (`new Map<string, V>()` tells the class its keys compare by content). `slotCode` says how a slot holding a type is to be read at run time,
- * -1 when that is not known. The backend does not know which classes or what the numbers mean.
+ * -1 when that is not known. `writtenName` is the name the program used, when it stands for this class (`exportName` of an implicit import). The backend does not know which classes or what the numbers mean.
  */
-export type HiddenConstructorArguments = (typeArguments: readonly unknown[], slotCode: (type: unknown) => number, dataElement?: unknown) => number[];
+export type HiddenConstructorArguments = (typeArguments: readonly unknown[], slotCode: (type: unknown) => number, dataElement?: unknown, writtenName?: string) => number[];
 
 const hiddenConstructorArguments = new Map<string, HiddenConstructorArguments>();
 

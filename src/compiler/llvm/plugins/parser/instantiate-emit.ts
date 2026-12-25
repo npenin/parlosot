@@ -303,7 +303,7 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
             const data = expression.callExpression.arguments[0] as unknown as LocatedASTNode | undefined;
             const dataType = data && typeContext ? getSemanticType(typeContext, data) : undefined;
             const dataElement = dataType ? arrayElementOf(dataType as Type<any>) : undefined;
-            const hidden = hiddenArguments(semanticTypeArguments, type => (type && typeContext ? slotCodeOf(type as Type<any>, typeContext) : undefined) ?? -1, dataElement);
+            const hidden = hiddenArguments(semanticTypeArguments, type => (type && typeContext ? slotCodeOf(type as Type<any>, typeContext) : undefined) ?? -1, dataElement, (expression.callExpression.method as { writtenName?: string }).writtenName);
             // the hidden arguments come after the ones written (`new Map(entries)` passes `entries`, the compiler adds `kind`): pad the omitted ones
             if (declaredConstructor)
                 argValues.push(...padArguments([], declaredConstructor.parameters.slice(argValues.length, declaredConstructor.parameters.length - hidden.length)));

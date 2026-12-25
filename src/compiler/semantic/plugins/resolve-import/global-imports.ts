@@ -33,7 +33,7 @@ export function injectHostGlobalImports(program: Located & Program, sourcePath: 
             continue;
         }
         let used = false;
-        const renamed: { name?: unknown }[] = [];
+        const renamed: { name?: unknown; writtenName?: string }[] = [];
         const seen = new Set<object>();
         const scan = (value: unknown): void =>
         {
@@ -67,7 +67,10 @@ export function injectHostGlobalImports(program: Located & Program, sourcePath: 
         if (used)
         {
             for (const node of renamed)
+            {
                 node.name = exportName;
+                node.writtenName = name;
+            }
             // the runtime class itself is pulled in by the string-usage phase (`new Map` / `new Set`)
             if (exportName)
                 continue;

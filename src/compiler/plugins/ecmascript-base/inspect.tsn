@@ -166,6 +166,9 @@ export class Inspector
         }
         // a native object whose class registered its members: `Map(2) `, `Set(1) `
         const members: NativeMembers = Value.membersOf(value);
+        // (the keys of a weak collection are nobody's to see)
+        if (NativeMembers.isVariant(members))
+            return members.name + " { <items unknown> }";
         if (members && members.hasProperty("size"))
         {
             type = members.name;

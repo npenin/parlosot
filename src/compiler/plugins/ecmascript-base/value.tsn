@@ -53,11 +53,11 @@ class ValueHeaderView
 /** the member tables, by tag (`Value.registerMembers`) */
 let memberTables: NativeMembers[];
 
-function membersFor(tag: number): NativeMembers
+function membersFor(tag: number, target: ptr): NativeMembers
 {
     if (!memberTables || tag >= memberTables.length)
         return undefined as NativeMembers;
-    return memberTables[tag]!;
+    return NativeMembers.of(memberTables[tag]!, target as JSValue);
 }
 
 /** the start of a `Map` or a `Set` (collections.tsn): it keeps its wrapper, as two would not be equal where an object type holds them */
@@ -312,7 +312,7 @@ export class Value
         wrapper.header = 6 as u32;
         wrapper.kind = tag as u32;
         wrapper.target = value;
-        wrapper.members = membersFor(tag);
+        wrapper.members = membersFor(tag, value);
         if (keeps)
             collection.wrapper = wrapper as ptr;
         return wrapper as ptr as Value;
@@ -601,12 +601,12 @@ export class Value
     /** `x instanceof Map` on a value: what the wrapper of a native object recorded */
     static isMap(value: Value): boolean
     {
-        return Value.tagOf(value) === 10;
+        return Value.tagOf(value) === 10 && !NativeMembers.isVariant(Value.membersOf(value));
     }
 
     static isSet(value: Value): boolean
     {
-        return Value.tagOf(value) === 11;
+        return Value.tagOf(value) === 11 && !NativeMembers.isVariant(Value.membersOf(value));
     }
 
     static isRegExp(value: Value): boolean

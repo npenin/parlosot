@@ -19,6 +19,10 @@ export class NativeMembers
     private names: string[];
     private getters: boolean[];
     private run: (self: any, name: string, args: any[]) => any;
+    /** another class of the program with the same runtime class (`WeakMap` is a `Map`), and the test that tells its instances */
+    private variant: NativeMembers;
+    private isVariantObject: (target: JSValue) => boolean;
+    private varies: boolean;
 
     constructor(name: string, run: (self: any, name: string, args: any[]) => any)
     {
@@ -26,6 +30,30 @@ export class NativeMembers
         this.names = [];
         this.getters = [];
         this.run = run;
+        this.varies = false;
+    }
+
+    withVariant(members: NativeMembers, isVariantObject: (target: JSValue) => boolean): NativeMembers
+    {
+        members.varies = true;
+        this.variant = members;
+        this.isVariantObject = isVariantObject;
+        return this;
+    }
+
+    /** the members of the native object `target`, whose runtime class has the table `members` (if any) */
+    static of(members: NativeMembers, target: JSValue): NativeMembers
+    {
+        if (!members || !members.variant)
+            return members;
+        const isVariantObject = members.isVariantObject;
+        return isVariantObject(target) ? members.variant : members;
+    }
+
+    /** whether `members` (if any) are those of such a variant */
+    static isVariant(members: NativeMembers): boolean
+    {
+        return members ? members.varies : false;
     }
 
     /** a method: `value.name(...args)` */

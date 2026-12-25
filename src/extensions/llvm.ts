@@ -214,15 +214,16 @@ const keyKind = (types: readonly unknown[], slotCode: (type: unknown) => number)
     isStringKey(types) === 1 || slotCode(types[0]) === slotKind({ kind: 'ptr', to: { kind: 'struct', name: 'class.ECMAScriptString', fields: {} } } as never) ? 1
         : mayBeStringKey(types[0]) ? 2 : 0;
 // (without type arguments, `new Set(items)` / `new Map(pairs)` take them from the data: strings must compare by content)
-registerHiddenConstructorArguments('Map', (written, slotCode, dataElement) =>
+// (a `WeakMap` / `WeakSet` says so by a `kind` below 0: its keys are objects)
+registerHiddenConstructorArguments('Map', (written, slotCode, dataElement, writtenName) =>
 {
     const types = written.length ? written : pairTypes(dataElement);
-    return [keyKind(types, slotCode), slotCode(types[0]), slotCode(types[1])];
+    return [writtenName ? -1 : keyKind(types, slotCode), slotCode(types[0]), slotCode(types[1])];
 });
-registerHiddenConstructorArguments('Set', (written, slotCode, dataElement) =>
+registerHiddenConstructorArguments('Set', (written, slotCode, dataElement, writtenName) =>
 {
     const types = written.length || dataElement === undefined ? written : [dataElement];
-    return [keyKind(types, slotCode), slotCode(types[0])];
+    return [writtenName ? -1 : keyKind(types, slotCode), slotCode(types[0])];
 });
 // (nothing to tell it at run time, but like them it has one erased copy for the reference types)
 registerHiddenConstructorArguments('CollectionIterator', () => []);

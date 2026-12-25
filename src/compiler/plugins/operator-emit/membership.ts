@@ -23,14 +23,15 @@ export function emitInstanceofOperator(context: LLVMCodeGenContext, operands: Bi
         // (the name on the right of this operator is read as a type: no node of it was marked)
         const named = (expression as unknown as { builtinRight?: string }).builtinRight;
         const builtIn = named && isGlobalName(context.executedPhases.inferType as never, named) ? named : undefined;
-        const inJavaScript = !!builtIn && isJavaScriptModule(context);
-        if (builtIn && (inJavaScript || typeof className !== 'string' || !cls && !declareRuntimeFunction(context, `Value.is${builtIn}`)))
+        // (`WeakMap` is the runtime `Map`: only its value tells the two apart)
+        const asksValue = !!builtIn && (isJavaScriptModule(context) || !!(expression.right as unknown as { writtenName?: string }).writtenName);
+        if (builtIn && (asksValue || typeof className !== 'string' || !cls && !declareRuntimeFunction(context, `Value.is${builtIn}`)))
         {
             const tested = operands.left();
             if (!tested.success || !isValue((tested.output as LLVMIRValue)))
                 return tested.success ? context.reportRecoverableError("Left operand of 'instanceof' did not produce a value", expression.loc) : tested;
             const value = tested.output as LLVMIRValue;
-            const boxed = isValuePointer(value.type) ? value : inJavaScript ? boxValue(context, value) : undefined;
+            const boxed = isValuePointer(value.type) ? value : asksValue ? boxValue(context, value) : undefined;
             if (!boxed)
                 return context.reportRecoverableError(`'${builtIn}' cannot be used as a value`, expression.loc);
             return context.pass(emitInstanceOfValue(context, boxed, emitBuiltinValue(context, builtIn), builtIn));
