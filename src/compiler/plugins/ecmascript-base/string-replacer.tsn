@@ -1,0 +1,158 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { AnyMembers } from './any-members.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { TypeError } from './error.js';
+import { FunctionObject } from './js-object.js';
+import { RegExp, RegExpExecArray } from './regexp.js';
+import { ECMAScriptString } from './string.js';
+import { Value } from './value.js';
+
+// `replace` and `replaceAll` of a string when what replaces a match may be a function: the compiler sends only those calls here
+// (string-pattern-calls.ts), so a program that replaces with text loads nothing of this.
+//
+// Everything is read from the matches before the function is first called, as ECMAScript asks: the function may use the same pattern, and the
+// objects of a pattern share one matcher (regexp-program.tsn). `exec` hands out copies.
+
+function boxText(value: ECMAScriptString): any
+{
+    return Value.fromPointer(3, value as ptr) as any;
+}
+
+/** what the function `replacer` gives for a match, as text */
+function replaced(replacer: any, args: any[]): ECMAScriptString
+{
+    const closure = Value.toPointer(replacer as Value) as FunctionObject;
+    const flags = closure.flags as u32;
+    const takesRest = (flags / (2 as u32)) % (2 as u32) !== (0 as u32);
+    const taken = (flags / (65536 as u32)) % (256 as u32);
+    // (a call hands over 8 arguments at most: those the function does not take are left out)
+    if (!takesRest && taken <= (8 as u32))
+        while (args.length > 8)
+            args.pop();
+    return Value.toString(AnyMembers.invoke(replacer, undefined, args) as Value) as unknown as ECMAScriptString;
+}
+
+/** the matches of `pattern` in `input`: all of them when it is global, else the first. `lastIndex` moves as it does in JavaScript */
+function matchesOf(pattern: RegExp, input: ECMAScriptString): RegExpExecArray[]
+{
+    const found: RegExpExecArray[] = [];
+    if (pattern.global)
+        pattern.lastIndex = 0;
+    let match = pattern.exec(input);
+    while (match)
+    {
+        found.push(match);
+        if (!pattern.global)
+            break;
+        // after an empty match, the next search starts one character further
+        if (pattern.lastIndex === match.index)
+            pattern.lastIndex = pattern.lastIndex + 1;
+        match = pattern.exec(input);
+    }
+    return found;
+}
+
+function byPattern(input: ECMAScriptString, pattern: RegExp, replacer: any): ECMAScriptString
+{
+    const matches = matchesOf(pattern, input);
+    let out: ECMAScriptString = "";
+    let copied = 0;
+    for (let i = 0; i < matches.length; i++)
+    {
+        const match = matches[i] as RegExpExecArray;
+        const groups = match as ptr as ECMAScriptString[];
+        const whole = groups[0] as ECMAScriptString;
+        const args: any[] = [];
+        for (let g = 0; g < groups.length; g++)
+        {
+            const group = groups[g];
+            // (a group that took no part in the match)
+            args.push(group === undefined ? undefined : boxText(group));
+        }
+        args.push(Value.fromNumber(match.index));
+        args.push(boxText(input));
+        out = ECMAScriptString.concat(out, input.substring(copied as u32, match.index as u32));
+        out = ECMAScriptString.concat(out, replaced(replacer, args));
+        copied = match.index + (whole.length as number);
+    }
+    return ECMAScriptString.concat(out, input.substring(copied as u32, input.length));
+}
+
+/** `all`: every place `searched` is at (the empty text is at every position), else the first */
+function byText(input: ECMAScriptString, searched: ECMAScriptString, replacer: any, all: boolean): ECMAScriptString
+{
+    const length = input.length as number;
+    const width = searched.length as number;
+    let out: ECMAScriptString = "";
+    let copied = 0;
+    let from = 0;
+    while (from + width <= length)
+    {
+        const at = width === 0 ? from : input.indexOf(searched, from as u32) as number;
+        // (-1, read as a `u32` or not)
+        if (at < 0 || at > length)
+            break;
+        out = ECMAScriptString.concat(out, input.substring(copied as u32, at as u32));
+        const args: any[] = [boxText(searched), Value.fromNumber(at), boxText(input)];
+        out = ECMAScriptString.concat(out, replaced(replacer, args));
+        copied = at + width;
+        if (!all)
+            break;
+        from = width === 0 ? at + 1 : copied;
+    }
+    return ECMAScriptString.concat(out, input.substring(copied as u32, input.length));
+}
+
+function replaceIn(input: ECMAScriptString, pattern: any, replacement: any, all: boolean): ECMAScriptString
+{
+    const calls = Value.tagOf(replacement as Value) === 5;
+    if (Value.isRegExp(pattern as Value))
+    {
+        const expression = Value.nativeTarget(pattern as Value) as RegExp;
+        if (all && !expression.global)
+            throw new TypeError("replaceAll must be called with a global RegExp");
+        return calls ? byPattern(input, expression, replacement) : expression.replace(input, Value.toString(replacement as Value) as unknown as ECMAScriptString);
+    }
+    const searched = Value.toString(pattern as Value) as unknown as ECMAScriptString;
+    if (calls)
+        return byText(input, searched, replacement, all);
+    const text = Value.toString(replacement as Value) as unknown as ECMAScriptString;
+    return all ? input.replaceAll(searched, text) : input.replace(searched, text);
+}
+
+export class StringReplacer
+{
+    static replace(input: string, pattern: any, replacement: any): string
+    {
+        return replaceIn(input as unknown as ECMAScriptString, pattern, replacement, false) as unknown as string;
+    }
+
+    static replaceAll(input: string, pattern: any, replacement: any): string
+    {
+        return replaceIn(input as unknown as ECMAScriptString, pattern, replacement, true) as unknown as string;
+    }
+
+    /** `receiver.replace(pattern, replacement)` where only the value knows what `receiver` is: a string, or something with a `replace` of its own. `optional`: `receiver?.replace(..)` */
+    static replaceOf(receiver: any, pattern: any, replacement: any, optional: boolean): any
+    {
+        const tag = Value.tagOf(receiver as Value);
+        if (optional && (tag === 0 || tag === 9))
+            return undefined;
+        if (tag !== 3)
+            return receiver.replace(pattern, replacement);
+        return boxText(replaceIn(Value.toPointer(receiver as Value) as ECMAScriptString, pattern, replacement, false));
+    }
+
+    static replaceAllOf(receiver: any, pattern: any, replacement: any, optional: boolean): any
+    {
+        const tag = Value.tagOf(receiver as Value);
+        if (optional && (tag === 0 || tag === 9))
+            return undefined;
+        if (tag !== 3)
+            return receiver.replaceAll(pattern, replacement);
+        return boxText(replaceIn(Value.toPointer(receiver as Value) as ECMAScriptString, pattern, replacement, true));
+    }
+}

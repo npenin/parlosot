@@ -24,7 +24,7 @@
  "src/compiler/semantic/plugins/type-inference/_narrowing.ts": 524,
  "src/compiler/semantic/plugins/type-inference/_type-match.ts": 2197,
  "src/compiler/semantic/plugins/type-inference/_types.ts": 1139,
- "src/compiler/semantic/plugins/type-inference/call.ts": 1327,
+ "src/compiler/semantic/plugins/type-inference/call.ts": 1298,
  "src/compiler/semantic/plugins/type-inference/class.ts": 782,
  "src/compiler/semantic/plugins/type-inference/member.ts": 1014,
  "src/extensions/rust/check.ts": 861,
