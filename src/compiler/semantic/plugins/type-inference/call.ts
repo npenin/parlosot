@@ -21,6 +21,7 @@ import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTyp
 import { coerceBooleanResult, expectNumberResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
+import { typeRuntimeReceiver } from '../../../plugins/ecmascript-base/runtime-receivers.js';
 import { inferStringPatternCall } from '../../../plugins/ecmascript-base/string-pattern-calls.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
@@ -320,9 +321,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
             let previous = expression.source as ExpressionLite as Located & ExpressionLite | undefined;
             // a call an operator synthesized earlier (the tree is walked again by another inference context): typed as the operator typed it, its arguments walked again
             const synthesized = expression as { synthesizedType?: Type<any>; synthesizedArguments?: boolean };
-            // `NumberRuntime.toString(n)`, written by an earlier walk (`'a' + n`, `n.toString()`): only that walk typed its receiver
-            if (previous && (previous as { value?: unknown }).value === NumberRuntimeMarker)
-                context.setType(previous as ExpressionLite, numberRuntimeType as Type<any>);
+            if (previous)
+                typeRuntimeReceiver(previous, context);
             if (previous && synthesized.synthesizedType && (previous as { value?: unknown }).value === ECMAScriptStringMarker && !context.getType(expression))
             {
                 const rewalked = expression.arguments.map(argument => walker.inferType(argument as ASTNode as LocatedASTNode, context, walker));
@@ -393,7 +393,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (expression.arguments.length === 0 && plainType && isArrayLike(plainType)
                     && expression.method.type === ExpressionType.ConstantExpression && (expression.method as ConstantExpression<string>).value === 'sort')
                     (expression.arguments as unknown[]).push(textComparator(expression.loc));
-                // `s.replace(re, x)`, `s.split(re)`, ..: a string method given a regex
+                // `s.replace(re, x)`, `s.split(re)`, `s.replace(p, f)`, ..: a string method given a regex or a function
                 const patternCall = previous ? inferStringPatternCall(expression, previous, receiverType, plainType, context, walker) : undefined;
                 if (patternCall)
                     return patternCall;
