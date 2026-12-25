@@ -135,6 +135,24 @@ export function boxTagOfStruct(structName: string): number | undefined
     return boxTags.get(structName) ?? boxTags.get(templateOf(structName));
 }
 
+const nativeMemberTables = new Map<string, string>();
+
+/**
+ * What `any` reaches on an instance of the native class `className`, which has no box tag of its own: `functionName` (`Class.method`, of the module
+ * `modulePath`) gives its table of members. Only a program that makes a value of such an instance links that module.
+ */
+export function registerNativeMembers(className: string, modulePath: string, functionName: string): void
+{
+    registerRuntimeModule(functionName.split('.')[0]!, modulePath);
+    nativeMemberTables.set(`class.${className}`, functionName);
+}
+
+/** the function giving the member table registered for an LLVM struct (`class.X`), if any */
+export function nativeMembersOf(structName: string): string | undefined
+{
+    return nativeMemberTables.get(structName) ?? nativeMemberTables.get(templateOf(structName));
+}
+
 const pairArgumentAliases = new Map<string, string>();
 
 /** Like `registerSingleArgumentAlias`, for a static method whose only parameter is `...rest`: a call with exactly two values calls the twin taking both. */

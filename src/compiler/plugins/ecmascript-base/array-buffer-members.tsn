@@ -1,0 +1,44 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What `any` reaches on an `ArrayBuffer` (registered for the class in extensions/llvm.ts): linked by a program that makes a value of one.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { NativeMembers } from './native-members.js';
+import { NativeNames } from './native-names.js';
+import { ArrayBuffer } from './typed-array.js';
+import { SlotValues, Value } from './value.js';
+
+let members: NativeMembers;
+
+export class ArrayBufferMembers
+{
+    static table(): ptr
+    {
+        if (!members)
+            members = new NativeMembers("ArrayBuffer", bufferMember).getter("byteLength").add("slice");
+        return members as ptr;
+    }
+
+    /** whether `value` is a buffer: no other class has this table */
+    static isBuffer(value: Value): boolean
+    {
+        return members ? (Value.membersOf(value) as ptr) === (members as ptr) : false;
+    }
+
+    static wrap(buffer: ArrayBuffer): any
+    {
+        return NativeNames.wrapWith(buffer as ptr, undefined as ptr, ArrayBufferMembers.table()) as any;
+    }
+}
+
+function bufferMember(self: any, method: string, args: any[]): any
+{
+    const buffer = Value.nativeTarget(self as Value) as ArrayBuffer;
+    if (method === "byteLength")
+        return Value.fromNumber(buffer.byteLength as number) as any;
+    const start = SlotValues.argument(args, 0), end = SlotValues.argument(args, 1);
+    const from = Value.tagOf(start) === 0 ? 0 : Value.toNumberValue(start);
+    return ArrayBufferMembers.wrap(buffer.slice(from, Value.tagOf(end) === 0 ? buffer.byteLength as number : Value.toNumberValue(end)));
+}

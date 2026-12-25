@@ -6,7 +6,7 @@ import { cast, isStringPointer, slotType } from './slots.js';
 import { holdValue } from './structural-emit.js';
 import { emitMemberNames } from './native-names-emit.js';
 import { declareRuntimeFunction } from './runtime-declare.js';
-import { boxTagOfStruct } from '../../runtime-classes.js';
+import { boxTagOfStruct, nativeMembersOf } from '../../runtime-classes.js';
 import { isBytePointer, isPointer } from '../../../llvm-adapter/llvm-ir-ast.js';
 import { isRuntimeSource } from '../../../shared/source-root.js';
 
@@ -135,6 +135,9 @@ export function boxValue(context: LLVMCodeGenContext, value: LLVMIRValue): LLVMI
             callValue(context, 'stampArray', [raw, { kind: 'const-float', value: arrayKinds, type: f64Type }], { kind: 'void' });
         const tag = pointerTag(value.type);
         const names = tag === TAG_OTHER && value.type.kind === 'ptr' && value.type.to.kind === 'struct' && dynamicMembersEnabled(context) ? emitMemberNames(context, value.type.to.name) : undefined;
+        const table = names && value.type.kind === 'ptr' && value.type.to.kind === 'struct' ? nativeMembersOf(value.type.to.name) : undefined;
+        if (names && table)
+            return callBoxRuntime(context, 'NativeNames.wrapWith', [raw, names, callBoxRuntime(context, table, [], addressType)], valuePointer);
         if (names)
             return callBoxRuntime(context, 'NativeNames.wrap', [raw, names], valuePointer);
         return callValue(context, 'fromPointer', [{ kind: 'const-float', value: tag, type: f64Type }, raw], valuePointer);

@@ -10,12 +10,14 @@ import { Value } from './value.js';
 // An instance of a native class has no table of its members: once it is `any`, nothing could tell a member that does not exist from one that
 // cannot be read. The compiler gives the names the class has with each instance it makes a value of (native-names-emit.ts).
 
-/** the wrapper of a native object of no tag of its own (`JSNative`, value.tsn): its member table is never read there, the names are kept in its place */
+/** the wrapper of a native object of no tag of its own (`JSNative`, value.tsn) */
 class NamedWrapper
 {
     header: u32;
     kind: u32;
     target: ptr;
+    /** the table its class registered, if any (`NativeMembers`) */
+    members: ptr;
     /** the class and its members, each followed by a line feed (undefined: not known, as for an element of a `Token[]`) */
     names: ptr;
 }
@@ -40,6 +42,16 @@ export class NativeNames
         const wrapper = wrapperOf(value);
         if (wrapper && wrapper !== target)
             (wrapper as NamedWrapper).names = names;
+        return value;
+    }
+
+    /** as `wrap`, for a class that registered the table `members` (`registerNativeMembers`): the table alone then says what the object has */
+    static wrapWith(target: ptr, names: ptr, members: ptr): Value
+    {
+        const value = NativeNames.wrap(target, names);
+        const wrapper = wrapperOf(value);
+        if (wrapper && wrapper !== target)
+            (wrapper as NamedWrapper).members = members;
         return value;
     }
 

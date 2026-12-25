@@ -63,15 +63,15 @@ function membersFor(tag: number, target: ptr): NativeMembers
 /** the start of a `Map` or a `Set` (collections.tsn): it keeps its wrapper, as two would not be equal where an object type holds them */
 class WrappedCollection { methods: ptr; props: ptr; wrapper: ptr; }
 
-/** a native object as an ECMAScript value */
+/** a native object as an ECMAScript value: `kind` is its tag (10 Map, 11 Set, 6 anything else), `members` what `any` reaches on it (undefined: nothing was registered) */
 class JSNative
 {
     header: u32;
-    /** its tag: 10 Map, 11 Set, 6 anything else */
     kind: u32;
     target: ptr;
-    /** what `any` reaches on it (undefined: nothing was registered for its tag) */
     members: NativeMembers;
+    /** the names of its members, for tag 6 (native-names.tsn) */
+    names: ptr;
 }
 
 // ToPrimitive of an object that may bring methods of its own: the object runtime, which knows how to find and call them, installs it with
@@ -538,10 +538,10 @@ export class Value
         return members;
     }
 
-    /** the member table of a native object seen as a value (undefined for anything else, or a class that registered none) */
+    /** the member table of a native object seen as a value (undefined for anything else, one without a wrapper, or a class that registered none) */
     static membersOf(value: Value): NativeMembers
     {
-        if (Value.tagOf(value) < 10)
+        if (Value.tagOf(value) < 10 && (Value.tagOf(value) !== 6 || (value as ptr as ValueHeaderView).header !== (6 as u32)))
             return undefined as NativeMembers;
         return (value as ptr as JSNative).members;
     }

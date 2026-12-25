@@ -437,8 +437,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     array was read as a buffer, a `Set` crashed, and another typed array shared its memory. The elements of an array, a typed array, an iterable or an object with a `length` are copied
     and converted, typed and through `any`; a negative length held as `any` is a RangeError.
   - [ ] Seen on the way, older: an `Int8Array` takes 8 bytes for each element and reads `undefined` (`RawPointer<i8>` is `i8*`, the compiler's pointer to anything); `Uint8Array.from` /
-    `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` is empty; a native object without members held as `any`
-    is taken for a buffer.
+    `.of` do not compile; a negative length typed as a number is no RangeError; there is no `BigInt64Array`; `[..."ab"]` is empty.
+  - [ ] Older: a function called through `any` accepts any native object where it declares a native class: `size(b: ArrayBuffer)` given a `Token` reads the wrong memory (prints 0) with no
+    error. A function records each parameter as 4 bits, "a native object" (`AnyMembers.argument`); it has to record which class.
+  - [ ] An `ArrayBuffer` read out of an `ArrayBuffer[]` held as `any` has neither its members nor its names, and `new Uint8Array` of it is a TypeError: such an array does not say what it holds.
   - [ ] Older: reading past the end of an array of structs stops the program (a null address), and such an array held as `any` does not say what it holds:
     `u[0] as Point` reads wrong, and a write of anything is accepted.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).

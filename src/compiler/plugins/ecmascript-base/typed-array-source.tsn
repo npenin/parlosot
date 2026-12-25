@@ -4,9 +4,11 @@
 
 import { AnyIteration } from './any-iteration.js';
 import { AnyMembers } from './any-members.js';
+import { ArrayBufferMembers } from './array-buffer-members.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { RangeError } from './error.js';
+import { RangeError, TypeError } from './error.js';
 import { hasBagProperty } from './held-properties.js';
+import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { ArrayBuffer, TypedArray } from './typed-array.js';
 import { Uint8Array } from './uint8array.js';
@@ -22,9 +24,11 @@ export class TypedArraySource
     static buffer(value: any, format: number): ArrayBuffer
     {
         const tag = Value.tagOf(value as Value);
-        // (a buffer is a native object with no table of members)
-        if (tag === 6)
+        if (ArrayBufferMembers.isBuffer(value as Value))
             return Value.toPointer(value as Value) as ArrayBuffer;
+        // (read out of a typed array of native objects: it may be a buffer or anything else)
+        if (tag === 6 && !NativeNames.known(value as Value))
+            throw new TypeError("Cannot make a typed array of a native object held as 'any'");
         if (!Value.isObjectTag(tag))
             return TypedArraySource.zeroed(tag === 0 ? 0 : Value.toNumberValue(value as Value), format);
         const iterator = ObjectRuntime.keyOf("__iterator" as unknown as Value);
@@ -40,7 +44,9 @@ export class TypedArraySource
         }
         if (tag === 8 && plain)
             return TypedArraySource.holding(Value.toPointer(value as Value) as ECMAScriptArray<JSValue>, format);
-        if (tag < 10)
+        // (a collection is walked by its table)
+        const members = Value.membersOf(value as Value);
+        if (!members || !members.hasMethod("__iterator"))
         {
             const method = Value.tagOf(AnyMembers.read(value, iterator) as Value);
             if (method === 0 || method === 9)

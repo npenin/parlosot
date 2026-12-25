@@ -187,7 +187,7 @@ export class AnyMembers
             return Value.fromNumber(ObjectRuntime.lastIndexOf(value as Value));
         if (tag === 13 && isMethodOf(property, regExpMethods))
             return methodOfPrototype(value as Value, name, property, "a RegExp");
-        if (tag === 6)
+        if (tag === 6 && !Value.membersOf(value as Value))
             return NativeNames.read(value as Value, property);
         if (property === "length")
             return Value.lengthOf(value as Value);
