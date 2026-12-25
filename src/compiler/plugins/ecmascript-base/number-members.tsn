@@ -1,0 +1,21 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { RangeError } from './error.js';
+import { MemberCall } from './member-call.js';
+import { NumberRuntime } from './number-string.js';
+import { Value } from './value.js';
+
+/** the methods of a number held as `any` */
+export class NumberMembers
+{
+    /** `value.toString(radix)` */
+    static text(value: Value, args: any[]): Value
+    {
+        const base = MemberCall.integer(args, 0, 10);
+        if (base < 2 || base > 36)
+            throw new RangeError("toString() radix must be between 2 and 36");
+        return MemberCall.boxText(NumberRuntime.toStringRadix(Value.toNumber(value), base));
+    }
+}

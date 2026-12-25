@@ -2,9 +2,35 @@
 
 'use native';
 
+import { RangeError, TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { readInherited } from './held-properties.js';
 import { MemberCall } from './member-call.js';
+import { ObjectRuntime } from './object-runtime.js';
 import { ECMAScriptString } from './string.js';
 import { Value } from './value.js';
+
+function within(at: number, length: number): number
+{
+    return at < 0 ? 0 : at > length ? length : at;
+}
+
+/** ToUint32 of a whole number */
+function wrapped(whole: number): number
+{
+    if (whole - whole !== 0)
+        return 0;
+    const rest = whole % 4294967296;
+    return rest < 0 ? rest + 4294967296 : rest;
+}
+
+/** the text to look for, which `includes`, `startsWith` and `endsWith` do not take as a RegExp */
+function plainText(args: any[], method: string): ECMAScriptString
+{
+    if (Value.isRegExp(MemberCall.argument(args, 0)))
+        throw new TypeError("First argument to String.prototype." + method + " must not be a regular expression");
+    return MemberCall.text(args, 0);
+}
 
 /** the methods of a string held as `any` */
 export class StringMembers
@@ -45,19 +71,56 @@ export class StringMembers
                 to = 0;
             return MemberCall.boxText(value.substring(from as u32, to as u32));
         }
-        if (method === "indexOf")
+        if (method === "at" || method === "charCodeAt" || method === "codePointAt")
         {
-            const found = value.indexOf(MemberCall.text(args, 0)) as number;
+            const given = MemberCall.integer(args, 0, 0);
+            const at = method === "at" && given < 0 ? length + given : given;
+            if (at < 0 || at >= length)
+                return method === "charCodeAt" ? Value.fromNumber(0 / 0) : undefined;
+            return method === "at" ? MemberCall.boxText(value.charAt(at)) : Value.fromNumber(value.codePointAt(at));
+        }
+        if (method === "indexOf" || method === "includes" || method === "startsWith")
+        {
+            const wanted = method === "indexOf" ? MemberCall.text(args, 0) : plainText(args, method);
+            const from = within(MemberCall.integer(args, 1, 0), length) as u32;
+            if (method === "startsWith")
+                return Value.fromBoolean(value.startsWith(wanted, from));
+            const found = value.indexOf(wanted, from) as number;
+            // (a miss is the largest `u32`)
+            const missed = found > length;
+            return method === "indexOf" ? Value.fromNumber(missed ? 0 - 1 : found) : Value.fromBoolean(!missed);
+        }
+        if (method === "lastIndexOf")
+        {
+            const wanted = MemberCall.text(args, 0);
+            const given = Value.toNumberValue(MemberCall.argument(args, 1));
+            // (left out or no number: from the end)
+            const found = value.lastIndexOf(wanted, (given !== given ? length : within(given, length)) as u32) as number;
             return Value.fromNumber(found > length ? 0 - 1 : found);
         }
-        if (method === "includes")
-            return Value.fromBoolean(value.includes(MemberCall.text(args, 0)));
-        if (method === "startsWith")
-            return Value.fromBoolean(value.startsWith(MemberCall.text(args, 0)));
         if (method === "endsWith")
-            return Value.fromBoolean(value.endsWith(MemberCall.text(args, 0)));
+        {
+            const wanted = plainText(args, method);
+            return Value.fromBoolean(value.endsWith(wanted, within(MemberCall.integer(args, 1, length), length) as u32));
+        }
         if (method === "repeat")
-            return MemberCall.boxText(value.repeat(MemberCall.integer(args, 0, 0) as u32));
+        {
+            const count = MemberCall.integer(args, 0, 0);
+            if (count < 0 || count - count !== 0)
+                throw new RangeError("Invalid count value: " + Value.toString(MemberCall.argument(args, 0)));
+            return MemberCall.boxText(value.repeat(length === 0 ? 0 : count));
+        }
+        if (method === "padStart" || method === "padEnd")
+        {
+            const width = MemberCall.integer(args, 0, 0);
+            const filler = Value.tagOf(MemberCall.argument(args, 1)) === 0 ? " " as unknown as ECMAScriptString : MemberCall.text(args, 1);
+            if (width <= length || (filler.length as number) === 0)
+                return MemberCall.boxText(value);
+            // (what `length` can count)
+            if (width > 536870888)
+                throw new RangeError("Invalid string length");
+            return MemberCall.boxText(method === "padStart" ? value.padStart(width as u32, filler) : value.padEnd(width as u32, filler));
+        }
         if (method === "concat")
         {
             let result: string = value as unknown as string;
@@ -72,18 +135,26 @@ export class StringMembers
         if (method === "split")
         {
             const parts: any[] = [];
-            if (args.length === 0)
-                parts.push(MemberCall.boxText(value));
-            else
+            const limit = MemberCall.argument(args, 1);
+            const most = Value.tagOf(limit) === 0 ? 4294967295 : wrapped(MemberCall.whole(limit));
+            if (Value.tagOf(MemberCall.argument(args, 0)) === 0)
             {
-                const found = value.split(MemberCall.text(args, 0));
-                for (let i = 0; i < found.length; i++)
-                    parts.push(MemberCall.boxText(found[i]!));
+                if (most > 0)
+                    parts.push(MemberCall.boxText(value));
+                return MemberCall.boxArray(parts);
             }
+            const found = value.split(MemberCall.text(args, 0));
+            for (let i = 0; i < found.length && i < most; i++)
+                parts.push(MemberCall.boxText(found[i]!));
             return MemberCall.boxArray(parts);
         }
         if (method === "valueOf" || method === "toLocaleString")
             return MemberCall.boxText(value);
-        throw MemberCall.notAFunction(method);
+        // a method the program added to a prototype
+        const receiver = MemberCall.boxText(value);
+        const inherited = readInherited(receiver, ObjectRuntime.keyOf(method as unknown as Value));
+        if (Value.tagOf(inherited) !== 5)
+            throw MemberCall.notAFunction(method);
+        return FunctionMembers.invoke(inherited, receiver, args);
     }
 }

@@ -26,11 +26,11 @@ import { flattenCallback, inferArrayConcat } from '../../../plugins/ecmascript-b
 import { inferStringPatternCall } from '../../../plugins/ecmascript-base/string-pattern-calls.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
-import { exportOfModule } from './_declare.js';
+import { declareFromAnyModule, exportOfModule } from './_declare.js';
+import { calledMember } from './_builtin-members.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
 import { bindAliasParam, findClassDeclaration, resolveClassType, lookupTypeAliasParams, lookupRegisteredAlias } from './_inheritance.js';
-import { declareFromAnyModule } from './_declare.js';
 import { resolveDeclared } from './interface.js';
 import { resolveImportedFunction } from './class.js';
 import { rewriteCallAndBind } from './_function-methods.js';
@@ -821,14 +821,14 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     context.setType(expression, unknownType);
                     return context;
                 }
-                let member = memberTypeOf(
+                let member = calledMember(sourceType, expression.arguments.length, memberTypeOf(
                     sourceType,
                     (expression.method as ConstantExpression<string>).value,
                     context,
                     expression.loc,
                     isStaticAccess,
                     sourceName === 'super',
-                );
+                ));
                 // a member typed by a generic alias of a function type (`walk: SupportedWalk<A, B>`): the alias expanded with its arguments
                 if (member?.kind === 'typeRef' && (member.name ?? (member.base as { name?: string } | undefined)?.name))
                 {

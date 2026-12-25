@@ -12,6 +12,7 @@ import { ChainEnd } from './chain-end.js';
 import { FunctionMembers } from './function-members.js';
 import { FunctionObject, JSObject, PropertyAccessor } from './js-object.js';
 import { MemberCall } from './member-call.js';
+import { NumberMembers } from './number-members.js';
 import { NativeNames } from './native-names.js';
 import { ObjectCreation } from './object-creation.js';
 import { ObjectRuntime } from './object-runtime.js';
@@ -366,6 +367,8 @@ export class AnyMembers
         // the methods every value has from `Object.prototype`, which no class of ours has a version of
         if (method === "hasOwnProperty" || method === "propertyIsEnumerable" || method === "isPrototypeOf")
             return AnyMembers.onObject(notHidden(value as Value, name, method), method, args);
+        if (method === "toString" && tag === 2 && args.length > 0)
+            return NumberMembers.text(value as Value, args);
         if (method === "toString" && tag !== 8)
             return MemberCall.boxText(Value.toString(notHidden(value as Value, name, method) as Value) as unknown as ECMAScriptString);
         const pointer = Value.toPointer(value as Value);

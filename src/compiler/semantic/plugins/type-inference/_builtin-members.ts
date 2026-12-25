@@ -20,6 +20,15 @@ export function isHeldMember(sourceType: Type<any>): boolean
 }
 
 /**
+ * The type of a method called with `given` arguments, `member` being the one it has whatever its receiver is: a value only known at run time may
+ * bring a version that takes more (a number's `toString(16)`), which is then found and called at run time.
+ */
+export function calledMember(sourceType: Type<any>, given: number, member: Type<any> | undefined): Type<any> | undefined
+{
+    return isHeldMember(sourceType) && member?.kind === 'function' && given > member.parameters.length ? anyType : member;
+}
+
+/**
  * The type of `Object.keys` or `Object.prototype` read without a call, where the built-in's own value or its prototype object is what is
  * read; `undefined` when the expression is inferred like any other. A mark whose name is no built-in here is removed.
  */
