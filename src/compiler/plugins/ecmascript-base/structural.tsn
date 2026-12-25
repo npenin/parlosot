@@ -62,6 +62,12 @@ function hasMember(self: JSValue, address: number): boolean
     return !Value.membersOf(value) && NativeNames.has(value, name) || hasMethod(value, name) || Value.tagOf(AnyMembers.readByKey(value as any, name) as Value) !== 0;
 }
 
+/** the object a write goes into: an element of an array, `length`, a setter of a built-in, as when the value is held as `any` */
+function writeTarget(self: JSValue, address: number): JSValue
+{
+    return AnyMembers.writeTarget(Value.fromBits(self) as any, bitcast<ptr>(bitcast<u64>(address))) as ptr as JSValue;
+}
+
 /** Values that are no plain object, held where an object type is declared (DYNAMIC_CALL_PLAN.md: `JSNative` is the glue) */
 export class Structural
 {
@@ -72,7 +78,7 @@ export class Structural
     static hold(value: any): ptr
     {
         if (!ForeignMembers.installed())
-            ForeignMembers.install(readMember, hasMember);
+            ForeignMembers.install(readMember, hasMember, writeTarget);
         const tag = Value.tagOf(value as Value);
         // (a number or `true` has no members of its own: read as an object, it has none at all. `0` and `false` are absent, as `undefined` is)
         if ((tag === 1 || tag === 2) && Value.truthy(value as Value))

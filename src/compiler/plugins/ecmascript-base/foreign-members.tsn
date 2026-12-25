@@ -19,13 +19,15 @@ class SlotHeader
 
 let readHook: ((self: JSValue, key: number) => JSValue) | undefined;
 let hasHook: ((self: JSValue, key: number) => boolean) | undefined;
+let targetHook: ((self: JSValue, key: number) => JSValue) | undefined;
 
 export class ForeignMembers
 {
-    static install(read: (self: JSValue, key: number) => JSValue, has: (self: JSValue, key: number) => boolean): void
+    static install(read: (self: JSValue, key: number) => JSValue, has: (self: JSValue, key: number) => boolean, target: (self: JSValue, key: number) => JSValue): void
     {
         readHook = read;
         hasHook = has;
+        targetHook = target;
     }
 
     /** a function value takes values, and a bare pointer is none: the address of a key goes as a number (its bits, never computed with) */
@@ -50,6 +52,15 @@ export class ForeignMembers
     {
         const hook = hasHook;
         return hook ? hook(self, ForeignMembers.addressOf(key)) : false;
+    }
+
+    /** the object a write of `key` on `self` goes into: a value that takes none is a `TypeError` */
+    static writeTarget(self: JSValue, key: ptr): JSValue
+    {
+        const hook = targetHook;
+        if (!hook)
+            RuntimeFailure.typeError("Cannot set this property on a value that is not an object");
+        return hook(self, ForeignMembers.addressOf(key));
     }
 
     /** the function in `slot`, what the property `key` of an object holds, to call it: anything else is a `TypeError`, as in JavaScript */
