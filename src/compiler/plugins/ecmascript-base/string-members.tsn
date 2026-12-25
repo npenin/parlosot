@@ -15,6 +15,12 @@ function within(at: number, length: number): number
     return at < 0 ? 0 : at > length ? length : at;
 }
 
+/** the position a search starts from, its second argument */
+function start(args: any[], length: number): u32
+{
+    return (args.length < 2 ? 0 : within(MemberCall.integer(args, 1, 0), length)) as u32;
+}
+
 /** ToUint32 of a whole number */
 function wrapped(whole: number): number
 {
@@ -71,32 +77,21 @@ export class StringMembers
                 to = 0;
             return MemberCall.boxText(value.substring(from as u32, to as u32));
         }
-        if (method === "at" || method === "charCodeAt" || method === "codePointAt")
+        if (method === "indexOf")
         {
-            const given = MemberCall.integer(args, 0, 0);
-            const at = method === "at" && given < 0 ? length + given : given;
-            if (at < 0 || at >= length)
-                return method === "charCodeAt" ? Value.fromNumber(0 / 0) : undefined;
-            return method === "at" ? MemberCall.boxText(value.charAt(at)) : Value.fromNumber(value.codePointAt(at));
-        }
-        if (method === "indexOf" || method === "includes" || method === "startsWith")
-        {
-            const wanted = method === "indexOf" ? MemberCall.text(args, 0) : plainText(args, method);
-            const from = within(MemberCall.integer(args, 1, 0), length) as u32;
-            if (method === "startsWith")
-                return Value.fromBoolean(value.startsWith(wanted, from));
-            const found = value.indexOf(wanted, from) as number;
+            const found = value.indexOf(MemberCall.text(args, 0), start(args, length)) as number;
             // (a miss is the largest `u32`)
-            const missed = found > length;
-            return method === "indexOf" ? Value.fromNumber(missed ? 0 - 1 : found) : Value.fromBoolean(!missed);
-        }
-        if (method === "lastIndexOf")
-        {
-            const wanted = MemberCall.text(args, 0);
-            const given = Value.toNumberValue(MemberCall.argument(args, 1));
-            // (left out or no number: from the end)
-            const found = value.lastIndexOf(wanted, (given !== given ? length : within(given, length)) as u32) as number;
             return Value.fromNumber(found > length ? 0 - 1 : found);
+        }
+        if (method === "includes")
+        {
+            const wanted = plainText(args, method);
+            return Value.fromBoolean(value.includes(wanted, start(args, length)));
+        }
+        if (method === "startsWith")
+        {
+            const wanted = plainText(args, method);
+            return Value.fromBoolean(value.startsWith(wanted, start(args, length)));
         }
         if (method === "endsWith")
         {
@@ -109,17 +104,6 @@ export class StringMembers
             if (count < 0 || count - count !== 0)
                 throw new RangeError("Invalid count value: " + Value.toString(MemberCall.argument(args, 0)));
             return MemberCall.boxText(value.repeat(length === 0 ? 0 : count));
-        }
-        if (method === "padStart" || method === "padEnd")
-        {
-            const width = MemberCall.integer(args, 0, 0);
-            const filler = Value.tagOf(MemberCall.argument(args, 1)) === 0 ? " " as unknown as ECMAScriptString : MemberCall.text(args, 1);
-            if (width <= length || (filler.length as number) === 0)
-                return MemberCall.boxText(value);
-            // (what `length` can count)
-            if (width > 536870888)
-                throw new RangeError("Invalid string length");
-            return MemberCall.boxText(method === "padStart" ? value.padStart(width as u32, filler) : value.padEnd(width as u32, filler));
         }
         if (method === "concat")
         {
@@ -147,6 +131,33 @@ export class StringMembers
             for (let i = 0; i < found.length && i < most; i++)
                 parts.push(MemberCall.boxText(found[i]!));
             return MemberCall.boxArray(parts);
+        }
+        if (method === "at" || method === "charCodeAt" || method === "codePointAt")
+        {
+            const given = MemberCall.integer(args, 0, 0);
+            const at = method === "at" && given < 0 ? length + given : given;
+            if (at < 0 || at >= length)
+                return method === "charCodeAt" ? Value.fromNumber(0 / 0) : undefined;
+            return method === "at" ? MemberCall.boxText(value.charAt(at)) : Value.fromNumber(value.codePointAt(at));
+        }
+        if (method === "lastIndexOf")
+        {
+            const wanted = MemberCall.text(args, 0);
+            const given = Value.toNumberValue(MemberCall.argument(args, 1));
+            // (left out or no number: from the end)
+            const found = value.lastIndexOf(wanted, (given !== given ? length : within(given, length)) as u32) as number;
+            return Value.fromNumber(found > length ? 0 - 1 : found);
+        }
+        if (method === "padStart" || method === "padEnd")
+        {
+            const width = MemberCall.integer(args, 0, 0);
+            const filler = Value.tagOf(MemberCall.argument(args, 1)) === 0 ? " " as unknown as ECMAScriptString : MemberCall.text(args, 1);
+            if (width <= length || (filler.length as number) === 0)
+                return MemberCall.boxText(value);
+            // (what `length` can count)
+            if (width > 536870888)
+                throw new RangeError("Invalid string length");
+            return MemberCall.boxText(method === "padStart" ? value.padStart(width as u32, filler) : value.padEnd(width as u32, filler));
         }
         if (method === "valueOf" || method === "toLocaleString")
             return MemberCall.boxText(value);
