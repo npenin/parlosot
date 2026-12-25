@@ -25,6 +25,7 @@ import type { ExtensionLoader } from '../../shared/extension-loader.js';
 import { boxStorage } from './box-storage.js';
 import { tagStrings } from './string-tags.js';
 import { hoistAllocas } from './hoist-allocas.js';
+import { keepSlotsAcrossJumps } from './jump-safe-slots.js';
 import { describeArray } from './array-kinds.js';
 import { heldStructurally } from './plugins/structural-emit.js';
 import { isValue } from '../../llvm-adapter/llvm-ir-ast.js';
@@ -209,6 +210,7 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
             boxStorage(module);
         tagStrings(module);
         hoistAllocas(module);
+        keepSlotsAcrossJumps(module);
         // an `inline` function must be pure: what it is made of says so (inline-check.ts)
         for (const impure of impureInlineFunctions(module, name => isInlineFunction(module.functions.find(func => func.name === name)) || isInlineFunction(findCompiledFunction(context, name))))
             context.reportRecoverableError(`inline function '${impure.name}' is not pure: ${impure.reason}`, (impure.loc ?? program.loc) as typeof program.loc);

@@ -2,7 +2,7 @@ import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { BlockStatement, TryStatement } from '../../../../parser/statements/index.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
-import { i1Type, i32Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { i1Type, i32Type, llvmVoidType, type LLVMIRBasicBlock, type LLVMIRCall, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { emitCall } from '../parser/array-emit.js';
 import { slotType, fromSlot } from '../slots.js';
 import { ensureFunctionDeclared } from './vtable.js';
@@ -11,7 +11,7 @@ import type { NativeType } from '../../../semantic/plugins/type-inference/_types
 import { isBytePointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
 /** `ExceptionRuntime.<name>(args)` (the runtime lives in ecmascript-base/exceptions.tsn) */
-export function callExceptionRuntime(context: LLVMCodeGenContext, name: 'push' | 'pop' | 'raise' | 'current', args: LLVMIRValue[]): LLVMIRValue | undefined
+export function callExceptionRuntime(context: LLVMCodeGenContext, name: 'push' | 'pop' | 'raise' | 'current', args: LLVMIRValue[], handler?: LLVMIRCall['handler']): LLVMIRValue | undefined
 {
     const fn = ensureFunctionDeclared(context, `ExceptionRuntime.${name}`);
     const type = fn?.returnType ?? (name === 'current' ? bytePointer : llvmVoidType);
@@ -19,7 +19,7 @@ export function callExceptionRuntime(context: LLVMCodeGenContext, name: 'push' |
     context.currentBlock!.instructions.push({
         kind: 'call', ...(result ? { result } : {}),
         func: { kind: 'var', name: `ExceptionRuntime.${name}`, type: { kind: 'function', returnType: type, parameters: fn?.parameters ?? args.map((arg, i) => ({ name: `arg${i}`, type: arg.type })) } },
-        args, type,
+        args, type, ...(handler ? { handler } : {}),
     });
     return result ? { kind: 'ssa', name: result, type } : undefined;
 }
@@ -89,7 +89,7 @@ function enterHandler(context: LLVMCodeGenContext, protectedLabel: string, throw
 {
     const instructions = context.currentBlock!.instructions;
     const buffer = emitCall(context, 'calloc', bytePointer, [{ kind: 'const-int', value: 1, type: i32Type }, { kind: 'const-int', value: 512, type: i32Type }]);
-    callExceptionRuntime(context, 'push', [buffer]);
+    callExceptionRuntime(context, 'push', [buffer], { enters: thrownLabel });
     if (!context.module.functions.some(func => func.name === 'setjmp'))
         context.module.functions.unshift({ kind: 'function', name: 'setjmp', returnType: i32Type, parameters: [{ name: 'env', type: bytePointer }], blocks: [], linkage: 'external', attributes: ['returns_twice'] });
     const jumped = context.nextSSA();
@@ -104,7 +104,7 @@ function enterHandler(context: LLVMCodeGenContext, protectedLabel: string, throw
 /** ends the innermost handler */
 function leaveHandler(context: LLVMCodeGenContext): void
 {
-    callExceptionRuntime(context, 'pop', []);
+    callExceptionRuntime(context, 'pop', [], 'leaves');
 }
 
 /** the index of the first try block entered inside the innermost loop: the ones `break` / `continue` leave */
