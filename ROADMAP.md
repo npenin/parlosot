@@ -359,7 +359,21 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `src/test/selfhost/collection-from-iterable.test.ts`): whatever was no array crashed, and a string gave an empty set. A TypeError for what is not iterable and for an entry that
     is no object, which also closes the iterator. A `set` / `add` the program put in the prototype is not called: said with an error once the prototype was replaced.
   - [ ] `[...x]` crashes in the same way when `x` is an `any` that holds no array, a string or a generator: `AnyIteration.list` gives what it needs.
-  - [ ] On macOS each `try` costs about 3,500 instructions: `setjmp` saves the signal mask with a system call, `_setjmp` / `_longjmp` do not (`try-emit.ts`, `exceptions.tsn`).
+  - [x] On macOS each `try` cost about 3,500 instructions, and 6,900 when it threw: `setjmp` saves the signal mask with a system call. Native outputs (executables, `--object`) now use
+    `_setjmp` / `_longjmp` (2026-12-25, `src/shared/exception-jumps.ts`, `src/test/exception-jumps.test.ts`): about 830 and 900. The driver renames both in the IR text of every module, as
+    it does for the collector's allocator, so WebAssembly (where they are imports from `env`) and the IR written without `--arch` keep `setjmp` / `longjmp`.
+    Not run: Linux, glibc and musl (both provide the pair).
+  - [x] The `finally` of a `try` did not run when its `catch` body threw, and one that always returns did not compile without a `catch` (2026-12-25, `try-emit.ts`,
+    `src/test/selfhost/catch-throws-finally.test.ts`).
+  - [x] With `-O`, a local changed inside a `try` had its old value in `catch`, in `finally` and after, and a loop that tries again never ended (2026-12-25,
+    `src/compiler/llvm/jump-safe-slots.ts`, `src/test/jump-safe-slots.test.ts`, `src/test/selfhost/try-locals-optimized.test.ts`, `try-optimized-ir.test.ts`): the address of each slot
+    written under a handler and read after the jump goes to an empty `asm`, so LLVM has it in memory at each call. Not run: Linux (`llc` accepts the code for x64 and arm64, glibc and
+    musl), and a `throw` in WebAssembly, where the host cannot come back into `setjmp` (no `throw` works there; a `try` that does not throw does).
+  - [ ] `calloc`, `malloc` and `realloc` are declared with 32 bit sizes, which is not their C signature. LLVM therefore does not know them, and that alone keeps the fields assigned in a
+    `try` of an object the function allocates itself (a `'use native'` class, `--no-gc -O`). Once the declarations are corrected those fields need the same care as the locals:
+    `try-locals-optimized.test.ts` then prints `lost`.
+  - [ ] An `--object` whose program makes an `Error` (`throw new Error("x")`) crashes when a C program calls it (macOS; `throw "x"` works): a runtime module's initialiser
+    (`TypedArray$u8.constructor`, called before `main`) reads what another one has not set yet. Two such objects do not link together either: each defines the runtime.
   - [x] A typed `Map` or `Set` of more than 8 entries lost entries for its typed lookups after a `set`, `add`, `delete` or `clear` through `any` (2026-12-25,
     `src/test/selfhost/collection-any-writes.test.ts`).
   - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the

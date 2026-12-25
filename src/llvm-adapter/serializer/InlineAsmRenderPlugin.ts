@@ -15,7 +15,7 @@ export class InlineAsmRenderPlugin extends BaseInstructionRenderPlugin<'inlineas
         result += ` asm ${node.sideEffect ? 'sideeffect ' : ''}"${node.asm.replaceAll(/"/g, '\\"')}", "${node.constraints}"`;
         if (node.args && node.args.length > 0)
         {
-            const args = node.args.map(arg => walker.renderValue(arg)).join(', ');
+            const args = node.args.map(arg => `${walker.renderType(arg.type)} ${walker.renderValue(arg)}`).join(', ');
             result += `(${args})`;
         }
         else if (node.sideEffect)

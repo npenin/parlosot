@@ -177,7 +177,6 @@ export interface LLVMIRLabel
     text: string;
 }
 
-
 export function nextLabel(prefix: string): string
 {
     return `${prefix}_${nextInModule("label")}`;
@@ -434,6 +433,8 @@ export interface LLVMIRCall
     attributes?: string[];
     returnAttributes?: string[];
     argAttributes?: (string[] | undefined)[];
+    /** the call makes an exception handler active (a throw goes on at the label `enters`), or ends the innermost one */
+    handler?: { enters: string } | 'leaves';
 }
 
 /** a call that goes to `unwindLabel` (a block that starts with a `landingpad`) when the callee unwinds */
@@ -587,7 +588,6 @@ export type LLVMIRConstant =
     | { kind: 'const-address'; of: LLVMIRValue; type: LLVMIRType, ssa?: LLVMIRSSA }
     /** the address `offset` bytes into a global */
     | { kind: 'const-offset'; of: LLVMIRValue; offset: number; type: LLVMIRType, ssa?: LLVMIRSSA };
-
 
 
 export function llvmToType(type: LLVMIRType): Type<LLVMIRType>
