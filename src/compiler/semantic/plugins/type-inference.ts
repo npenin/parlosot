@@ -26,7 +26,7 @@ export interface TypeInferenceContext<TNative, TPhase extends PhaseName = 'infer
 export type TypeInference<TOutput extends LocatedASTNode, TTypeKind, TPhase extends PhaseName = 'inferType'> = PhaseSupport<TPhase, TypeInferenceContext<TTypeKind, TPhase>, LocatedASTNode, TOutput, TTypeKind>
 
 import { TypeInferenceVariableDeclarationWalkerPlugin } from './type-inference/variable-declaration.js';
-import { TypeInferenceFunctionDeclarationWalkerPlugin } from './type-inference/function-declaration.js';
+import { ignoringThis, TypeInferenceFunctionDeclarationWalkerPlugin } from './type-inference/function-declaration.js';
 import { TypeInferenceBlockStatementWalkerPlugin } from './type-inference/block.js';
 import { TypeInferenceReturnStatementWalkerPlugin } from './type-inference/return-statement.js';
 import { TypeInferenceCallExpressionWalkerPlugin } from './type-inference/call.js';
@@ -771,7 +771,7 @@ export class TypeInferenceAnalyzer<TNative>
                 // an unannotated `level = 0` takes the type of its default, as the definition will: a caller that sees `unknown` boxes the argument
                 parameters: (declaration.parameters ?? []).map(parameter => ({ ...(parameter as object), type: parameter.declaredType ?? constantDefaultType(parameter) ?? unknownType })) as never,
                 returnType: declaration.returnType ?? voidType,
-                ...(declaration.generic?.length ? { typeParams: declaration.generic } : {}),
+                ...(declaration.generic?.length ? { typeParams: declaration.generic } : {}), ...ignoringThis(declaration),
             } as Type<TNative>;
             // the declaration completes this very object once its parameters are typed (see the function declaration walker)
             (declaration as { hoistedSignature?: Type<TNative> }).hoistedSignature = signature;

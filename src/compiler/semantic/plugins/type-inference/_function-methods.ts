@@ -79,7 +79,9 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
         const named = typeOf(target);
         const callee = named?.kind === 'typeRef' ? resolveImportedFunction(context, named) ?? named : named;
         const noThis = !thisArg || thisArg['type'] === ExpressionType.ConstantExpression || typeOf(thisArg) === undefinedType;
-        const direct = operation === 'call' && (isMember ? pathOf(thisArg) === ownerPath : noThis && !(callee as { usesThis?: boolean }).usesThis);
+        // (reading a name has no effect: it can be left out)
+        const unread = (callee as { ignoresThis?: string } | undefined)?.ignoresThis === target['name'] && thisArg?.['type'] === ExpressionType.ParameterExpression;
+        const direct = operation === 'call' && (isMember ? pathOf(thisArg) === ownerPath : unread || noThis && !(callee as { usesThis?: boolean }).usesThis);
         if (callee?.kind === 'function' && !direct)
             return atRunTime();
     }

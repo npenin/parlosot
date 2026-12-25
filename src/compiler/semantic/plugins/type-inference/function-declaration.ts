@@ -359,6 +359,12 @@ function thisTypeOf(statement: FunctionDeclaration<any>, context: TypeInferenceC
     return isJavaScriptModule(context) ? anyType : undefined;
 }
 
+/** for a function that does not read `this`: its name, kept on its signature. Known before the body is inferred; a variable that holds the function has another name, and may hold another function later */
+export function ignoringThis(declaration: { name?: string; parameters?: unknown; body?: unknown }): { ignoresThis?: string }
+{
+    return declaration.name && !readsThis([declaration.parameters, declaration.body], new Set()) ? { ignoresThis: declaration.name } : {};
+}
+
 function readsThis(node: unknown, seen: Set<unknown>): boolean
 {
     if (!node || typeof node !== 'object' || seen.has(node))
