@@ -1,0 +1,87 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+
+/**
+ * The members of a native class as `any` sees them, its prototype: a name and an adapter for each. An adapter takes the value and
+ * the arguments as values and hands back a value; the class writes it, as it alone knows its layout and how its slots read.
+ * A native object has neither header nor prototype: the `JSNative` it is wrapped in as a value carries the table registered for its tag.
+ */
+export class NativeMembers
+{
+    /** the class, as `console.log` names it */
+    name: string;
+    private names: string[];
+    private getters: boolean[];
+    private adapters: ((self: any, args: any[]) => any)[];
+
+    constructor(name: string)
+    {
+        this.name = name;
+        this.names = [];
+        this.getters = [];
+        this.adapters = [];
+    }
+
+    /** a method: `value.name(...args)` */
+    add(name: string, adapter: (self: any, args: any[]) => any): NativeMembers
+    {
+        this.names.push(name);
+        this.getters.push(false);
+        this.adapters.push(adapter);
+        return this;
+    }
+
+    /** a property: `value.name` (the adapter gets no arguments) */
+    getter(name: string, adapter: (self: any, args: any[]) => any): NativeMembers
+    {
+        this.names.push(name);
+        this.getters.push(true);
+        this.adapters.push(adapter);
+        return this;
+    }
+
+    hasMethod(name: string): boolean
+    {
+        return this.indexOf(name, false) >= 0;
+    }
+
+    hasProperty(name: string): boolean
+    {
+        return this.indexOf(name, true) >= 0;
+    }
+
+    /** `self.name(...args)` (undefined when the class has no such method) */
+    call(self: any, name: string, args: any[]): any
+    {
+        const index = this.indexOf(name, false);
+        if (index < 0)
+            return undefined;
+        const adapter = this.adapters[index]!;
+        return adapter(self, args);
+    }
+
+    /** `self.name` (undefined when the class has no such property) */
+    read(self: any, name: string): any
+    {
+        const index = this.indexOf(name, true);
+        if (index < 0)
+            return undefined;
+        const adapter = this.adapters[index]!;
+        const none: any[] = [];
+        return adapter(self, none);
+    }
+
+    private indexOf(name: string, getter: boolean): number
+    {
+        for (let i = 0; i < this.names.length; i++)
+            if (this.getters[i] === getter && this.names[i] === name)
+                return i;
+        return 0 - 1;
+    }
+}

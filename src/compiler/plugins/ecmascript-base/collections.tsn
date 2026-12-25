@@ -9,7 +9,7 @@ import { TypedArray } from './typed-array.js';
 import { ECMAScriptString } from './string.js';
 import { SlotTable } from './js-object.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { Value, SlotValues, NativeMembers } from './value.js';
+import { Value, SlotValues } from './value.js'; import { NativeMembers } from './native-members.js';
 import { Error } from './error.js';
 
 // Runtime behind `Map<K, V>` and `Set<T>`.
