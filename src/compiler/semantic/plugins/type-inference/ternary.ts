@@ -15,6 +15,16 @@ import { isAssignableTo, isImplicitlyConvertible, typesEqual, unionOf } from './
 import { arrayElementOf } from './_types.js';
 import { insertImplicitCast, iteratorBesideArray } from './_implicit-casts.js';
 
+/**
+ * `type`, or the class `other` when `type` is only its name: in modules that import each other a class may not be known yet where `undefined as C`
+ * is read, while a call that gives one is typed by the class. The two are one type, not a union.
+ */
+function classNamedBy(type: Type<any>, other: Type<any>): Type<any>
+{
+    return type.kind === 'typeRef' && !type.base && !type.modulePath && !type.typeArgs?.length
+        && other.kind === 'class' && !other.classValue && !other.typeParams?.length && other.name === type.name ? other : type;
+}
+
 export class TypeInferenceTernaryExpressionWalkerPlugin
 
     extends extendWalker<'inferType', TypeInferenceContext<any>, LocatedASTNode, Located & TernaryExpression, LocatedASTNode, LocatedASTNode, Located & ExpressionLite, TypeInferenceAnalyzer<any>>('inferType',
@@ -87,11 +97,13 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
                 type.kind === 'typeRef' && (type as { base?: { kind?: string } }).base?.kind === 'class' && type.typeArgs?.length && hiddenConstructorArgumentsOf((type as { base: { name: string } }).base.name)
                     ? type : context.resolveGeneric!(type);
             // (two branches of one type, `ModuleCounters` on both sides, keep it as written: nothing to reconcile)
-            const writtenSecond = widen(context.getType(expression.second)!)!;
-            const writtenThird = widen(context.getType(expression.third)!)!;
+            const leftSecond = widen(context.getType(expression.second)!)!;
+            const leftThird = widen(context.getType(expression.third)!)!;
+            const writtenSecond = classNamedBy(leftSecond, leftThird);
+            const writtenThird = classNamedBy(leftThird, leftSecond);
             const sameWritten = typesEqual(writtenSecond, writtenThird);
-            const secondType = sameWritten ? writtenSecond : widen(resolveBranch(context.getType(expression.second)!))!;
-            const thirdType = sameWritten ? writtenThird : widen(resolveBranch(context.getType(expression.third)!))!;
+            const secondType = sameWritten ? writtenSecond : widen(resolveBranch(writtenSecond))!;
+            const thirdType = sameWritten ? writtenThird : widen(resolveBranch(writtenThird))!;
             if (!typesEqual(secondType, thirdType))
             {
                 // `c ? 1 : x` with a `number` x is a `number`: taking the literal's type would convert `x` to what holds a `1`
