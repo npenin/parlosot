@@ -353,6 +353,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [ ] Generator objects have no prototype: no iterator helpers (`map`, `find`, ..), `GeneratorPrototype`, `instanceof`.
   - [ ] `for-of` over an `any` value (so a generator held in a `var`) is not supported.
   - [ ] A `.js` method reading a field only the constructor assigns (`this.v = 5`): "cannot access v".
+  - [x] `made[key]` on a class instance in `.js`, `key` known at run time: "Cannot set type" (2026-12-25, `src/test/selfhost/computed-key-on-instance.test.ts`).
+  - [ ] `made[key]()` there: "cannot access undefined on A".
   - [ ] `new class { .. }` crashes the compiler (`instantiate.ts`, "reading 'name'"; 14 runs).
   - [x] Local classes that capture (2026-12-17). Each evaluation of the declaration makes a new class; the constructor and methods are
     closures over the function's variables (`src/compiler/llvm/plugins/statements/captured-class.ts`). Classes that capture nothing are

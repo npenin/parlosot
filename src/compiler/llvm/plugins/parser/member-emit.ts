@@ -442,7 +442,7 @@ export class MemberEmitPlugin extends LLVMEmitPlugin<Located & MemberExpression<
         const objectSource = boxedObject ?? plainSource;
         // `o[key]` on a plain object with a runtime (string) key
         if (isIndexAccess && objectSource && objectSource.type.kind === 'ptr' && objectSource.type.to.kind === 'struct' && objectSource.type.to.name === 'class.JSObject'
-            && !classOf(context, expression.source))
+            && (!classOf(context, expression.source) || plainClassOf(context, expression.source)))
         {
             const keyResult = walker.emit(expression.member as ASTNode as LocatedASTNode, context, walker);
             if (!keyResult.success || !isValue(keyResult.output))

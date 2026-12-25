@@ -14,7 +14,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import { isClassValue, classValueOf, anyType, arrayElementOf, numberType, stringType, unknownType, type ClassType, type Type, type TypeReference, undefinedType } from './_types.js';
 import { formatType, isAssignableTo, isImplicitlyConvertible, substituteTypeParams, unionOf } from './_type-match.js';
 import { bindAliasParam, isAliasParamName, isBoxedTypeParamName, OBJECT_SUFFIX, lookupObjectConstraint, lookupRegisteredClass, lookupTypeAliasParams, resolveClassType } from './_inheritance.js';
-import { declareFromAnyModule } from './_declare.js';
+import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import type { SourceSpan } from '../../../../parser/types.js';
 import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosingClassVariable } from './_types.js'
 import type { ConstantExpression } from '../../../../parser/expressions/index.js';
@@ -22,7 +22,6 @@ import { ParameterExpression } from '../../../../parser/expressions/index.js';
 import { resolveIndexedAccess } from './interface.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { builtinMemberType, isHeldMember } from './_builtin-members.js';
-import { exportOfModule } from './_declare.js';
 
 // a name this module does not import (a type reached through another module's signature): built from the module that declares it, else the compilation's
 // own record of the class (`TypedArray$u8`, the type of `text.buffer`, in a file that never uses `Uint8Array`); to index it, a class that declares an index
@@ -418,8 +417,6 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         const memberType = context.getType(expression.member)!;
                         do
                         {
-                            // if (current.instanceType.kind === 'typeRef')
-                            //     throw new Error('Not Implemented')
                             if (current.instanceType.indexSignature)
                             {
                                 if (isAssignableTo(current.instanceType.indexSignature.keyType, memberType) ||
@@ -439,7 +436,10 @@ export class TypeInferenceMemberExpressionWalkerPlugin
 
                             if (!current.superClass)
                             {
-                                context.reportUnrecoverableError('Cannot set type', expression.loc);
+                                if (isJavaScriptModule(context))
+                                    context.setType(expression, anyType);
+                                else
+                                    context.reportUnrecoverableError('Cannot set type', expression.loc);
                                 break;
                             }
 
