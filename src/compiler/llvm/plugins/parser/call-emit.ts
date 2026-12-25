@@ -38,8 +38,8 @@ import { getStandardLibrary } from '../stdlib-handler.js';
 import { bufferAddress } from '../c-buffers.js';
 import { getActiveSemanticVariableType, getSemanticType, lowerSemanticType, resolveLLVMTypeReference } from '../type-inference/inferred-type.js';
 import { pairArgumentAliasOf, singleArgumentAliasOf } from '../../../runtime-classes.js';
-import { arrayElementType, callTypedArray, emitAppendAll, emitArrayPush, emitArrayValues, isTypedArrayStruct } from './array-emit.js';
-import { arrayLayoutOf } from '../../../semantic/plugins/type-inference/_implicit-casts.js';
+import { arrayElementType } from './array-emit.js';
+import { argumentNode, convertElement, emitRestArgument, emitRestArray, isSpreadArgument, numericRestElement, restElementSemantic } from './rest-arguments.js';
 import { isComputedCallee, isLayoutIntrinsic } from '../../../semantic/plugins/type-inference/call.js';
 import { emitLayoutIntrinsic, emitPointerAdd } from './layout-emit.js';
 import { irKind, isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
@@ -61,90 +61,11 @@ function namedFunction(node: LocatedASTNode, context: LLVMCodeGenContext): strin
     return resolved?.kind === 'function' || context.module.functions.some(func => func.name === symbol) ? symbol : undefined;
 }
 
-function argumentNode(argument: unknown): LocatedASTNode
-{
-    const node = argument as { type?: string; source?: unknown };
-    return (node.type === 'spread' ? node.source : argument) as LocatedASTNode;
-}
-
-/** is the argument written `...xs`? */
-const isSpreadArgument = (argument: unknown): boolean => (argument as { type?: string }).type === 'spread';
-
-/** the array a rest parameter receives: the trailing arguments, with every `...xs` among them (`spread`) appended element by element */
-function emitRestArray(context: LLVMCodeGenContext, values: LLVMIRValue[], spread: Set<LLVMIRValue>, elementType: LLVMIRType | undefined): LLVMIRValue
-{
-    let anySpread = false;
-    for (const value of values)
-        if (spread.has(value))
-            anySpread = true;
-    if (!anySpread)
-        return emitArrayValues(context, elementType ? values.map(value => convertElement(context, value, elementType)) : values, elementType);
-    const slot = elementType ?? bytePointer;
-    const result = emitArrayValues(context, [], slot);
-    for (const value of values)
-    {
-        if (spread.has(value))
-            emitAppendAll(context, result, value, slot);
-        else
-            emitArrayPush(context, result, [convertElement(context, value, slot)], slot);
-    }
-    return result;
-}
-
-const numeric = (type: LLVMIRType): boolean => /^(?:[iu](?:8|16|32|64)|float|double)$/.test(type.kind);
-
-/** the numeric type the elements of a rest parameter are, if they are: `push(...items: T)` with `T` replaced by `number` carries the element itself */
-function numericRestElement(type: Type<any>, typeContext: LLVMTypeInferenceContext | undefined): LLVMIRType | undefined
-{
-    const element = restElementSemantic(type) ?? (type.kind === 'primitive' ? type : undefined);
-    const lowered = element && typeContext ? lowerSemanticType(element, typeContext) : undefined;
-    return lowered?.kind === 'native' && numeric(lowered.native) ? lowered.native : undefined;
-}
-
-/**
- * The argument of a rest parameter: its values in an array, or for `...values: i32[]` in the typed array the callee reads.
- * `fallback` is the element type where the parameter's type says none.
- */
-function emitRestArgument(context: LLVMCodeGenContext, values: LLVMIRValue[], spread: Set<LLVMIRValue>, restType: Type<any>, typeContext: LLVMTypeInferenceContext | undefined, fallback: LLVMIRType | undefined): LLVMIRValue
-{
-    const layout = arrayLayoutOf(restType, undefined);
-    const element = layout?.raw ? layout.element : restElementSemantic(restType);
-    const lowered = element && typeContext ? lowerSemanticType(element, typeContext) : undefined;
-    const array = emitRestArray(context, values, spread, lowered?.kind === 'native' ? lowered.native : fallback);
-    const typed = layout?.raw && typeContext ? lowerSemanticType(restType, typeContext) : undefined;
-    return typed?.kind === 'native' && typed.native.kind === 'ptr' && isTypedArrayStruct(typed.native.to)
-        ? callTypedArray(context, typed.native.to, 'fromValues', typed.native, { name: 'items', type: array.type }, array)
-        : array;
-}
-
-/** a number as the numeric element type of the array it goes into (`number` takes a `u8` as the same number, not as its bits) */
-function convertElement(context: LLVMCodeGenContext, value: LLVMIRValue, element: LLVMIRType): LLVMIRValue
-{
-    if (!numeric(value.type) || !numeric(element) || irKind(value.type) === irKind(element))
-        return value;
-    return coerceNumeric(value, element, context) ?? value;
-}
-
 /** the name of the method a call expression calls by name (`a.m()`: a constant, `m()`: a parameter expression) */
 function calleeName(expression: CallExpression<any, any>): string | undefined
 {
     const method = expression.method as { name?: unknown; value?: unknown };
     return typeof method.name === 'string' ? method.name : typeof method.value === 'string' ? method.value : undefined;
-}
-
-/**
- * The element type of a rest parameter. Written `...xs: X[]` it is an array reference (`Array<X>`, element in `typeArgs[0]`);
- * the built-in `Array.push(...items: T)` carries the element itself, which may be a generic reference too (`Entry<K>`),
- * whose own type arguments are not the element.
- */
-function restElementSemantic(type: Type<any>): Type<any> | undefined
-{
-    if (type.kind !== 'typeRef')
-        return undefined;
-    const isArrayReference = type.name === 'Array' || !!type.name?.endsWith('[]') || (type.base?.kind === 'class' && type.base.name === 'Array');
-    if (isArrayReference)
-        return type.typeArgs?.[0];
-    return type.typeArgs?.length || type.base ? type : undefined;
 }
 
 /** `any[]` / `unknown[]` (the type of the rest parameter of "any function") */
