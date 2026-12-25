@@ -21,6 +21,7 @@ import { formatType, typesEqual, returnTypeOf, specializeFunction, substituteTyp
 import { coerceBooleanResult, expectNumberResult, convertToIterable, insertImplicitCast, resolveTypeReference, arrayLayoutOf } from './_implicit-casts.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/ecmascript-base/string.operators.js';
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
+import { inferStringPatternCall } from '../../../plugins/ecmascript-base/string-pattern-calls.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { exportOfModule } from './_declare.js';
@@ -392,40 +393,10 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (expression.arguments.length === 0 && plainType && isArrayLike(plainType)
                     && expression.method.type === ExpressionType.ConstantExpression && (expression.method as ConstantExpression<string>).value === 'sort')
                     (expression.arguments as unknown[]).push(textComparator(expression.loc));
-                // `s.replace(re, x)` / `replaceAll` / `split` / `search` / `match` / `matchAll` with a regex: the RegExp runtime does the work, `re.replace(s, x)`
-                const regexMethod = expression.method.type === ExpressionType.ConstantExpression ? (expression.method as ConstantExpression<string>).value : undefined;
-                const isStringReceiver = plainType !== undefined
-                    && (plainType.kind === 'primitive' && plainType.name === 'string' || plainType.kind === 'class' && plainType.name === 'String'
-                        || plainType.kind === 'literal' && plainType.parent.kind === 'primitive' && plainType.parent.name === 'string');
-                if (isStringReceiver && typeof regexMethod === 'string' && ['replace', 'replaceAll', 'split', 'search', 'match', 'matchAll'].includes(regexMethod) && expression.arguments.length >= 1)
-                {
-                    const patternResult = walker.inferType(expression.arguments[0] as ASTNode as LocatedASTNode, context, walker);
-                    augmentResults(context, patternResult);
-                    const pattern = (patternResult.output ?? expression.arguments[0]) as Located & ExpressionLite;
-                    const patternType = patternResult.success ? widen(context.getType(pattern)) : undefined;
-                    const isRegex = patternType !== undefined
-                        && (patternType.kind === 'primitive' && patternType.name === 'regex' || patternType.kind === 'class' && patternType.name === 'RegExp'
-                            || patternType.kind === 'typeRef' && (patternType.name === 'RegExp' || patternType.base?.kind === 'class' && patternType.base.name === 'RegExp'));
-                    if (isRegex)
-                    {
-                        const loc = expression.loc;
-                        const rewritten = Object.assign(new CallExpression(pattern as never, Object.assign(new ConstantExpression(regexMethod === 'replaceAll' ? 'replace' : regexMethod), { loc }) as never,
-                            [previous, ...(expression.arguments as unknown[]).slice(1)] as never, false), { loc });
-                        // `x?.replace(re, y)` with `x` absent: the receiver is an argument now, so the test of `?.` is written out
-                        const receiverMayBeAbsent = receiverType?.kind === 'union' && receiverType.members.some(member => member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'));
-                        const absentPossible = expression.optional && receiverMayBeAbsent
-                            && (previous?.type === ExpressionType.ParameterExpression || previous?.type === ExpressionType.MemberExpression);
-                        const at = <T extends object>(node: T): T => Object.assign(node, { loc });
-                        const guarded = absentPossible
-                            ? at(new TernaryExpression(
-                                at(new BinaryExpression(previous as never, '!=', at(new ParameterExpression('undefined')) as never)) as never,
-                                TernaryOperator.Question, rewritten as never, at(new ParameterExpression('undefined')) as never))
-                            : rewritten;
-                        const rewrittenResult = walker.inferType(guarded as unknown as LocatedASTNode, context, walker);
-                        augmentResults(context, rewrittenResult);
-                        return context.pass((rewrittenResult.output ?? guarded) as any) as any;
-                    }
-                }
+                // `s.replace(re, x)`, `s.split(re)`, ..: a string method given a regex
+                const patternCall = previous ? inferStringPatternCall(expression, previous, receiverType, plainType, context, walker) : undefined;
+                if (patternCall)
+                    return patternCall;
                 const namesToString = expression.method.type === ExpressionType.ConstantExpression
                     && (expression.method as ConstantExpression<string>).value === 'toString';
                 const isToString = namesToString && expression.arguments.length === 0;
