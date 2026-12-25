@@ -3,7 +3,7 @@ import { boxingEnabled, callBoxRuntime, callValueFunction, isValuePointer, value
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { arrayElementType, isLLVMArrayType, isTypedArrayStruct, slotAddress, typedArrayData, unsignedIndex, checkTypedArrayIndex } from '../parser/array-emit.js';
-import { arrayData, growToIndex } from '../parser/array-grow.js';
+import { arrayData, growsArray, growToIndex } from '../parser/array-grow.js';
 import { isStructValue, structAddress } from '../value-types.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
@@ -369,19 +369,21 @@ export class AssignmentEmitter
                 {
                     return context.reportRecoverableError(`Indexed assignment is not supported on this value`, expression.left.loc);
                 }
+                const grows = !!grownArray && growsArray(context, expression.left);
                 const rawAssignIndex = boxingEnabled(context) && isValuePointer(indexResult.output.type)
                     ? callValueFunction(context, 'toNumber', [indexResult.output], f64Type)
                     : indexResult.output;
                 // (a `number` index of a native array as 64 bits: above 2^31 it is a large index, not a negative one)
                 const assignIndex = rawAssignIndex.type.kind === 'double' || rawAssignIndex.type.kind === 'float'
-                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray || grownArray ? 'i64' : 'i32' }, context) ?? rawAssignIndex
+                    ? coerceNumeric(rawAssignIndex, { kind: checkedArray || grows ? 'i64' : 'i32' }, context) ?? rawAssignIndex
                     : unsignedIndex(context, rawAssignIndex);
                 if (checkedArray)
                     checkTypedArrayIndex(context, checkedArray.source, checkedArray.structType, assignIndex);
                 targetType = elementType;
                 if (grownArray)
                 {
-                    growToIndex(context, grownArray, assignIndex, elementType);
+                    if (grows)
+                        growToIndex(context, grownArray, assignIndex, elementType);
                     pointer = slotAddress(context, arrayData(context, grownArray), assignIndex, elementType);
                 }
                 else

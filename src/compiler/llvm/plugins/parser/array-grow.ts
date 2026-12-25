@@ -1,6 +1,7 @@
 import { i1Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { arrayStructName } from '../../../runtime-classes.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
+import type { LocatedASTNode } from '../../../../shared/extensions.js';
 import { isRuntimeSource } from '../../../../shared/source-root.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { emitArrayFieldPointer } from './array-emit.js';
@@ -12,16 +13,21 @@ import { emitArrayFieldPointer } from './array-emit.js';
 const canBeAbsent = (elementType: LLVMIRType): boolean => ['ptr', 'cstring', 'jsvalue', 'opaque', 'double', 'float'].includes(elementType.kind);
 
 /**
+ * Whether the write `node` may make its array longer: every write of a program. The runtime writes the room of an array before it sets its length, so what
+ * its own sources write is stored as it is, also in the copies of its classes (`Map<number, string>`) that a module of the program holds.
+ */
+export function growsArray(context: LLVMCodeGenContext, node: LocatedASTNode): boolean
+{
+    const source = node.loc?.start.source ?? context.options.source;
+    return !(source && isRuntimeSource(source));
+}
+
+/**
  * Before `array[index] = value`: an index past the end makes the array longer, the elements in between being `undefined`. The elements may move, so the
- * caller reads `data` after this. A negative or a huge index throws, and so does a
- * gap in an array whose elements cannot be `undefined`. (The runtime writes the room of an array before it sets its length: the stores of
- * its own sources are left as they are.)
+ * caller reads `data` after this. A negative or a huge index throws, and so does a gap in an array whose elements cannot be `undefined`.
  */
 export function growToIndex(context: LLVMCodeGenContext, array: LLVMIRValue, index: LLVMIRValue, elementType: LLVMIRType): void
 {
-    const source = context.options.source;
-    if (source && isRuntimeSource(source))
-        return;
     const instructions = () => context.currentBlock!.instructions;
     const wide: LLVMIRType = { kind: 'i64' };
     // (a constant is written as 64 bits: 4000000000 is no `i32`)
