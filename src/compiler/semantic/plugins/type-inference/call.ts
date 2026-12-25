@@ -12,6 +12,7 @@ import type { ASTNode, Located, LocatedASTNode } from '../../../../shared/extens
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ClassType, FunctionType, Type, TypeReference } from './_types.js';
 import { restIsElement } from './_rest-parameter.js';
+import { awaitsParameterTypes, tellMembersThis } from './_argument-context.js';
 import type { CompilationOptions } from '../../../types.js';
 import { parseTemplate } from '../../../llvm/generator-lowering.js';
 import { memberTypeOf, namespaceMember } from './member.js';
@@ -614,16 +615,11 @@ export class TypeInferenceCallExpressionWalkerPlugin
 
             // A lambda whose parameters carry no annotation takes them from the callee's callback parameter
             // (`xs.map(x => x * 2)`); it is inferred after the other arguments, which may bind type parameters.
-            const needsContext = (argument: unknown): boolean =>
-            {
-                const candidate = argument as { type?: string; name?: unknown; parameters?: { declaredType?: unknown }[] };
-                return candidate.type === 'function-declaration' && typeof candidate.name === 'string' && candidate.name.startsWith('anonymous<')
-                    && !!candidate.parameters?.some(parameter => !parameter.declaredType);
-            };
             const contextual: number[] = [];
             for (let argumentIndex = 0; argumentIndex < expression.arguments.length; argumentIndex++)
-                if (needsContext(expression.arguments[argumentIndex]!))
+                if (awaitsParameterTypes(expression.arguments[argumentIndex]!))
                     contextual.push(argumentIndex);
+            tellMembersThis(expression.arguments, () => calleeSignature(expression, context, previous));
             // a built-in passed where a function is expected (`xs.filter(Boolean)`) stays the runtime function its name stands for
             const builtIns = expression.arguments.map(argument => argument as unknown as { builtinValue?: string; builtinMember?: string });
             if (builtIns.some(argument => argument.builtinValue || argument.builtinMember) && isJavaScriptModule(context))

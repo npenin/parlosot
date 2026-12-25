@@ -334,8 +334,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     position of `indexOf` / `includes` / `startsWith` / `endsWith` and the limit of `split`. `src/test/selfhost/string-prototype.test.ts`,
     `primitive-prototypes.test.ts`, `any-string-methods.test.ts`. Refused by name: `localeCompare`, `normalize`, `substr`, `isWellFormed`, `toWellFormed`,
     `toLocaleLowerCase` / `UpperCase`, `toFixed`, `toExponential`, `toPrecision`, `toLocaleString` of a number or a BigInt.
-  - [ ] The getter in a descriptor is not the function given to `Object.defineProperty` (`userGetter`, `object-runtime.tsn`): `d.get === f` is false, and
-    `d.get.call(x)` runs without `this` (`Object.getOwnPropertyDescriptor(Symbol.prototype, 'description').get.call(s)` throws). Needed before `Map` / `Set` / `RegExp`.
+  - [x] The getter and the setter in a descriptor are the functions of the program (2026-12-25, `accessors.tsn`, `src/test/selfhost/descriptor-accessors.test.ts`): the
+    same at each read, with their `this` under `call` / `apply`, and may be given again where the property cannot change. Copying the descriptor of an object
+    literal's getter to another object crashed. `this` in a function of a descriptor written in the call is an `any` (`membersThis`, as `ThisType<any>` in
+    TypeScript): on an array it was `undefined`.
   - [ ] Seen on the way: a BigInt has no radix; `String.prototype == ''` and `Number.prototype == 0` are false; an array of built-in constructors (`[Number, Symbol]`) is typed as
     an array of their instances, so `prototype` is not found on its elements; the functions of the built-ins have a `prototype` (`String.prototype.concat.prototype`), where JavaScript
     has none; `trim` leaves Unicode spaces and line separators; `'ß'.toUpperCase()` and the final sigma of `toLowerCase`; `$\`` in a replacement; a symbol

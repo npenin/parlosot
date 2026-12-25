@@ -32,14 +32,14 @@ export class TypeInferenceNewExpressionWalkerPlugin
         )
         {
             // `{ n: 3, f() { return this.n; } }`: `this` in a method (or a function expression stored in a property) is the object
-            // literal itself; its type is filled in below, once the literal has one
+            // literal itself; its type is filled in below, once the literal has one (unless the parameter it is given for says what `this` is)
             const literalThis = { kind: 'object', callSignatures: [], properties: new Map() } as unknown as Type<any>;
             if (expression.newType === '{')
                 for (const initExpr of expression.init)
                 {
                     const member = initExpr.source as unknown as { type?: string; isArrow?: boolean; name?: unknown };
                     if (member?.type === 'function-declaration' && !member.isArrow && typeof member.name === 'string' && member.name.startsWith('anonymous<') && !(initExpr as { accessor?: unknown }).accessor)
-                        (member as { contextualThis?: Type<any> }).contextualThis = literalThis;
+                        (member as { contextualThis?: Type<any> }).contextualThis = (expression as { membersThis?: Type<any> }).membersThis ?? literalThis;
                 }
             for (const initExpr of expression.init)
             {

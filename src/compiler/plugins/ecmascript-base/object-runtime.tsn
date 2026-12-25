@@ -12,13 +12,12 @@
 import { strlen, calloc } from 'std:libc';
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
-import { JSObject, FunctionObject, PropertyAccessor } from './js-object.js';
+import { JSObject } from './js-object.js';
+import { Accessors } from './accessors.js';
+import { PropertyAccessor } from './property-accessor.js';
 import { TypeError, RangeError } from './error.js';
 import { Value, SlotValues } from './value.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-
-/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
-native function tsn_set_this(self: ptr): void;
 
 /** the start of a `Map` and of a `Set` (collections.tsn: both have subclasses there, so their objects start with the method table) */
 class CollectionStart
@@ -425,69 +424,16 @@ export class ObjectRuntime
         return Value.fromBits(descriptor.get(ObjectRuntime.field(index)));
     }
 
-    /** a function value given as `get`: a getter the object runtime calls with the object read */
-    private static userGetter(fn: Value): (self: JSValue) => JSValue
-    {
-        if (Value.tagOf(fn) === 0)
-            return undefined as (self: JSValue) => JSValue;
-        if (Value.tagOf(fn) !== 5)
-            throw new TypeError("Getter must be a function");
-        const closure = Value.toPointer(fn);
-        const call = closure as () => JSValue;
-        // what the function hands back is a slot of the kind its flags say (`returnKindOf`): a property slot holds a box
-        const kind = (((closure as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32);
-        return (self: JSValue): JSValue =>
-        {
-            // a function that reads `this` takes the object read from the receiver slot the call convention keeps
-            tsn_set_this(Value.toSlot(Value.fromBits(self)) as ptr);
-            return Value.bitsAsSlot(Value.fromDynamic(kind as number, call(), 0, false));
-        };
-    }
-
-    /** a function value given as `set`: a setter the object runtime calls with the object written and the value (a box) */
-    private static userSetter(fn: Value): (self: JSValue, value: JSValue) => void
-    {
-        if (Value.tagOf(fn) === 0)
-            return undefined as (self: JSValue, value: JSValue) => void;
-        if (Value.tagOf(fn) !== 5)
-            throw new TypeError("Setter must be a function");
-        const call = Value.toPointer(fn) as (value: JSValue) => void;
-        return (self: JSValue, value: JSValue): void =>
-        {
-            tsn_set_this(Value.toSlot(Value.fromBits(self)) as ptr);
-            call(Value.toSlot(Value.fromBits(value)));
-        };
-    }
-
     /** `get name() {}` of an object literal: `fn` takes the object read (`this`), and the property keeps the setter it has */
     static defineGetter(object: JSObject, name: ptr, fn: Value): void
     {
-        const closure = Value.toPointer(fn);
-        const call = closure as (self: JSValue) => JSValue;
-        const kind = (((closure as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32);
-        const getter = (self: JSValue): JSValue => Value.bitsAsSlot(Value.fromDynamic(kind as number, call(Value.toSlot(Value.fromBits(self))), 0, false));
-        const kept = ObjectRuntime.pairOf(object, name);
-        const setter = kept ? kept.setter : undefined as (self: JSValue, value: JSValue) => void;
-        JSObject.defineAccessor(object, name, getter, setter, (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
+        Accessors.define(object, name, true, Accessors.literalGetter(fn), false, undefined as Value, (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
     }
 
     /** `set name(v) {}` of an object literal: `fn` takes the object written (`this`) and the value */
     static defineSetter(object: JSObject, name: ptr, fn: Value): void
     {
-        const call = Value.toPointer(fn) as (self: JSValue, value: JSValue) => void;
-        const setter = (self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(self)), Value.toSlot(Value.fromBits(value))); };
-        const kept = ObjectRuntime.pairOf(object, name);
-        const getter = kept ? kept.getter : undefined as (self: JSValue) => JSValue;
-        JSObject.defineAccessor(object, name, getter, setter, (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
-    }
-
-    /** the two halves of the own accessor property `name`, if it is one */
-    private static pairOf(object: JSObject, name: ptr): PropertyAccessor
-    {
-        const attributes = JSObject.attributesOf(object, name);
-        if (attributes < 0 || ((attributes as u32) & (ObjectRuntime.accessor as u32)) === (0 as u32))
-            return undefined as PropertyAccessor;
-        return JSObject.ownSlot(object, name) as ptr as PropertyAccessor;
+        Accessors.define(object, name, false, undefined as Value, true, Accessors.literalSetter(fn), (ObjectRuntime.enumerable + ObjectRuntime.configurable) as u32);
     }
 
     /** `Object.defineProperty(target, key, descriptor)`: ValidateAndApplyPropertyDescriptor over the property table */
@@ -516,8 +462,10 @@ export class ObjectRuntime
         const isAccessor = hasGet || hasSet;
         if (isAccessor && (hasValue || hasWritable))
             throw new TypeError("Invalid property descriptor. Cannot both specify accessors and a value or writable attribute");
-        const getter = hasGet ? ObjectRuntime.userGetter(ObjectRuntime.read(descriptor, 4)) : undefined as (self: JSValue) => JSValue;
-        const setter = hasSet ? ObjectRuntime.userSetter(ObjectRuntime.read(descriptor, 5)) : undefined as (self: JSValue, value: JSValue) => void;
+        const getter = hasGet ? ObjectRuntime.read(descriptor, 4) : undefined as Value;
+        const setter = hasSet ? ObjectRuntime.read(descriptor, 5) : undefined as Value;
+        Accessors.check(getter, "Getter");
+        Accessors.check(setter, "Setter");
         const enumerable = hasEnumerable && Value.truthy(ObjectRuntime.read(descriptor, 2));
         const configurable = hasConfigurable && Value.truthy(ObjectRuntime.read(descriptor, 3));
         const writable = hasWritable && Value.truthy(ObjectRuntime.read(descriptor, 1));
@@ -553,7 +501,7 @@ export class ObjectRuntime
                 throw new TypeError("Cannot define property " + (ObjectRuntime.fromKey(name) as unknown as string) + ", object is not extensible");
             const attributes = (enumerable ? ObjectRuntime.enumerable : 0) + (configurable ? ObjectRuntime.configurable : 0);
             if (isAccessor)
-                JSObject.defineAccessor(object, name, getter, setter, attributes as u32);
+                Accessors.define(object, name, hasGet, getter, hasSet, setter, attributes as u32);
             else
                 JSObject.defineOwn(object, name, Value.bitsAsSlot(value), (attributes + (writable ? ObjectRuntime.writable : 0)) as u32);
             return target;
@@ -573,7 +521,7 @@ export class ObjectRuntime
             if (!refused && wasAccessor)
             {
                 const pair = slot as ptr as PropertyAccessor;
-                refused = (hasGet && (getter as ptr) !== (pair.getter as ptr)) || (hasSet && (setter as ptr) !== (pair.setter as ptr));
+                refused = (hasGet && !Value.strictEquals(getter, Accessors.getter(pair))) || (hasSet && !Value.strictEquals(setter, Accessors.setter(pair)));
             }
             if (!refused && !wasAccessor && !wasWritable)
                 refused = (hasWritable && writable) || (hasValue && !Value.strictEquals(value, Value.fromBits(slot)));
@@ -583,17 +531,7 @@ export class ObjectRuntime
         let attributes = ((hasEnumerable ? enumerable : wasEnumerable) ? ObjectRuntime.enumerable : 0)
             + ((hasConfigurable ? configurable : wasConfigurable) ? ObjectRuntime.configurable : 0);
         if (becomesAccessor)
-        {
-            let keptGetter = undefined as (self: JSValue) => JSValue;
-            let keptSetter = undefined as (self: JSValue, value: JSValue) => void;
-            if (wasAccessor)
-            {
-                const pair = slot as ptr as PropertyAccessor;
-                keptGetter = pair.getter;
-                keptSetter = pair.setter;
-            }
-            JSObject.defineAccessor(object, name, hasGet ? getter : keptGetter, hasSet ? setter : keptSetter, attributes as u32);
-        }
+            Accessors.define(object, name, hasGet, getter, hasSet, setter, attributes as u32);
         else
         {
             // (from an accessor, the value and `writable` not given are undefined and false)
@@ -640,8 +578,8 @@ export class ObjectRuntime
         if ((attributes & (ObjectRuntime.accessor as u32)) !== (0 as u32))
         {
             const pair = slot as ptr as PropertyAccessor;
-            JSObject.define(descriptor, ObjectRuntime.field(4), pair.getter ? Value.bitsAsSlot(Value.fromPointer(5, pair.getter as ptr)) : undefined);
-            JSObject.define(descriptor, ObjectRuntime.field(5), pair.setter ? Value.bitsAsSlot(Value.fromPointer(5, pair.setter as ptr)) : undefined);
+            JSObject.define(descriptor, ObjectRuntime.field(4), Value.bitsAsSlot(Accessors.getter(pair)));
+            JSObject.define(descriptor, ObjectRuntime.field(5), Value.bitsAsSlot(Accessors.setter(pair)));
         }
         else
         {

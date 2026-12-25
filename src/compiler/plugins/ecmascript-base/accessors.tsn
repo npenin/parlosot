@@ -1,0 +1,159 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The accessor properties the program defines: its functions, as the getter and the setter the object runtime calls (js-object.tsn), and back.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { FunctionObject, JSObject } from './js-object.js';
+import { TypeError } from './error.js';
+import { PropertyAccessor } from './property-accessor.js';
+import { Value } from './value.js';
+
+/** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
+native function tsn_set_this(self: ptr): void;
+
+/** (as in js-object.tsn: the slot holds a `PropertyAccessor`) */
+const accessorAttribute = 8;
+/** the flag of a function that takes its receiver as the first parameter (closure.ts), as every getter and setter does */
+const explicitThisFlag = 8;
+/** the flag of a function whose `this` is an `any` (closure.ts) */
+const anyThisFlag = 32;
+
+export class Accessors
+{
+    /** the own accessor property `name` of `object`, if it is one */
+    static of(object: JSObject, name: ptr): PropertyAccessor
+    {
+        const attributes = JSObject.attributesOf(object, name);
+        if (attributes < 0 || ((attributes as u32) & (accessorAttribute as u32)) === (0 as u32))
+            return undefined as PropertyAccessor;
+        return JSObject.ownSlot(object, name) as ptr as PropertyAccessor;
+    }
+
+    /** what `get` or `set` of a descriptor may be: a function or `undefined` */
+    static check(fn: Value, half: string): void
+    {
+        if (Value.tagOf(fn) !== 0 && Value.tagOf(fn) !== 5)
+            throw new TypeError(half + " must be a function");
+    }
+
+    /** defines the accessor `name` with the functions a descriptor gives; a half it does not give stays as it is */
+    static define(object: JSObject, name: ptr, givesGetter: boolean, getter: Value, givesSetter: boolean, setter: Value, attributes: u32): void
+    {
+        const kept = Accessors.of(object, name);
+        const made = new PropertyAccessor();
+        if (givesGetter)
+        {
+            made.getter = getterOf(getter);
+            made.givenGetter = Value.toPointer(getter);
+        }
+        else if (kept)
+        {
+            made.getter = kept.getter;
+            made.givenGetter = kept.givenGetter;
+        }
+        if (givesSetter)
+        {
+            made.setter = setterOf(setter);
+            made.givenSetter = Value.toPointer(setter);
+        }
+        else if (kept)
+        {
+            made.setter = kept.setter;
+            made.givenSetter = kept.givenSetter;
+        }
+        JSObject.defineOwn(object, name, made as ptr as JSValue, attributes | (accessorAttribute as u32));
+    }
+
+    /** the getter as the program sees it */
+    static getter(pair: PropertyAccessor): Value
+    {
+        return shown(pair.givenGetter ? pair.givenGetter : pair.getter as ptr);
+    }
+
+    /** the setter as the program sees it */
+    static setter(pair: PropertyAccessor): Value
+    {
+        return shown(pair.givenSetter ? pair.givenSetter : pair.setter as ptr);
+    }
+
+    /** `get name() {}` of an object literal: `fn` takes the object read (`this`) as its parameter */
+    static literalGetter(fn: Value): Value
+    {
+        const call = Value.toPointer(fn) as (self: JSValue) => JSValue;
+        const kind = returnKindOf(fn);
+        return receiving(((self: JSValue): JSValue => Value.bitsAsSlot(Value.fromDynamic(kind, call(Value.toSlot(Value.fromBits(self))), 0, false))) as ptr);
+    }
+
+    /** `set name(v) {}` of an object literal: `fn` takes the object written (`this`) and the value */
+    static literalSetter(fn: Value): Value
+    {
+        const call = Value.toPointer(fn) as (self: JSValue, value: JSValue) => void;
+        return receiving(((self: JSValue, value: JSValue): void => { call(Value.toSlot(Value.fromBits(self)), Value.toSlot(Value.fromBits(value))); }) as ptr);
+    }
+}
+
+function shown(closure: ptr): Value
+{
+    return closure ? Value.fromPointer(5, closure) : undefined as Value;
+}
+
+/** `closure`, marked as taking its receiver first, for `call` and `apply` */
+function receiving(closure: ptr): Value
+{
+    const object = closure as FunctionObject;
+    object.flags = ((object.flags as u32) | (explicitThisFlag as u32)) as i32;
+    return Value.fromPointer(5, closure);
+}
+
+function hasFlag(fn: Value, flag: number): boolean
+{
+    return (((Value.toPointer(fn) as FunctionObject).flags as u32) & (flag as u32)) !== (0 as u32);
+}
+
+/** hands `self` to the next call, of a function that reads `this`: as the value, or as the object it points to */
+function handOver(self: JSValue, asValue: boolean): void
+{
+    tsn_set_this((asValue ? self : Value.toSlot(Value.fromBits(self))) as ptr);
+}
+
+/** what the function hands back is a slot of the kind its flags say (`returnKindOf`, closure.ts): a property slot holds a box */
+function returnKindOf(fn: Value): number
+{
+    return ((((Value.toPointer(fn) as FunctionObject).flags as u32) / (256 as u32)) % (256 as u32)) as number;
+}
+
+/** a function value as a getter: one that is a getter already (of a class, of another descriptor) is used as it is */
+function getterOf(fn: Value): (self: JSValue) => JSValue
+{
+    if (Value.tagOf(fn) === 0)
+        return undefined as (self: JSValue) => JSValue;
+    if (hasFlag(fn, explicitThisFlag))
+        return Value.toPointer(fn) as (self: JSValue) => JSValue;
+    const call = Value.toPointer(fn) as () => JSValue;
+    const kind = returnKindOf(fn);
+    const asValue = hasFlag(fn, anyThisFlag);
+    return (self: JSValue): JSValue =>
+    {
+        handOver(self, asValue);
+        return Value.bitsAsSlot(Value.fromDynamic(kind, call(), 0, false));
+    };
+}
+
+/** a function value as a setter, called with the object written and the value (a box) */
+function setterOf(fn: Value): (self: JSValue, value: JSValue) => void
+{
+    if (Value.tagOf(fn) === 0)
+        return undefined as (self: JSValue, value: JSValue) => void;
+    if (hasFlag(fn, explicitThisFlag))
+        return Value.toPointer(fn) as (self: JSValue, value: JSValue) => void;
+    const call = Value.toPointer(fn) as (value: JSValue) => void;
+    const asValue = hasFlag(fn, anyThisFlag);
+    return (self: JSValue, value: JSValue): void =>
+    {
+        handOver(self, asValue);
+        call(Value.toSlot(Value.fromBits(value)));
+    };
+}

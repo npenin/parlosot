@@ -8,7 +8,8 @@ import { NumberRuntime } from './number-string.js';
 import { Math } from './number.js';
 import { Error } from './error.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
-import { JSObject, PropertyAccessor } from './js-object.js';
+import { JSObject } from './js-object.js';
+import { PropertyAccessor } from './property-accessor.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value, NativeMembers } from './value.js';
 

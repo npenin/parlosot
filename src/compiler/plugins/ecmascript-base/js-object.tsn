@@ -12,6 +12,7 @@ import { Value } from './value.js';
 import { ForeignMembers } from './foreign-members.js';
 import { InstanceTests } from './instance-tests.js';
 import { ChainEnd } from './chain-end.js';
+import { PropertyAccessor } from './property-accessor.js';
 
 /** the closure ABI's receiver hand-over: the next call of a function that reads `this` sees this object (closure.ts) */
 native function tsn_set_this(self: ptr): void;
@@ -514,7 +515,6 @@ class PropertyCache
     epoch: u32;
 }
 
-/** What the slot of an accessor property holds: the two halves, each called with the object read or written (either may be missing) */
 /** the layout of an array as far as its own properties go (ecmascript-array.tsn) */
 class ArrayPropsView
 {
@@ -524,12 +524,6 @@ class ArrayPropsView
     kind: u32;
     capacity: u32;
     props: ptr;
-}
-
-export class PropertyAccessor
-{
-    getter: (self: JSValue) => JSValue;
-    setter: (self: JSValue, value: JSValue) => void;
 }
 
 // Why a write, a definition or a deletion was refused: what `JSObject.refuse` reports.

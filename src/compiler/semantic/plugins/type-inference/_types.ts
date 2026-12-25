@@ -856,7 +856,7 @@ const objectFunction = (returnType: Type<PrimitiveKind>, implementation?: string
 });
 
 /** `Object.freeze(o)` and the others that hand back the object they were given: `(o: T, ...rest) => T` */
-const sameObjectFunction = (...rest: { name: string; type: Type<PrimitiveKind> }[]): PropertyDescriptor<PrimitiveKind> => ({
+const sameObjectFunction = (...rest: { name: string; type: Type<PrimitiveKind>; membersThis?: Type<PrimitiveKind> }[]): PropertyDescriptor<PrimitiveKind> => ({
     type: {
         kind: 'function',
         parameters: [{ name: 'o', type: { kind: 'typeParam', name: 'T' }, optional: false, rest: false }, ...rest.map(parameter => ({ ...parameter, optional: false, rest: false }))],
@@ -893,7 +893,7 @@ export const ObjectGlobalType: ObjectType<PrimitiveKind> = {
             readonly: true,
         }],
         ['getOwnPropertyNames', objectFunction(stringArrayType)],
-        ['defineProperty', sameObjectFunction({ name: 'key', type: anyType }, { name: 'attributes', type: anyType })],
+        ['defineProperty', sameObjectFunction({ name: 'key', type: anyType }, { name: 'attributes', type: anyType, membersThis: anyType })],
         ['getOwnPropertyDescriptor', {
             type: { kind: 'function', parameters: [{ name: 'o', type: anyType, optional: false, rest: false }, { name: 'key', type: anyType, optional: false, rest: false }], returnType: anyType } as FunctionType<PrimitiveKind>,
             optional: false,

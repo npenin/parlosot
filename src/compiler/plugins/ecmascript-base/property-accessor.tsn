@@ -1,0 +1,13 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+/** What the slot of an accessor property holds: the two halves, each called with the object read or written (either may be missing) */
+export class PropertyAccessor
+{
+    getter: (self: JSValue) => JSValue;
+    setter: (self: JSValue, value: JSValue) => void;
+    /** the functions of the program behind them, where the halves are not these functions themselves: what a descriptor shows (accessors.tsn) */
+    givenGetter: ptr;
+    givenSetter: ptr;
+}
