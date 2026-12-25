@@ -1,3 +1,4 @@
+import type { DeclaredTuple } from './_tuple-literals.js';
 import { templateOf } from '../../../runtime-classes.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -181,7 +182,10 @@ export class TypeInferenceNewExpressionWalkerPlugin
                 const entryElements = (expression as { entryTuple?: boolean }).entryTuple && expression.init.length === 2
                     ? expression.init.map(member => { const memberType = context.getType(member.source); return memberType?.kind === 'literal' ? memberType.parent as Type<any> : memberType; })
                     : undefined;
-                if (entryElements && entryElements.every(element => element !== undefined))
+                const declaredTuple = (expression as DeclaredTuple).declaredTuple;
+                if (declaredTuple)
+                    context.setType(expression, declaredTuple);
+                else if (entryElements && entryElements.every(element => element !== undefined))
                     context.setType(expression, { kind: 'tuple', elements: entryElements.map(element => ({ type: element! })) } as Type<any>);
                 else
                 switch (distinctSubTypes.length)

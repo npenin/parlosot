@@ -11,7 +11,7 @@ import { lookupRegisteredClass } from '../../../semantic/plugins/type-inference/
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { LLVMEmitPlugin, type CompilerResult, type ILLVMEmitPlugin } from '../../emit-plugin.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
-import { mixedElementsOf, mixedSlot, type MixedElements } from './mixed-elements.js';
+import { asTuplePosition, mixedElementsOf, mixedSlot, type MixedElements } from './mixed-elements.js';
 import { cast, fromSlot, slotSize, slotType, toSlot } from '../slots.js';
 import { declareRuntimeFunction } from '../runtime-declare.js';
 import { boxValue, boxingEnabled, isValuePointer, valuePointer } from '../value-emit.js';
@@ -480,7 +480,7 @@ export class ArrayEmitPlugin extends LLVMEmitPlugin<Located & NewExpression<any>
                 const declared = semanticType.elements[index]?.type;
                 const lowered = declared ? lowerSemanticType(declared, typeContext) : undefined;
                 if (lowered?.kind === 'native')
-                    tupleElement = coerceNumeric(tupleElement, lowered.native, context) ?? tupleElement;
+                    tupleElement = asTuplePosition(context, tupleElement, lowered.native);
             }
             let item: LLVMIRValue;
             if (mixed)

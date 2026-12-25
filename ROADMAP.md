@@ -323,6 +323,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `__defineGetter__` and the like are refused by name.
   - [x] An array literal of mixed values keeps what each element is (2026-12-25): `[1, Math][1]`, `[/a/, 1][0] instanceof RegExp`, also spread into one.
     `src/test/selfhost/mixed-array-values.test.ts`.
+  - [x] A `[key, value]` literal inside another literal (`new Map<string, RegExp>([["k", /a/]])`) is the tuple declared there: each position is stored as it
+    is read (2026-12-25, `src/test/selfhost/nested-tuple-literals.test.ts`).
+  - [ ] Found with it, older: `u ??= [["k", set]]` on an `undefined` array of tuples stops the program; `pairs[0]![1]` where the tuple has a name
+    (`type Pair = [string, Set<string>]`) is read as `any` with a warning; `new C().list[0]` does not compile ("cannot be invoked without 'new'");
+    `concat([["c"]])` on an array written `Array<string[]>` does not compile (`string[][]` does).
   - [ ] A native object (`RegExp`, `Map`, `Set`, `Symbol`) stored as its own type and read through a union is a plain object there: a `RegExp[]` (or `[/a/]`)
     passed or returned as `(string | RegExp)[]`, `a.push(...regexps)`, `f(...regexps)` into `any[]`, `concat`, a `Map<string, string | RegExp>` value.
   - [ ] Seen on the way, older: `xs.join()` on an untyped `[]` that took `any` values does

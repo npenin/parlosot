@@ -1,3 +1,4 @@
+import { typeAsDeclaredTuple } from './_tuple-literals.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../type-inference.js';
 import { calleeTypeParams } from './_callee-type-params.js';
@@ -77,6 +78,12 @@ export function markHeldStructurally<Kind>(expression: ExpressionLite, target: T
     }
 }
 
+/** `pairs.concat([["k", map]])`: the argument is an array of what `parameter` says, a tuple, not one of them */
+function isArrayOfPairs<Kind>(argument: ExpressionLite, parameter: Type<Kind>, context: TypeInferenceContext<Kind>): boolean
+{
+    return (argument as MarkedNode).newType === '[' && resolveNamedType(parameter, context)?.kind === 'tuple' && !typeAsDeclaredTuple(argument, parameter, context);
+}
+
 /**
  * `list.includes(value)`: the parameter is still the `T` of the array class, what the array holds is what `value` is stored as.
  * `list.push(value)`: no parameter type at all, the rest parameter's (`rest`) is already that of one element. Gives `parameter` back.
@@ -93,8 +100,12 @@ export function markElementArgument<Kind>(argument: ExpressionLite, parameter: T
         recordParts(argument, context.getType(argument as never) as Type<Kind> | undefined, declared, context, false, calleeTypeParams(callee, receiver, context));
     }
     if (receiver && parameter?.kind === 'typeParam')
-        markHeldStructurally(argument, arrayLayoutOf(context.getType(receiver as never) as never, context)?.element as Type<Kind> | undefined, context);
-    else if (!parameter)
+    {
+        const held = context.getType(receiver as never) as Type<Kind> | undefined;
+        const element = arrayLayoutOf(held as never, context)?.element as Type<Kind> | undefined;
+        markStored(argument, rest && element && isArrayOfPairs(argument, element, context) ? held : element, context);
+    }
+    else if (!parameter || rest && isArrayOfPairs(argument, parameter, context))
         markStored(argument, rest, context);
     return parameter;
 }
@@ -107,7 +118,11 @@ function markStored<Kind>(argument: ExpressionLite, target: Type<Kind> | undefin
     if (element)
         literal.init?.forEach(entry => entry.source && markStored(entry.source, element, context));
     else
+    {
         markHeldStructurally(argument, target, context);
+        const positions = target && literal.newType === '[' ? typeAsDeclaredTuple(argument, target, context) : undefined;
+        positions?.forEach((position, index) => position && literal.init?.[index]?.source && markStored(literal.init[index]!.source!, position, context));
+    }
 }
 
 /** `new Map<string, Shape>([['k', map]])`: the arguments are stored as the constructor's parameters say, for these type arguments */

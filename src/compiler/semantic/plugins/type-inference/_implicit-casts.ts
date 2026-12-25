@@ -1,3 +1,4 @@
+import { presentType, typeAsDeclaredTuple } from './_tuple-literals.js';
 import { arrayClassName, arrayStructName, templateOf } from '../../../runtime-classes.js';
 import { markHeldStructurally, markIterated } from './_structural.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -239,7 +240,7 @@ function declaredPropertyOf<Kind>(type: Type<Kind> | undefined, name: string, co
 }
 
 /** `any` / `unknown` */
-function isDynamic(type: Type<any>): boolean
+export function isDynamic(type: Type<any>): boolean
 {
     return type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown');
 }
@@ -247,7 +248,7 @@ function isDynamic(type: Type<any>): boolean
 /** the element type of an array type */
 function declaredElementOf<Kind>(type: Type<Kind> | undefined, context: TypeInferenceContext<Kind>): Type<Kind> | undefined
 {
-    if (type?.kind === 'typeRef' && type.typeArgs?.length === 1 && (type.name === 'Array' || type.name?.endsWith('[]') || type.base?.kind === 'class' && type.base.name === 'Array'))
+    if (type?.kind === 'typeRef' && type.typeArgs?.length === 1 && (type.name === 'Array' || type.name?.endsWith('[]') || (type.base as { name?: string } | undefined)?.name === 'Array'))
         return type.typeArgs[0];
     const resolved = resolveTypeReference(type, context);
     if (resolved?.kind === 'class' && resolved.name === 'Array' && resolved.appliedTypeArgs?.length === 1)
@@ -459,12 +460,11 @@ export function contextualizeObjectLiteral<Kind>(expression: ExpressionLite | un
                 (literal as { typedArrayTarget?: Type<Kind> }).typedArrayTarget = { kind: 'typeRef', name: aliasedClass.name } as unknown as Type<Kind>;
         }
         // `const a: any = [1, 2]` holds boxes like an `any[]` does (the literal is marked, its emitter boxes the elements)
-        const element = isDynamic(targetType) ? anyType as unknown as Type<Kind> : declaredElementOf(targetType, context);
+        const element = isDynamic(targetType) ? anyType as unknown as Type<Kind> : declaredElementOf(presentType(targetType), context);
         if (element && isDynamic(element))
             (literal as { boxedElements?: boolean }).boxedElements = true;
-        if (element)
-            for (const entry of literal.init ?? [])
-                contextualizeObjectLiteral(entry.source, element, context, depth + 1);
+        const positions = element ? undefined : typeAsDeclaredTuple(expression, targetType, context);
+        literal.init?.forEach((entry, index) => contextualizeObjectLiteral(entry.source, element ?? positions?.[index], context, depth + 1));
     }
     else
         checkArrayRepresentation(expression, targetType, context);

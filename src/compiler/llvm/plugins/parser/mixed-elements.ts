@@ -1,4 +1,4 @@
-import { f64Type, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { f64Type, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { numberType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import { slotSpeaksForItself } from '../../array-kinds.js';
@@ -20,6 +20,15 @@ export function mixedElementsOf(union: Type<any> | undefined, values: boolean): 
 {
     const members = union?.kind === 'union' ? union.members as { kind: string; name?: string }[] : [];
     return { numbers: members.some(member => member.kind === 'primitive' && member.name === (numberType as { name?: string }).name), values };
+}
+
+/** `value` as the tuple position declared `position` holds it: a double where a number is, a value that says what it is where `any` or a union is */
+export function asTuplePosition(context: LLVMCodeGenContext, value: LLVMIRValue, position: LLVMIRType): LLVMIRValue
+{
+    if (!isValuePointer(position))
+        return coerceNumeric(value, position, context) ?? value;
+    const absent = (value as { undefinedLiteral?: boolean }).undefinedLiteral;
+    return boxingEnabled(context) && !absent && !slotSpeaksForItself(value.type) ? boxValue(context, value) ?? value : value;
 }
 
 /** `value` as the slot of a mixed literal; `opaque` when nothing in the slot tells what it is */
