@@ -571,15 +571,16 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         {
             const sourceResult = walker.emit(expression.source as ASTNode as LocatedASTNode, context, walker);
             if (!sourceResult?.success || !sourceResult.output)
-            {
                 return sourceResult || { success: false, errors: [{ message: 'Failed to emit call source' }], warnings: [] };
-            }
             if (!isValue(sourceResult.output))
                 return context.reportRecoverableError('Call source did not produce a value', expression.loc);
             sourceValue = sourceResult.output;
-            // a method of a struct value is called with its address (`this`): the variable that holds it, so a method that changes it changes the variable
+            // a method of a struct value gets its address (`this`): that of the variable that holds it, which the method may change
             if (isStructValue(sourceValue.type))
                 sourceValue = structAddress(context, expression.source, sourceValue);
+            // `(f as any).apply(..)`: the name still gives its closure, the runtime looks the member up on the value
+            else if (boxingEnabled(context) && pointedStructName(sourceValue.type) === closureStruct.name && isObjectOrAny(context, expression.source))
+                sourceValue = boxValue(context, sourceValue);
         }
 
         if (!expression.source)
@@ -664,7 +665,6 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (plainClass && sourceValue && !plainMember && !isRuntimeObjectMethod(methodName) && (expression.method as unknown as { type: unknown }).type === 'const'
             && sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject')
             return this.emitDynamicCall(expression, context, walker, sourceValue);
-
 
         // `import { f as g }`: the symbol keeps its exported name
         let emittedMethodName = expression.source ? methodName : context.resolveName(methodName);
@@ -1522,7 +1522,6 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         return coerceNumeric(value, targetType, context);
     }
 }
-
 
 /**
  * The function type a call goes through: the callee's own, or for an optional / union-typed member (`plugin.can_parse` on one of several plugin classes,

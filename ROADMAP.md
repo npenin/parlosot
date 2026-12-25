@@ -446,6 +446,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `f(...x)` and `o.f(...x)` with `f` or `o` held as `any` passed the array as one argument (`AnyMembers.spread`; at most 8 arguments, as `apply`).
   - [x] In JavaScript, a spread into parameters that are no rest gave wrong values (`k(...[1, 2])` with `function k(x, y)` gave x = `1,2`): the
     arguments go in one list the parameters read (`spread-into-parameters.ts`, 2026-12-25). In typed code it is still refused or wrong.
+  - [x] `f.apply(..)`, and `f.call(o)` / `f.bind(..)` that need `this`, did not build with `f` of the same `.js` file: the runtime does them.
+  - [ ] A function held as `any` has no `name` / `length`, so a bound one has `length` 0 and the name `bound `.
   - [ ] Older: a value typed by an alias of numbers is not seen as a number: `type D = number; (d: D) => d * 2` is "Failed to find overload", and `String(d)` does not link. An alias of texts works, and so do the types written in place.
   - [x] `Uint8Array`, the six other typed arrays that work, and `ArrayBuffer` are values with a prototype (2026-12-25, `intrinsic-typed-arrays.tsn`, `prototype-typed-arrays.tsn`, `any-typed-array-prototypes.test.ts`):
     `new C(3)`, `instanceof`, `x.constructor`, `Object.getPrototypeOf`, and the constructor and prototype they all inherit from.

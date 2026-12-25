@@ -12,13 +12,13 @@
 import type { CompilationOptions } from '../../../types.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
-import { ConstantExpression } from '../../../../parser/expressions/index.js';
+import { BinaryExpression, ConstantExpression } from '../../../../parser/expressions/index.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { ASTNode, LocatedASTNode } from '../../../../shared/extensions.js';
 import { parseTemplate } from '../../../llvm/generator-lowering.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
 import { definingClass, resolveClassType } from './_inheritance.js';
-import type { FunctionType, Type } from './_types.js';
+import { anyType, undefinedType, type FunctionType, type Type } from './_types.js';
 import { memberTypeOf } from './member.js';
 import { resolveImportedFunction } from './class.js';
 import { isJavaScriptModule } from './_javascript.js';
@@ -41,8 +41,13 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
 {
     const operation = expression.method?.value ?? expression.method?.name;
     const target = expression.source as Node | undefined;
-    if ((operation !== 'call' && operation !== 'bind') || !target)
+    if (!target || operation !== 'call' && operation !== 'bind' && operation !== 'apply')
         return;
+    // `.js` has the values: what is not written out below is up to the runtime, which takes the function as any
+    const atRunTime = (): undefined =>
+    {
+        expression.source = Object.assign(new BinaryExpression(target as ExpressionLite, 'as', anyType as unknown as ExpressionLite), { loc: target['loc'] ?? expression.loc });
+    };
     const isMember = target['type'] === ExpressionType.MemberExpression && typeof target['member']?.value === 'string';
     // `Object.hasOwnProperty.call(o, key)` is `Object.hasOwn(o, key)`
     if (operation === 'call' && isMember && target['member'].value === 'hasOwnProperty' && target['source']?.name === 'Object' && expression.arguments.length === 2)
@@ -53,10 +58,6 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
     }
     if (pathOf(target) === undefined && target['type'] !== 'function-declaration')
         return;
-    // `.js` has the values: the runtime binds (a bound function has its own `name` and `length`)
-    if (operation === 'bind' && !isMember && isJavaScriptModule(context))
-        return;
-
     const typeOf = (node: unknown): Type<any> | undefined =>
     {
         augmentResults(context, walker.inferType(node as ASTNode as LocatedASTNode, context, walker));
@@ -72,6 +73,18 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
     const declaring = ownerClass && !isStatic ? definingClass(context, ownerClass, name!) : undefined;
 
     const [thisArg, ...rest] = expression.arguments as Node[];
+    // in `.js`, `this` is handed over at run time, unless the function is known not to read it or gets the object it is called on
+    if (isJavaScriptModule(context) && !ownerClass)
+    {
+        const named = typeOf(target);
+        const callee = named?.kind === 'typeRef' ? resolveImportedFunction(context, named) ?? named : named;
+        const noThis = !thisArg || thisArg['type'] === ExpressionType.ConstantExpression || typeOf(thisArg) === undefinedType;
+        const direct = operation === 'call' && (isMember ? pathOf(thisArg) === ownerPath : noThis && !(callee as { usesThis?: boolean }).usesThis);
+        if (callee?.kind === 'function' && !direct)
+            return atRunTime();
+    }
+    if (operation === 'apply')
+        return;
     let signature: Type<any> | undefined;
     let selfType: Type<any> | undefined;
     // runs on an object: `__self.m(..)` rather than the function alone
@@ -96,9 +109,6 @@ export function rewriteCallAndBind(expression: any, context: TypeInferenceContex
             type = resolveImportedFunction(context, type) ?? type;
         // not a function: an object with its own `call` / `bind` method
         if (type?.kind !== 'function')
-            return;
-        // (in `.js`, a function that reads `this` is handed it at run time)
-        if (isJavaScriptModule(context) && ownerPath === undefined && (type as { usesThis?: boolean }).usesThis)
             return;
         signature = type;
         // `o.m.bind(o)` on an interface or object type: `o` stays the receiver
