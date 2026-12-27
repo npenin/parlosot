@@ -12,6 +12,7 @@ import { CollectionIterator } from './collection-iterator.js';
 import { KeyIndex } from './key-index.js';
 import { Value } from './value.js';
 import { CollectionMembers } from './collection-members.js';
+import { CollectionTables, MapMethods, SetMethods } from './collection-tables.js';
 
 // Runtime behind `Map<K, V>` and `Set<T>`.
 //
@@ -39,6 +40,12 @@ export native class Map<K, V>
     /** once something walks the entries (entry-order.tsn) */
     private order: EntryOrder;
 
+    /** (in the table of the class until its first instance: collection-tables.tsn) */
+    private __enroll(): void
+    {
+        CollectionTables.enrollMap(this as ptr, this.kind, this.keyShape, this.valueShape);
+    }
+
     // `entries` are written by the program (`new Map(pairs)`), the rest is added by the compiler from the type arguments
     constructor(entries?: [K, V][], kind: number = 0, keyShape: number = -1, valueShape: number = -1)
     {
@@ -51,6 +58,8 @@ export native class Map<K, V>
         this.valueShape = valueShape;
         this.index = undefined as KeyIndex;
         this.order = undefined as EntryOrder;
+        if ((CollectionTables.methodsOf(this as ptr) as MapMethods).enroll)
+            this.__enroll();
         if (entries !== undefined)
         {
             const pairs = entries as ptr as JSValue[];
@@ -275,6 +284,12 @@ export native class Set<T>
     /** once something walks the entries (entry-order.tsn) */
     private order: EntryOrder;
 
+    /** as in `Map` */
+    private __enroll(): void
+    {
+        CollectionTables.enrollSet(this as ptr, this.kind, this.valueShape);
+    }
+
     // `values` are written by the program (`new Set(list)`), the rest is added by the compiler from the element type
     constructor(values?: T[], kind: number = 0, shape: number = -1)
     {
@@ -285,6 +300,8 @@ export native class Set<T>
         this.valueShape = shape;
         this.index = undefined as KeyIndex;
         this.order = undefined as EntryOrder;
+        if ((CollectionTables.methodsOf(this as ptr) as SetMethods).enroll)
+            this.__enroll();
         if (values !== undefined)
         {
             const items: JSValue[] = values as ptr as JSValue[];

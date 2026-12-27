@@ -1,0 +1,239 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The methods of `Map`, `Set`, `WeakMap` and `WeakSet` the program replaced, for the calls typed code makes of them: these go through the table of the class
+// (collection-tables.tsn), where the functions below take the place of its own.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnyMembers } from './any-members.js';
+import { ChangedMethods } from './changed-methods.js';
+import { CollectionTable, CollectionTables, MapMethods, SetMethods } from './collection-tables.js';
+import { TypeError } from './error.js';
+import { KindPrototypes } from './kind-prototypes.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { SlotValues, Value } from './value.js';
+
+/** what a slot of that shape holds */
+function valueOf(shape: number, slot: JSValue): any
+{
+    const one: JSValue[] = [];
+    one.push(slot);
+    Value.stampArray(one as ptr, shape);
+    return Value.element(one as ptr as ECMAScriptArray<JSValue>, 0);
+}
+
+function call(tag: number, self: ptr, method: string, args: any[]): Value
+{
+    return AnyMembers.call(Value.fromPointer(tag, self) as any, ObjectRuntime.keyOf(method as unknown as Value), args) as Value;
+}
+
+function misfit(method: string): TypeError
+{
+    return new TypeError("The method '" + method + "' the program put in a built-in prototype returned a value of another type than this call needs");
+}
+
+function answer(result: Value, method: string): JSValue
+{
+    if (Value.tagOf(result) !== 1)
+        throw misfit(method);
+    return Value.bitsAsSlot(result);
+}
+
+/** the shapes of a `Map`, as in collection-members.tsn */
+class MapShapes
+{
+    methods: ptr; props: ptr; wrapper: ptr; keySlots: ptr; valueSlots: ptr;
+    kind: number; size: number; keyShape: number; valueShape: number;
+}
+
+class SetShapes
+{
+    methods: ptr; props: ptr; wrapper: ptr; valueSlots: ptr;
+    kind: number; size: number; valueShape: number;
+}
+
+function found(map: MapShapes, key: JSValue): Value
+{
+    const args: any[] = [valueOf(map.keyShape, key)];
+    const result = call(10, map as ptr, "get", args);
+    // (nothing found is what `get` gives for a key that is not there)
+    if (Value.tagOf(result) !== 0 && !SlotValues.fits(map.valueShape, result))
+        throw misfit("get");
+    return result;
+}
+
+function each(tag: number, collection: ptr, callback: ptr): void
+{
+    const args: any[] = [Value.fromPointer(5, callback) as any];
+    call(tag, collection, "forEach", args);
+}
+
+function empty(tag: number, collection: ptr): void
+{
+    const args: any[] = [];
+    call(tag, collection, "clear", args);
+}
+
+/** (a class with a subclass has a table) */
+class Replacements
+{
+}
+
+/**
+ * Made only for its table, which has the functions the tables of the program get: `this` is then a `Map` of the program. A key, a value and a boolean are slots there.
+ * What `set` and `delete` give is not looked at: a call whose result is read calls the method of the program itself (replaceable-call-emit.ts).
+ */
+class MapReplacements extends Replacements
+{
+    get(key: JSValue): JSValue
+    {
+        const map = this as ptr as MapShapes;
+        const result = found(map, key);
+        return Value.tagOf(result) === 0 ? undefined as JSValue : SlotValues.slot(map.valueShape, result);
+    }
+
+    /** for the copies of the class whose `get` gives a value (`number | undefined`), not a slot */
+    getValue(key: JSValue): JSValue
+    {
+        return Value.bitsAsSlot(found(this as ptr as MapShapes, key));
+    }
+
+    set(key: JSValue, value: JSValue): ptr
+    {
+        const map = this as ptr as MapShapes;
+        const args: any[] = [valueOf(map.keyShape, key), valueOf(map.valueShape, value)];
+        call(10, map as ptr, "set", args);
+        return map as ptr;
+    }
+
+    has(key: JSValue): JSValue
+    {
+        const map = this as ptr as MapShapes;
+        const args: any[] = [valueOf(map.keyShape, key)];
+        return answer(call(10, map as ptr, "has", args), "has");
+    }
+
+    delete(key: JSValue): JSValue
+    {
+        const map = this as ptr as MapShapes;
+        const args: any[] = [valueOf(map.keyShape, key)];
+        call(10, map as ptr, "delete", args);
+        return Value.bitsAsSlot(Value.fromBoolean(false));
+    }
+
+    clear(): void
+    {
+        empty(10, this as ptr);
+    }
+
+    forEach(callback: ptr): void
+    {
+        each(10, this as ptr, callback);
+    }
+}
+
+/** the table of `MapReplacements` */
+class MapEntries
+{
+    get: ptr; getValue: ptr; set: ptr; has: ptr; delete: ptr; clear: ptr; forEach: ptr;
+}
+
+/** as `MapReplacements`, for a `Set` */
+class SetReplacements extends Replacements
+{
+    add(value: JSValue): ptr
+    {
+        const set = this as ptr as SetShapes;
+        const args: any[] = [valueOf(set.valueShape, value)];
+        call(11, set as ptr, "add", args);
+        return set as ptr;
+    }
+
+    has(value: JSValue): JSValue
+    {
+        const set = this as ptr as SetShapes;
+        const args: any[] = [valueOf(set.valueShape, value)];
+        return answer(call(11, set as ptr, "has", args), "has");
+    }
+
+    delete(value: JSValue): JSValue
+    {
+        const set = this as ptr as SetShapes;
+        const args: any[] = [valueOf(set.valueShape, value)];
+        call(11, set as ptr, "delete", args);
+        return Value.bitsAsSlot(Value.fromBoolean(false));
+    }
+
+    clear(): void
+    {
+        empty(11, this as ptr);
+    }
+
+    forEach(callback: ptr): void
+    {
+        each(11, this as ptr, callback);
+    }
+}
+
+class SetEntries
+{
+    add: ptr; has: ptr; delete: ptr; clear: ptr; forEach: ptr;
+}
+
+let mapEntries: MapEntries;
+let setEntries: SetEntries;
+/** the `get` of the class the copies are made from: it gives a slot */
+let slotGet: ptr;
+
+function change(table: CollectionTable): void
+{
+    const prototype = KindPrototypes.of(table.kind);
+    if (!prototype || table.holdsIntegers && table.isCopy(slotGet))
+        return;
+    if (table.kind === 10 || table.kind === 16)
+    {
+        const methods = table.methods as MapMethods;
+        if (ChangedMethods.has(prototype, "get"))
+            methods.get = table.isCopy(slotGet) ? mapEntries.getValue : mapEntries.get;
+        if (ChangedMethods.has(prototype, "set"))
+            methods.set = mapEntries.set;
+        if (ChangedMethods.has(prototype, "has"))
+            methods.has = mapEntries.has;
+        if (ChangedMethods.has(prototype, "delete"))
+            methods.delete = mapEntries.delete;
+        if (ChangedMethods.has(prototype, "clear"))
+            methods.clear = mapEntries.clear;
+        if (ChangedMethods.has(prototype, "forEach"))
+            methods.forEach = mapEntries.forEach;
+        return;
+    }
+    const methods = table.methods as SetMethods;
+    if (ChangedMethods.has(prototype, "add"))
+        methods.add = setEntries.add;
+    if (ChangedMethods.has(prototype, "has"))
+        methods.has = setEntries.has;
+    if (ChangedMethods.has(prototype, "delete"))
+        methods.delete = setEntries.delete;
+    if (ChangedMethods.has(prototype, "clear"))
+        methods.clear = setEntries.clear;
+    if (ChangedMethods.has(prototype, "forEach"))
+        methods.forEach = setEntries.forEach;
+}
+
+export class ReplacedCollectionCalls
+{
+    /** a prototype of a collection is made: what the program changes in it from here on reaches the tables */
+    static install(): void
+    {
+        if (mapEntries)
+            return;
+        mapEntries = CollectionTables.methodsOf(new MapReplacements() as ptr) as MapEntries;
+        setEntries = CollectionTables.methodsOf(new SetReplacements() as ptr) as SetEntries;
+        slotGet = (CollectionTables.methodsOf(new Map<string, string>() as ptr) as MapMethods).get;
+        CollectionTables.onEach(change);
+        ChangedMethods.onChange((): void => CollectionTables.changed());
+    }
+}

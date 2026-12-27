@@ -14,20 +14,47 @@ import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 type Call = Located & CallExpression<any, any>;
 /** infers a node; gives the node that stands for it from then on */
 export type InferNode = (node: ExpressionLite) => ExpressionLite;
-type Noted = { writtenCall?: WrittenCall | undefined; compilerCall?: boolean };
+type Noted = { writtenCall?: WrittenCall | undefined; compilerCall?: boolean; ownMethod?: boolean };
 
 /** the built-in whose prototype gives a value of this type its methods, by the names the types have */
 const owners: Record<string, string> = { string: 'String', ECMAScriptString: 'String', number: 'Number', boolean: 'Boolean', symbol: 'Symbol', bigint: 'BigInt', TypedArray: 'Uint8Array' };
-/** (their typed calls go through a table of methods, method-table.ts) */
+/** their typed calls go through the table of the class, where the program's function takes the place of the method (replaced-collection-calls.tsn) */
 const withTable = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+const inTable = new Set(['get', 'has', 'clear', 'forEach']);
+/** (that function does not know whether its result is read: any result will do there) */
+const inTableUnread = new Set(['set', 'add', 'delete']);
+
+function nameOf(type: Type<any>): string | undefined
+{
+    if (type.kind === 'typeRef')
+        return type.base?.kind === 'class' ? type.base.name : type.name;
+    return type.kind === 'primitive' || type.kind === 'class' ? type.name : undefined;
+}
 
 function ownerOf(type: Type<any>): string | undefined
 {
     if (type.kind === 'literal')
         return ownerOf(type.parent as Type<any>);
-    const name = type.kind === 'primitive' ? type.name : type.kind === 'class' ? type.name : type.kind === 'typeRef' ? type.base?.kind === 'class' ? type.base.name : type.name : undefined;
+    const name = nameOf(type);
     const owner = name ? owners[templateOf(name)] ?? templateOf(name) : undefined;
-    return owner && !withTable.has(owner) && builtinValueOf(owner)?.prototype ? owner : undefined;
+    return owner && builtinValueOf(owner)?.prototype ? owner : undefined;
+}
+
+/** whether the table of the class is enough for a call of `method` */
+function tableUse(owner: string | undefined, type: Type<any>, method: string): WrittenCall['throughTable']
+{
+    if (!owner || !withTable.has(owner))
+        return undefined;
+    // (an integer is passed as it is: the function in the table takes slots)
+    const types = (type as { typeArgs?: Type<any>[] }).typeArgs ?? [];
+    if (types.some(argument => argument.kind === 'native') || /\$([iu]\d+|f\d+|float|double)(\$|$)/.test(nameOf(type) ?? ''))
+        return undefined;
+    return inTable.has(method) ? 'always' : inTableUnread.has(method) ? 'unread' : undefined;
+}
+
+function parsedFile(context: TypeInferenceContext<any>): { sourceFileName?: string; sourceText?: string } | undefined
+{
+    return context.executedPhases.parse as unknown as { sourceFileName?: string; sourceText?: string } | undefined;
 }
 
 const nativeFiles = new WeakMap<object, boolean>();
@@ -35,7 +62,7 @@ const nativeFiles = new WeakMap<object, boolean>();
 /** a file of the runtime, or one that says `'use native'`: its calls are those of the runtime's own functions */
 function isNativeFile(context: TypeInferenceContext<any>): boolean
 {
-    const parsed = context.executedPhases.parse as unknown as { sourceFileName?: string; sourceText?: string } | undefined;
+    const parsed = parsedFile(context);
     if (!parsed)
         return false;
     let native = nativeFiles.get(parsed);
@@ -58,8 +85,15 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     if (noted.writtenCall || noted.compilerCall || !receiverType || !replacedMethods() || expression.method.type !== ExpressionType.ConstantExpression)
         return;
     const method = (expression.method as ConstantExpression<string>).value;
-    if (typeof method !== 'string' || !isArrayLike(widen(receiverType) as Type<any>) && !ownerOf(receiverType) || isNativeFile(context))
+    if (typeof method !== 'string' || !isArrayLike(widen(receiverType) as Type<any>) && !ownerOf(receiverType))
         return;
+    if (isNativeFile(context))
+    {
+        // (the runtime's own calls are left as they are: `new Map(pairs)` calls the `set` of the program)
+        if (withTable.has(ownerOf(receiverType) ?? '') && !isRuntimeSource(parsedFile(context)?.sourceFileName ?? ''))
+            Object.assign(noted, { ownMethod: true, unimported: true });
+        return;
+    }
     // `String.fromCharCode(..)`: a function of the built-in, not of its values
     const source = expression.source as unknown as ExpressionLite | undefined;
     if (source?.type === ExpressionType.ParameterExpression && builtinValueOf((source as ParameterExpression<any>).name))
@@ -68,7 +102,9 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
     if (file && isRuntimeSource(file))
         return;
-    noted.writtenCall = { method, order: 'direct' };
+    const throughTable = tableUse(ownerOf(receiverType), receiverType, method);
+    if (throughTable !== 'always')
+        noted.writtenCall = { method, order: 'direct', throughTable };
 }
 
 /** `rewritten` stands for `expression`: the place in it of what was written */

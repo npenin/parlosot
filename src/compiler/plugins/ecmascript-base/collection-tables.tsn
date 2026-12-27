@@ -1,0 +1,107 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The tables of methods the `Map`s and `Set`s of the program use, one per compiled copy of the class: known here so that a method the program replaces can take its place in them.
+'use native';
+
+/** The methods of a `Map` in its table, in the order of the class (collections.tsn), those that do not depend on its types first: src/test/selfhost/replaced-collection-calls.test.ts */
+export class MapMethods
+{
+    clear: ptr; walk: ptr; advance: ptr; toString: ptr; pairs: ptr;
+    /** none once the table is in the list */
+    enroll: ptr;
+    lookup: ptr; find: ptr; get: ptr; set: ptr; has: ptr; delete: ptr; forEach: ptr;
+}
+
+/** those of a `Set`, likewise */
+export class SetMethods
+{
+    clear: ptr; walk: ptr; advance: ptr; toString: ptr;
+    enroll: ptr;
+    lookup: ptr; find: ptr; add: ptr; has: ptr; delete: ptr; forEach: ptr;
+}
+
+/** what a collection starts with */
+class Collection
+{
+    methods: ptr;
+}
+
+export class CollectionTable
+{
+    methods: ptr;
+    /** the `get` of a map, as it was compiled */
+    get: ptr;
+    /** the kind of its prototype (kind-prototypes.tsn) */
+    kind: number;
+    /** an integer, a key or a value of the copy the table is of, is passed as it is: another function cannot take the place of one of its own */
+    holdsIntegers: boolean;
+
+    constructor(methods: ptr, get: ptr, kind: number, holdsIntegers: boolean)
+    {
+        this.methods = methods;
+        this.get = get;
+        this.kind = kind;
+        this.holdsIntegers = holdsIntegers;
+    }
+
+    /** whether it is that of a copy of the class for certain types; `slotGet`: the `get` of the class itself. (A `Set` of integers always has a copy.) */
+    isCopy(slotGet: ptr): boolean
+    {
+        return this.get !== slotGet;
+    }
+}
+
+let tables: CollectionTable[];
+let changes: (table: CollectionTable) => void;
+
+function isInteger(shape: number): boolean
+{
+    return shape === 2 || shape === 3;
+}
+
+function add(methods: ptr, get: ptr, kind: number, holdsIntegers: boolean): void
+{
+    if (!tables)
+        tables = [];
+    const table = new CollectionTable(methods, get, kind, holdsIntegers);
+    tables.push(table);
+    if (changes)
+        changes(table);
+}
+
+export class CollectionTables
+{
+    static methodsOf(collection: ptr): ptr
+    {
+        return (collection as Collection).methods;
+    }
+
+    /** the first `Map` made with its table; `kind`: how it compares its keys, below 0 for a `WeakMap` */
+    static enrollMap(map: ptr, kind: number, keyShape: number, valueShape: number): void
+    {
+        const methods = CollectionTables.methodsOf(map) as MapMethods;
+        methods.enroll = undefined as ptr;
+        add(methods as ptr, methods.get, kind < 0 ? 16 : 10, isInteger(keyShape) || isInteger(valueShape));
+    }
+
+    static enrollSet(set: ptr, kind: number, shape: number): void
+    {
+        const methods = CollectionTables.methodsOf(set) as SetMethods;
+        methods.enroll = undefined as ptr;
+        add(methods as ptr, undefined as ptr, kind < 0 ? 17 : 11, isInteger(shape));
+    }
+
+    /** `change` runs on each table there is and on those to come */
+    static onEach(change: (table: CollectionTable) => void): void
+    {
+        changes = change;
+        CollectionTables.changed();
+    }
+
+    static changed(): void
+    {
+        if (tables && changes)
+            for (let i = 0; i < tables.length; i++)
+                changes(tables[i]!);
+    }
+}

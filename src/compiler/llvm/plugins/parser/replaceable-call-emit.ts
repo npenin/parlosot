@@ -34,7 +34,7 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         const written = writtenCallOf(expression);
         const functions = replacedMethods();
         // (`a?.m()`: once `a` is known to be there)
-        if (!written || !functions || !boxingEnabled(context) || expression.source && (expression.optional || guardedByChain(expression)))
+        if (!written || !functions || written.throughTable && written.unread || !boxingEnabled(context) || expression.source && (expression.optional || guardedByChain(expression)))
             return super.emit(expression, context, walker);
 
         const nodes: LocatedASTNode[] = [];

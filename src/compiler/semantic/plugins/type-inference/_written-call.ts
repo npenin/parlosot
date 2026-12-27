@@ -14,6 +14,8 @@ export interface WrittenCall
     holder?: { arguments: readonly unknown[] };
     /** nothing reads what the call gives: anything will do */
     unread?: boolean;
+    /** the table of the class has the program's function when nothing reads the result: such a call needs no test */
+    throughTable?: 'always' | 'unread' | undefined;
 }
 
 /** the receiver, then the arguments, of the call written where `node` is */

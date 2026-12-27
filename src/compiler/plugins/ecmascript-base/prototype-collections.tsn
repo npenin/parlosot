@@ -15,6 +15,7 @@ import { NativeCalls } from './native-calls.js';
 import { NativeMembers } from './native-members.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { ObjectPrototype } from './prototype-object.js';
+import { ReplacedCollectionCalls } from './replaced-collection-calls.js';
 import { Symbol, Value } from './value.js';
 
 let mapPrototype: any;
@@ -86,6 +87,7 @@ function built(kind: number, name: string, owner: any, methods: string): any
     Object.defineProperty(made, Symbol.toStringTag, { value: name, configurable: true });
     KindPrototypes.set(kind, Value.toPointer(made as Value));
     Intrinsics.watch(made);
+    ReplacedCollectionCalls.install();
     const adder = kind === 10 || kind === KindPrototypes.weakMap ? "set" : "add";
     KindPrototypes.setAdder(kind, JSObject.ownSlot(made as JSObject, ObjectRuntime.keyOf(adder as unknown as Value)));
     return made;
