@@ -29,6 +29,19 @@ describe('call, apply and bind of a function of the same file, in JavaScript', (
     function d(x = this.v) { return x; }
     console.log(f.call(o, 1), g.call(o, 1), h.call(o, 1), t.call(o, 1), a.call(o, 1), f.call(id(o), 1));`));
 
+    it('another function under the name of one that does not read this gets it', () => same(`
+    const o = { x: 2 };
+    function f() { return 1; }
+    function reads() { return this.x; }
+    function viaParameter(f) { return f.call(o); }
+    function viaInner() { function f() { return this.x; } return f.call(o); }
+    function viaLocal() { var f = function () { return this.x; }; return f.call(o); }
+    function viaCopy(g) { let f = g; return f.call(o); }
+    function hidden() { function reads() { return 3; } return reads.call(o); }
+    console.log(viaParameter(f), viaParameter(reads), viaInner(), viaLocal(), viaCopy(f), viaCopy(reads), hidden(), reads.call(o), f.call(o));
+    let late = function () { return 1; }; const first = late.call(o); late = reads;
+    { let f = reads; console.log(first, late.call(o), f.call(o)); }`));
+
     it('so does one declared after the call, at the top of the file', () => assert.strictEqual(runProgram(`
 import { run } from './lib.js';
 export function main(): i32 { run(); return 0 as i32; }
