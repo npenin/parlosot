@@ -284,6 +284,9 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
   a program whose first import is `regexp.tsn` crashes on `push`; so does one with a class that extends `ECMAScriptArray`. That second one also
   leaves its runtime modules in `build/module-cache`, whose key does not name the program's classes: every later program that uses `push` crashes until the
   cache is deleted.
+- [ ] An arrow given to a function whose type is an alias (`type Run = (f: Test) => boolean`; `pick()(x => ..)`, `m.run(x => ..)`) does not learn the types of its
+  parameters: they are `any`, and reading a member of a native object through them throws. A class field of such a type cannot be called. Older than 2026-12-27.
+- [ ] `x.follow ? x.follow.source : ''` does not compile where `follow?: RegExp | undefined` is a property of an object type written in place. Older than 2026-12-27.
 - [ ] Two top-level `for (let i ..)` loops in one `.ts` file do not compile: "redefinition of global '@i'". Older than 2026-12-27.
 - [ ] `e.name` of a caught `TypeError` read through `any` is `undefined`, and `String(e)` lacks the "TypeError: " in front. Older than 2026-12-27.
 - [ ] A `.js` script with a function named `main` does not compile (`invalid redefinition of function 'main'`).

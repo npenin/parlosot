@@ -975,7 +975,7 @@ function calleeSignature(expression: CallExpression<any, any>, context: TypeInfe
     if (!expression.source)
     {
         const name = (expression.method as { name?: unknown }).name;
-        const type = typeof name === 'string' ? resolveImportedFunction(context, context.lookupVariable(name)?.type) : undefined;
+        const type = resolveImportedFunction(context, isComputedCallee(expression.method) ? context.getType(expression.method) : typeof name === 'string' ? context.lookupVariable(name)?.type : undefined);
         return type?.kind === 'function' ? type : undefined;
     }
     const sourceType = previous ? context.getType(previous) : undefined;
