@@ -284,6 +284,8 @@ of which 176 were under `JSObject.set` on 12-17; test code and lambdas 69, `Prom
   a program whose first import is `regexp.tsn` crashes on `push`; so does one with a class that extends `ECMAScriptArray`. That second one also
   leaves its runtime modules in `build/module-cache`, whose key does not name the program's classes: every later program that uses `push` crashes until the
   cache is deleted.
+- [ ] Two top-level `for (let i ..)` loops in one `.ts` file do not compile: "redefinition of global '@i'". Older than 2026-12-27.
+- [ ] `e.name` of a caught `TypeError` read through `any` is `undefined`, and `String(e)` lacks the "TypeError: " in front. Older than 2026-12-27.
 - [ ] A `.js` script with a function named `main` does not compile (`invalid redefinition of function 'main'`).
 - [ ] The test262 runner hung once on the crashed paths (2026-12-17, before the merge of d3766d83): batch 92 of 93 done at 179 s, then 1 h 50 min at 0 %
   CPU; the 600 s compile timeout did not fire. The test was not identified: a second run after the merge finished in 229 s.
@@ -401,13 +403,27 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     an array of their instances, so `prototype` is not found on its elements; the functions of the built-ins have a `prototype` (`String.prototype.concat.prototype`), where JavaScript
     has none; `trim` leaves Unicode spaces and line separators; `'ß'.toUpperCase()` and the final sigma of `toLowerCase`; `$\`` in a replacement; a symbol
     given as an argument where a string or a number is taken does not throw.
-  - [ ] Its limits: it is a plain object (`Array.isArray(Array.prototype)` is false); a replaced or deleted method is not seen by a call on an array yet;
+  - [ ] Its limits: it is a plain object (`Array.isArray(Array.prototype)` is false);
     `values`, `entries` and `[Symbol.iterator]` give arrays, not iterators; on a typed array a clear error; no `Symbol.species`; with more than 8 arguments
     through `call` an error. `flat`, `fill` and the others the runtime lacks are refused by name.
   - [ ] Seen on the way, older: writing a new numeric or symbol key on a `const` object literal in `.js` (`const o = { length: 1 }; o[0] = 1`) does not
     compile; `t[0]` on a typed array held as `any` reads `undefined`, and writing it throws; `for..in` and `Object.keys` list keys in the order they were
     added, where JavaScript lists index keys first; a typed array method with its second argument (`[1, 2].indexOf(2, 1)`, `[1].map(f, self)`) does not compile
     ("Missing parameter type 1"), only through `any` does it.
+  - [x] A call on a value of a known type sees the method the program put in, or deleted from, a built-in prototype (2026-12-27): arrays, text, numbers, booleans,
+    regular expressions, typed arrays, `Map`, `Set`, `WeakMap`, `WeakSet`. In `.ts` and `.tsn` a result that does not fit the type is a `TypeError`; in `.js` it is
+    taken as it is. `'use native'` files call the methods of the class. A program that reaches no built-in prototype has no test and keeps its types: every module is
+    searched while imports are resolved, before inference. `replaced-typed-calls.test.ts`, `replaced-collection-calls.test.ts`, `replaced-method-any-result.test.ts`,
+    `typed-calls-without-prototype.test.ts` (all in `src/test/selfhost/`).
+    Measured in instructions against 3e2c5c99. With the test: `samples/bench` at most +1.9%; loops that do little but `at` +13% (`-O`: +16%), `charCodeAt` +6% (+9%),
+    `push` / `pop` +13% (+13%); a loop of `new Map` -19% (-17%), its instances share a table of methods. The compiler itself: about +0.25%, +908 KB (+6.2%).
+    Without the test: no change of speed; +1.2 to 1.4 KB, and with a `Map` +2.4 KB (`-O`: +18.9 KB).
+  - [ ] What still does not see a replaced method: the calls JavaScript makes that are not written (`for..of`, spread, destructuring, templates, `String(x)`), the
+    statics (`Math.max = f`), and `extends Array`, which does not compile.
+  - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
+    `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
+  - [ ] The compiler itself counts as a program that reaches a prototype. `runtime-classes.ts` only reads a property named `getPrototypeOf`; `extension-loader.ts` walks a
+    prototype chain with `Object.getPrototypeOf` and only lists its names.
   - [ ] Not yet: the prototypes of the typed arrays, `ArrayBuffer`, `Date`, `Promise` and the errors; `Object.getPrototypeOf` of such an object and of a class that extends another
     (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
     `Object.prototype.toString` gives `Object` for a typed array and a promise; `__proto__`,
