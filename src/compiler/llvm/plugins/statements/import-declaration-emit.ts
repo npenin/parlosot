@@ -83,7 +83,9 @@ export class ImportDeclarationEmitPlugin
         const variableType = (variable as { type?: { kind?: string; native?: { kind?: string; to?: { name?: string } } } }).type;
         if (variableType?.kind === 'function' || (variableType?.kind === 'native' && variableType.native?.kind === 'ptr' && variableType.native.to?.name === 'class.Closure'))
             return;
-        for (const mdule of context.options.compiledModules?.values() ?? [])
+        // (the module that declares it, when that is known: another one may have a variable of its own with this name)
+        const declaring = origin && context.options.compiledModules?.get(origin.modulePath);
+        for (const mdule of declaring ? [declaring] : context.options.compiledModules?.values() ?? [])
         {
             const global = (mdule.output?.ir as LLVMIRModule | undefined)?.globals?.find(candidate => candidate.name === name && candidate.type.kind !== 'struct' && !candidate.external);
             if (!global)
