@@ -1,7 +1,7 @@
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import type { Program } from '../../../../parser/statements/index.js';
 import type { Located } from '../../../../shared/extensions.js';
-import { builtinMemberOf, builtinValueNames, builtinValueOf } from '../../../runtime-classes.js';
+import { builtinMemberOf, builtinValueNames, builtinValueOf, replacedMethods } from '../../../runtime-classes.js';
 import { notePrototypeUse } from './_prototype-use.js';
 import { builtInType } from '../type-inference/_types.js';
 
@@ -10,7 +10,7 @@ import { builtInType } from '../type-inference/_types.js';
  * function called by it (`builtinValue`), a member of it read without a call (`builtinMember`), and its `prototype`, when it has one
  * (`builtinPrototype`). Only the position is known here:
  * whether the name is the built-in (no declaration of the program hides it) and whether a value of it is wanted is up to inference and emit.
- * A named prototype is noted for the whole program, whose module table is `modules`.
+ * A prototype the program can reach is noted for the whole program, whose module table is `modules`.
  */
 export function markBuiltinValues(program: Located & Program, modules: object | undefined): void
 {
@@ -26,6 +26,7 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
     const values: { aliasedPrototype?: boolean }[] = [];
     let readsPrototype = false;
     let namesPrototype = false;
+    const copied = new Set<object>();
     /** `asValue`: whether the node stands where its value is used */
     const scan = (value: unknown, asValue: boolean): void =>
     {
@@ -67,6 +68,15 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
             if (read)
                 node.builtinRead = read;
         }
+        // `Object.getPrototypeOf(x)`: the prototype of a built-in, named by no one. (`Object.create(Object.getPrototypeOf(x))` makes an object of its own.)
+        const functions = replacedMethods();
+        const called = node as { method?: { value?: unknown }; arguments?: unknown };
+        if (functions && node.type === ExpressionType.CallExpression && called.method?.value === functions.copiedBy && Array.isArray(called.arguments))
+            for (const argument of called.arguments as { method?: { value?: unknown } }[])
+                if (argument?.method?.value === functions.reachedBy)
+                    copied.add(argument);
+        if (functions && !copied.has(value) && (called.method?.value === functions.reachedBy || node.member?.value === functions.reachedBy))
+            namesPrototype = true;
         // an operator that takes a type on its right (`x instanceof Object`): inference may replace the reference by the type, so the name is kept
         // (the parser gives some names as the global type itself, which has none)
         const type = (node as { right?: { kind?: string; name?: unknown } }).right;

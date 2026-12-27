@@ -86,6 +86,9 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     const noted = expression as unknown as Noted;
     if (noted.writtenCall || noted.compilerCall || !receiverType || !replacedMethods() || expression.method.type !== ExpressionType.ConstantExpression)
         return;
+    // (nothing can be replaced in a program that reaches no prototype: its calls stay as they are)
+    if (!namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules))
+        return;
     const method = (expression.method as ConstantExpression<string>).value;
     if (typeof method !== 'string' || !isArrayLike(widen(receiverType) as Type<any>) && !ownerOf(receiverType))
         return;
@@ -104,8 +107,8 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
     if (file && isRuntimeSource(file))
         return;
-    // (plain JavaScript has no type to keep; without a prototype named, nothing can be replaced)
-    if (isJavaScriptModule(context) && namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules))
+    // (plain JavaScript has no type to keep)
+    if (isJavaScriptModule(context))
     {
         noted.writtenCall = { method, order: 'direct', anyResult: true };
         return;

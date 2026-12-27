@@ -256,6 +256,9 @@ export function prototypeFunctions(): PrototypeFunctions | undefined
 /** what a typed call of a built-in method tests: `changed`, a boolean global of a runtime module, then two static functions of it */
 export interface ReplacedMethods
 {
+    /** the function that gives the prototype of any value, by its name; what it gives cannot be changed where it is an argument of `copiedBy` */
+    reachedBy: string;
+    copiedBy: string;
     changed: string;
     isReplaced: string;
     call: string;

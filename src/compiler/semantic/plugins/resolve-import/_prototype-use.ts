@@ -1,8 +1,8 @@
-/** the module tables of the programs that name the `prototype` of a built-in */
+/** the module tables of the programs that can reach the prototype of a built-in */
 const naming = new WeakSet<object>();
 
 /**
- * A module of the program whose modules are in the table `modules` names the prototype of a built-in, and may change it. Every module of a program is searched
+ * A module of the program whose modules are in the table `modules` can reach the prototype of a built-in, and may change it. Every module of a program is searched
  * in the phase that finds imports, which ends before the first one is inferred: from there on the answer of `namesPrototype` is final.
  */
 export function notePrototypeUse(modules: object | undefined): void

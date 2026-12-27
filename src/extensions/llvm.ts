@@ -174,7 +174,7 @@ for (const name of ['ArrayBuffer', ...typedArrayNames])
     registerBuiltinPrototype(name, runtimeSource('prototype-typed-arrays.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
-registerReplacedMethods(runtimeSource('changed-methods.tsn'), { changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced' });
+registerReplacedMethods(runtimeSource('changed-methods.tsn'), { reachedBy: 'getPrototypeOf', copiedBy: 'create', changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));
