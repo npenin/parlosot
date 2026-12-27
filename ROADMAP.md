@@ -100,6 +100,12 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
 - [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).
 - [ ] `n < "9"` with `n: any` crashes the program (the string operator overload takes the `any` as a string; also before 2026-12-20).
+- [x] SILENT WRONG RESULT: `const n: any = s.indexOf("b")` gave `undefined`, `const f: any = xs.indexOf(2)` gave `true`, and calculating with one gave `NaN` or a crash: the number or
+  boolean of a built-in call was not boxed in a variable declared `any` or `unknown` (2026-12-27, `src/test/selfhost/any-from-call.test.ts`).
+- [ ] An `any` holding a number, given to a `string`, crashes the program: `const v: any = 5; const s: string = v; console.log(s.length)` (2026-12-27; TypeScript allows it, Node gives `undefined`).
+- [ ] SILENT WRONG RESULT: an `any` holding a text, given to a `number`, becomes `NaN` (`const v: any = "ab"; const n: number = v; console.log(n)`; Node prints `ab`), and given to a
+  `number[]` it is a list of length 0 (2026-12-27).
+- [ ] `delete o.x` is read only as a statement: `const gone = delete o.x;` does not parse (2026-12-27).
 - [x] Closures were called through a type that is not theirs (2026-12-23, `src/test/closure-signature.test.ts`): a call passed 6 arguments or more, the
   entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one
