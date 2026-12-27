@@ -10,9 +10,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '../..');
 
 /** must give the same IR */
-const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/main.tsn', 'examples/ownership.tsn'];
+const identical = ['examples/hello-world.tsn', 'examples/math.tsn', 'examples/main.tsn', 'examples/ownership.tsn', 'examples/hello-libc.tsn'];
 /** known not to (ROADMAP.md, self-hosting): reported, and worth moving above once they do */
-const knownDifferent = ['examples/hello-libc.tsn'];
+const knownDifferent = [];
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'psot-selfhost-'));
 const native = path.join(work, 'driver');

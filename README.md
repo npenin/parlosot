@@ -70,7 +70,7 @@ Further reading in the repo: [`AGENTS.md`](AGENTS.md) and [`agent-guide/`](agent
 
 ## Status
 
-Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor support (diagnostics and highlighting in VS Code) work. Facets are a design only. The natively built compiler writes the same IR as the one on Node for the example programs, except one module of `hello-libc.tsn`; `pnpm selfhost:check` compares them. Known gaps: ordinary JavaScript is only partly supported ([test262 results](docs/test262/index.html)), and some language features are missing, such as named recursive function expressions. See [status](docs/status.html) and [`ROADMAP.md`](ROADMAP.md).
+Self-hosting reached a fixed point on 2026-12-09. Ownership, the LLVM and JavaScript backends and basic editor support (diagnostics and highlighting in VS Code) work. Facets are a design only. The natively built compiler writes the same IR as the one on Node for the example programs; `pnpm selfhost:check` compares them. Known gaps: ordinary JavaScript is only partly supported ([test262 results](docs/test262/index.html)), and some language features are missing, such as named recursive function expressions. See [status](docs/status.html) and [`ROADMAP.md`](ROADMAP.md).
 
 ## Website
 
