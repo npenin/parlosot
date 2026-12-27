@@ -469,7 +469,7 @@ export class ImportResolverAnalyzer
 
         // (before the implicit imports are added: a name the program imports itself is not the built-in)
         if (context.options.target !== CompilationTarget.JavaScript && (!context.options.source?.startsWith(runtimeDirectory()) || /\/node-[a-z]+\.tsn$/.test(context.options.source)))
-            markBuiltinValues(node);
+            markBuiltinValues(node, context.options.compiledModules);
         injectHostGlobalImports(
             node,
             context.options.source,

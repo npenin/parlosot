@@ -8,6 +8,8 @@ import { builtinValueOf, replacedMethods, templateOf } from '../../runtime-class
 import type { WrittenCall } from '../../semantic/plugins/type-inference/_written-call.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
 import { anonymousFunction } from '../../semantic/plugins/type-inference/_anonymous-function.js';
+import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
+import { namesPrototype } from '../../semantic/plugins/resolve-import/_prototype-use.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 
@@ -102,6 +104,12 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
     if (file && isRuntimeSource(file))
         return;
+    // (plain JavaScript has no type to keep; without a prototype named, nothing can be replaced)
+    if (isJavaScriptModule(context) && namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules))
+    {
+        noted.writtenCall = { method, order: 'direct', anyResult: true };
+        return;
+    }
     const throughTable = tableUse(ownerOf(receiverType), receiverType, method);
     if (throughTable !== 'always')
         noted.writtenCall = { method, order: 'direct', throughTable };
@@ -112,7 +120,7 @@ export function moveWrittenCall(expression: Call, rewritten: Call, order: Writte
 {
     const written = (expression as unknown as Noted).writtenCall;
     if (written)
-        (rewritten as unknown as Noted).writtenCall = { method: written.method, order };
+        (rewritten as unknown as Noted).writtenCall = { method: written.method, order, ...(written.anyResult ? { anyResult: true } : {}) };
     else
         (rewritten as unknown as Noted).compilerCall = true;
 }

@@ -78,6 +78,9 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         const push = (...added: LLVMIRInstruction[]) => context.currentBlock!.instructions.push(...added);
         const box = (index: number): LLVMIRValue =>
             convertArgument(context, concreteForSlot(context, values[index]!, getSemanticType(typeContext, nodes[index] as never)), valuePointer);
+        // (what gives nothing gives `undefined`, the null pointer)
+        const boxed = (value: LLVMIRValue | undefined): LLVMIRValue => value
+            ? convertArgument(context, concreteForSlot(context, value, getSemanticType(typeContext, expression as never)), valuePointer) : { kind: 'const-null', type: valuePointer };
         const asked = context.nextLabel('method_asked'), replaced = context.nextLabel('method_replaced'), compiled = context.nextLabel('method_compiled'), end = context.nextLabel('method_end');
 
         if (!context.module.globals.some(global => global.name === functions.changed))
@@ -88,7 +91,8 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         const direct = emitCompiled();
         if (!direct.success)
             return direct;
-        const result = !written.unread && direct.output && isValue(direct.output) && direct.output.type.kind !== 'void' ? direct.output : undefined;
+        const given = direct.output && isValue(direct.output) && direct.output.type.kind !== 'void' ? direct.output : undefined;
+        const result = written.unread ? undefined : written.anyResult ? boxed(given) : given;
         let slot: LLVMIRValue | undefined;
         if (result)
         {
@@ -104,10 +108,10 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         const isReplaced = callBoxRuntime(context, functions.isReplaced, [receiver, name], i1Type);
         push({ kind: 'condbr', condition: isReplaced, thenLabel: replaced, elseLabel: compiled }, { kind: 'label', text: replaced });
         const list = emitRestArray(context, values.slice(1).map((value, index) => spread.has(value) ? value : box(index + 1)), spread, valuePointer);
-        const given = callBoxRuntime(context, functions.call, [receiver, name, asPointer(context, list, bytePointer),
-            { kind: 'const-float', value: result ? fitsOf(result.type, getSemanticType(typeContext, expression as never)) : 0, type: f64Type }], slotType);
+        const returned = callBoxRuntime(context, functions.call, [receiver, name, asPointer(context, list, bytePointer),
+            { kind: 'const-float', value: result && !written.anyResult ? fitsOf(result.type, getSemanticType(typeContext, expression as never)) : 0, type: f64Type }], slotType);
         if (result && slot)
-            push({ kind: 'store', value: isValuePointer(result.type) ? asPointer(context, given, valuePointer) : convertResult(context, asPointer(context, given, valuePointer), result.type), ptr: slot });
+            push({ kind: 'store', value: isValuePointer(result.type) ? asPointer(context, returned, valuePointer) : convertResult(context, asPointer(context, returned, valuePointer), result.type), ptr: slot });
         push({ kind: 'br', label: end }, { kind: 'label', text: end });
         if (!result || !slot)
             return direct;

@@ -2,6 +2,7 @@ import { ExpressionType } from '../../../../parser/expressions/expression-type.j
 import type { Program } from '../../../../parser/statements/index.js';
 import type { Located } from '../../../../shared/extensions.js';
 import { builtinMemberOf, builtinValueNames, builtinValueOf } from '../../../runtime-classes.js';
+import { notePrototypeUse } from './_prototype-use.js';
 import { builtInType } from '../type-inference/_types.js';
 
 /**
@@ -9,8 +10,9 @@ import { builtInType } from '../type-inference/_types.js';
  * function called by it (`builtinValue`), a member of it read without a call (`builtinMember`), and its `prototype`, when it has one
  * (`builtinPrototype`). Only the position is known here:
  * whether the name is the built-in (no declaration of the program hides it) and whether a value of it is wanted is up to inference and emit.
+ * A named prototype is noted for the whole program, whose module table is `modules`.
  */
-export function markBuiltinValues(program: Located & Program): void
+export function markBuiltinValues(program: Located & Program, modules: object | undefined): void
 {
     // a name the module imports itself is what it imports
     const imported = new Set<string>();
@@ -23,6 +25,7 @@ export function markBuiltinValues(program: Located & Program): void
     // a built-in taken as a value in a module that reads the `prototype` of something else may be read from there (`const O = Object; O.prototype`)
     const values: { aliasedPrototype?: boolean }[] = [];
     let readsPrototype = false;
+    let namesPrototype = false;
     /** `asValue`: whether the node stands where its value is used */
     const scan = (value: unknown, asValue: boolean): void =>
     {
@@ -52,7 +55,10 @@ export function markBuiltinValues(program: Located & Program): void
         {
             const member = node.member?.value;
             if (member === 'prototype' && node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && builtinValueOf(node.source.name)!.prototype)
+            {
                 node.builtinPrototype = node.source.name as string;
+                namesPrototype = true;
+            }
             else if (member === 'prototype')
                 readsPrototype = true;
             if (node.source?.type === ExpressionType.ParameterExpression && marked(node.source.name) && typeof member === 'string' && member !== 'prototype' && !builtinValueOf(node.source.name)!.staticMembers.has(member))
@@ -87,4 +93,6 @@ export function markBuiltinValues(program: Located & Program): void
     if (readsPrototype)
         for (const node of values)
             node.aliasedPrototype = true;
+    if (namesPrototype || readsPrototype && values.length > 0)
+        notePrototypeUse(modules);
 }

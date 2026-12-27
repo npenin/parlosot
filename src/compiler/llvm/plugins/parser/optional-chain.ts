@@ -28,9 +28,12 @@ export function emitPresence(value: LLVMIRValue, context: LLVMCodeGenContext): L
  */
 export function chainHasOptional(node: unknown): boolean
 {
-    let current = node as { type?: string; optional?: boolean; source?: unknown } | undefined;
+    let current = node as { type?: string; optional?: boolean; source?: unknown; readsResult?: boolean; left?: unknown } | undefined;
     for (let depth = 0; current && typeof current === 'object' && depth < 16; depth++)
     {
+        // (the result of a call read as `any`)
+        if (current.readsResult)
+            current = current.left as NonNullable<typeof current>;
         if (current.type !== 'member' && current.type !== 'call')
             return false;
         if (current.optional)

@@ -139,6 +139,8 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
     for `number * void`). TypeScript often asks for the type there too; the error should ask for it as well.
 - [ ] A global used in a runtime source (`crypto` in a `.tsn` file of `ecmascript-base/`; its `.ts` files get the globals since 2026-12-27), where no host global is imported (`global-imports.ts`), gives "cannot infer the type of the
   receiver 'crypto'". The error should say that the global is not provided in that file. Only `pnpm selfhost:check` meets it: Node has the global.
+- [ ] A function of a `.js` module without a return type, called across an import cycle: "Unable to infer return type for call expression". It could be `any` there.
+- [ ] A function of a `.js` module that only returns `null` (`const f = () => null`) gives `undefined`, printed as `0` when nothing says otherwise.
 - [ ] A string joined with an `&&` of two comparisons to `undefined` does not compile: `function f(a?: string): string { return 'r ' + (a !== undefined
   && undefined !== a); }`, "could not determine type of toString on narrow". Two plain booleans work. Older: also on main 68adebd2 (2026-12-24).
 - [ ] The language has no import for its side effects only (`import './x.js'`: "Expected 'from' keyword"), so the sources of the compiler cannot use

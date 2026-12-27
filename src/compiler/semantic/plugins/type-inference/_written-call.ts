@@ -14,6 +14,8 @@ export interface WrittenCall
     holder?: { arguments: readonly unknown[] };
     /** nothing reads what the call gives: anything will do */
     unread?: boolean;
+    /** the call gives what the program's function gives, whatever its type: an `any` */
+    anyResult?: boolean;
     /** the table of the class has the program's function when nothing reads the result: such a call needs no test */
     throughTable?: 'always' | 'unread' | undefined;
 }
@@ -40,7 +42,7 @@ export function writtenCallOf(node: unknown): WrittenCall | undefined
 /** `node` is a statement of its own */
 export function noteUnread(node: unknown): void
 {
-    const written = writtenCallOf(node);
+    const written = writtenCallOf((node as { readsResult?: boolean }).readsResult ? (node as { left?: unknown }).left : node);
     if (written)
         written.unread = true;
 }

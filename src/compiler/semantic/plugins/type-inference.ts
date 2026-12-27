@@ -29,7 +29,7 @@ import { TypeInferenceVariableDeclarationWalkerPlugin } from './type-inference/v
 import { ignoringThis, TypeInferenceFunctionDeclarationWalkerPlugin } from './type-inference/function-declaration.js';
 import { TypeInferenceBlockStatementWalkerPlugin } from './type-inference/block.js';
 import { TypeInferenceReturnStatementWalkerPlugin } from './type-inference/return-statement.js';
-import { TypeInferenceCallExpressionWalkerPlugin } from './type-inference/call.js';
+import { callWalkerPlugin } from './type-inference/any-result-call.js';
 import { TypeInferenceBinaryExpressionWalkerPlugin } from './type-inference/binary.js';
 import { TypeInferenceUnaryExpressionWalkerPlugin } from './type-inference/unary.js';
 import { TypeInferenceTernaryExpressionWalkerPlugin } from './type-inference/ternary.js';
@@ -596,7 +596,7 @@ export class TypeInferenceAnalyzer<TNative>
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceFunctionDeclarationWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceBlockStatementWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceReturnStatementWalkerPlugin());
-        this.pluginOverrideRegistry.registerPlugin(new TypeInferenceCallExpressionWalkerPlugin());
+        this.pluginOverrideRegistry.registerPlugin(callWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceBinaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceUnaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceTernaryExpressionWalkerPlugin());
