@@ -231,6 +231,9 @@ export function collectNames(node: unknown, declared: Set<string>, referenced: S
     const candidate = node as { type?: string; statementKind?: string; name?: unknown; parameters?: { name?: unknown }[] };
     if (candidate.type === 'param' && typeof candidate.name === 'string')
         referenced.add(candidate.name);
+    // `super.m()` runs on the enclosing `this`
+    if (candidate.type === 'param' && candidate.name === 'super')
+        referenced.add('this');
     // a name written where a type is expected can be a value's (`x instanceof c`); one that is no local is never captured
     if ((candidate as { kind?: string }).kind === 'typeRef' && typeof candidate.name === 'string')
         referenced.add(candidate.name);
