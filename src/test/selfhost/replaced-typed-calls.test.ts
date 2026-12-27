@@ -70,6 +70,14 @@ describe('typed calls of a replaced built-in method', () =>
     A.indexOf = function (x: any): any { log = log + "!"; return x + this.length * 10; }; A.find = function (f: any): any { return f(1) ? 71 : 72; };
     console.log(maybe(true)?.indexOf(note("a")), maybe(true)?.find(x => x > 5), log, maybe(false)?.indexOf(note("a")) === 1, maybe(false)?.find(x => x > 0) === 71, log);`), ['22 72 a! false false a!']));
 
+    it('a statement behind ?., whose result nobody reads', () =>
+        assert.deepStrictEqual(run(`
+    const m = new Map<string, number[]>([["a", [1]]]); const absent = m.get("b");
+    const add = (v: number): void => { m.get("a")?.unshift(v); m.get("a")?.push(v); absent?.push(v); };
+    add(2); console.log(m.get("a"));
+    A.unshift = function (v: any): any { console.log("unshift", v); return "text"; };
+    add(3); console.log(m.get("a"), absent);`), ['[ 2, 1, 2 ]', 'unshift 3', '[ 2, 1, 2, 3 ] undefined']));
+
     it('a result that does not fit the type is a TypeError', () =>
         assert.deepStrictEqual(run(`
     A.map = function (): any { return "text"; };

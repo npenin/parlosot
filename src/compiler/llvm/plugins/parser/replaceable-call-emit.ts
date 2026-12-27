@@ -8,7 +8,7 @@ import { nullType, undefinedType, type Type } from '../../../semantic/plugins/ty
 import { writtenCallOf, writtenParts, type WrittenCall } from '../../../semantic/plugins/type-inference/_written-call.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMTypeInferenceContext } from '../../emit-plugin.js';
-import { concreteForSlot, convertArgument, convertResult } from '../erasure.js';
+import { concreteForSlot, convertArgument, convertResult, undefinedFor } from '../erasure.js';
 import { asPointer, emitKey } from '../statements/plain-class.js';
 import { bytePointer, returnKindOf } from '../statements/closure-types.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
@@ -113,8 +113,9 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         if (result && slot)
             push({ kind: 'store', value: isValuePointer(result.type) ? asPointer(context, returned, valuePointer) : convertResult(context, asPointer(context, returned, valuePointer), result.type), ptr: slot });
         push({ kind: 'br', label: end }, { kind: 'label', text: end });
+        // (nothing reads it, but `a?.m()` still stores it: what the compiled side gives is not there on the other one)
         if (!result || !slot)
-            return direct;
+            return given ? context.pass(undefinedFor(given.type)) : direct;
         const loaded = context.nextSSA();
         push({ kind: 'load', result: loaded, type: result.type, ptr: slot });
         return context.pass({ kind: 'ssa', name: loaded, type: result.type });
