@@ -137,7 +137,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
   `src/test/selfhost/later-functions.test.ts`): "Expected return value to be an SSA value", or no overload for `void + number`. The call now infers it first.
   - [ ] Functions that call themselves or each other without a return type still see `void` (`function fact(n: number) { .. return n * fact(n - 1); }`: no overload
     for `number * void`). TypeScript often asks for the type there too; the error should ask for it as well.
-- [ ] A global used in a runtime source (`crypto` in `ecmascript-base/`), where no host global is imported (`global-imports.ts`), gives "cannot infer the type of the
+- [ ] A global used in a runtime source (`crypto` in a `.tsn` file of `ecmascript-base/`; its `.ts` files get the globals since 2026-12-27), where no host global is imported (`global-imports.ts`), gives "cannot infer the type of the
   receiver 'crypto'". The error should say that the global is not provided in that file. Only `pnpm selfhost:check` meets it: Node has the global.
 - [ ] A string joined with an `&&` of two comparisons to `undefined` does not compile: `function f(a?: string): string { return 'r ' + (a !== undefined
   && undefined !== a); }`, "could not determine type of toString on narrow". Two plain booleans work. Older: also on main 68adebd2 (2026-12-24).

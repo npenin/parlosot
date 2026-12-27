@@ -1,4 +1,5 @@
 import type { Located } from '../../../../shared/extensions.js';
+import { isRuntimeSource } from '../../../../shared/source-root.js';
 import { implicitImportList } from '../../../runtime-classes.js';
 import type { Program } from '../../../../parser/statements/index.js';
 
@@ -9,8 +10,8 @@ import type { Program } from '../../../../parser/statements/index.js';
 
 export function injectHostGlobalImports(program: Located & Program, sourcePath: string | undefined, runtimeDirectory: string, inModuleGraph = true, skipDialectRuntimeImports = false): void
 {
-    // runtime sources are compiled as part of the language; only user code and host shims use host globals
-    const inRuntimeSource = !!sourcePath?.startsWith(runtimeDirectory) && !/\/node-[a-z]+\.tsn$/.test(sourcePath);
+    // runtime sources are compiled as part of the language; only user code (the compiler's own `.ts` files of that folder too) and host shims use host globals
+    const inRuntimeSource = !!sourcePath?.startsWith(runtimeDirectory) && isRuntimeSource(sourcePath) && !/\/node-[a-z]+\.tsn$/.test(sourcePath);
     for (const { name, exportName, from, when, triggeredBy, inRuntime } of implicitImportList())
     {
         if (inRuntimeSource && !inRuntime)
