@@ -135,12 +135,12 @@ export const BaseFactory = function <TNative>()
             {
                 const own = context.getType(statement.initializer) as Type<any> | undefined;
                 rememberArrayType(statement.initializer, own);
-                // `const m: any = xs.map(..)`: the call still gives an array, which is boxed where it is stored (a literal, on the
-                // other hand, is built as what it is declared)
+                // `const m: any = xs.map(..)`, `const n: any = s.indexOf("b")`: the call still gives an array or a number, which is
+                // boxed where it is stored (a literal, on the other hand, is built as what it is declared)
                 // (so does `new Map<K, V>()`: its type arguments say how it works)
                 const kind = (statement.initializer as { type?: unknown }).type;
-                const keepsOwnType = (inferredType.kind === 'primitive' && (inferredType.name === 'any' || inferredType.name === 'unknown')) && !!own
-                    && (kind === ExpressionType.CallExpression && !!arrayElementOf(own)
+                const keepsOwnType = holdsAnything(inferredType as Type<any>) && !!own
+                    && (kind === ExpressionType.CallExpression && !holdsAnything(own)
                         || kind === ExpressionType.Instantiate && own.kind === 'typeRef' && !!own.typeArgs?.length);
                 if (keepsOwnType)
                     (statement as { keepsOwnType?: boolean }).keepsOwnType = true;
@@ -162,6 +162,12 @@ export class LLVMSemanticVariableDeclarationWalkerPlugin
     extends BaseFactory<LLVMIRType>()
 {
 
+}
+
+/** `any` or `unknown`: what is stored there is boxed */
+function holdsAnything(type: Type<any>): boolean
+{
+    return type.kind === 'primitive' && (type.name === 'any' || type.name === 'unknown');
 }
 
 /** an array expression typed over by what it is stored into (`const a: any = xs`) keeps its own type, for `array-kinds.ts` */
