@@ -9,7 +9,6 @@ import { runtimeModulePath } from '../../../runtime-classes.js';
 import { setRuntimeDeclarer } from '../runtime-declare.js';
 import { currentSSA, restoreSSA } from '../../../../llvm-adapter/ssa.js';
 import { ImportResolverAnalyzer } from '../../../semantic/plugins/resolve-import/root.js';
-import { castArrayValue, emitCall } from '../parser/array-emit.js';
 import { convertArgument, isSlotType } from '../erasure.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
@@ -161,78 +160,6 @@ export function slotImplementation(context: LLVMCodeGenContext, cls: ClassType<a
 {
     const definer = definingRegisteredClass(cls, slot);
     return definer ? ensureFunctionDeclared(context, `${definer.name}.${slot}`) : undefined;
-}
-
-/**
- * `C.__initvt(this)`: builds C's dispatch table and stores it in the instance. Called by every `new C(...)`
- * before the constructor runs (so a constructor already sees its own class's overrides).
- * The table is allocated per instance (never freed, like all heap data for now).
- */
-export function emitVtableInit(context: LLVMCodeGenContext, className: string, cls: ClassType<any>, thisType: LLVMIRType): void
-{
-    const slots = cls.virtualSlots ?? [];
-    const name = `${className}.__initvt`;
-    const fn: LLVMIRFunction = {
-        kind: 'function',
-        name,
-        returnType: llvmVoidType,
-        parameters: [{ name: 'this', type: thisType }],
-        blocks: [{ kind: 'block', label: `${name}_entry`, instructions: [] }],
-    };
-    const index = context.module.functions.findIndex(func => func.name === name);
-    if (index >= 0)
-        context.module.functions[index] = fn;
-    else
-        context.module.functions.push(fn);
-
-    const outer = context.currentBlock;
-    context.currentBlock = fn.blocks[0]!;
-    try
-    {
-        const raw = emitCall(context, 'calloc', bytePointer, [
-            { kind: 'const-int', value: Math.max(slots.length, 1), type: i32Type },
-            { kind: 'const-int', value: 8, type: i32Type },
-        ]);
-        const table = castArrayValue(context, raw, vtableType);
-        slots.forEach((slot, i) =>
-        {
-            const implementation = slotImplementation(context, cls, slot);
-            if (!implementation)
-                return;
-            const functionPointer: LLVMIRType = { kind: 'ptr', to: { kind: 'function', returnType: implementation.returnType, parameters: implementation.parameters } };
-            const asBytes = context.nextSSA();
-            context.currentBlock!.instructions.push({
-                kind: 'cast', op: 'bitcast', result: asBytes,
-                value: { kind: 'var', name: implementation.name, type: functionPointer },
-                toType: bytePointer,
-            });
-            const entry = context.nextSSA();
-            context.currentBlock!.instructions.push({
-                kind: 'gep', result: entry, type: bytePointer, ptr: table,
-                indices: [{ kind: 'const-int', value: i, type: i32Type }],
-            });
-            context.currentBlock!.instructions.push({
-                kind: 'store',
-                value: { kind: 'ssa', name: asBytes, type: bytePointer },
-                ptr: { kind: 'ssa', name: entry, type: { kind: 'ptr', to: bytePointer } },
-            });
-        });
-        const structType = thisType.kind === 'ptr' ? thisType.to : undefined;
-        const field = context.nextSSA();
-        context.currentBlock!.instructions.push({
-            kind: 'gep', result: field, type: structType!, ptr: { kind: 'ssa', name: 'this', type: thisType },
-            indices: [{ kind: 'const-int', value: 0, type: i32Type }, { kind: 'const-int', value: 0, type: i32Type }],
-        });
-        context.currentBlock!.instructions.push({
-            kind: 'store', value: table,
-            ptr: { kind: 'ssa', name: field, type: { kind: 'ptr', to: vtableType } },
-        });
-        context.currentBlock!.instructions.push({ kind: 'ret' });
-    }
-    finally
-    {
-        context.currentBlock = outer;
-    }
 }
 
 /**

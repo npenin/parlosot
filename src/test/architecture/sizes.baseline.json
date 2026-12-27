@@ -5,7 +5,7 @@
  "src/compiler/llvm/plugins/parser/array-emit.ts": 706,
  "src/compiler/llvm/plugins/parser/call-emit.ts": 1624,
  "src/compiler/llvm/plugins/parser/member-emit.ts": 867,
- "src/compiler/llvm/plugins/statements/class-declaration-emit.ts": 556,
+ "src/compiler/llvm/plugins/statements/class-declaration-emit.ts": 554,
  "src/compiler/llvm/plugins/statements/plain-class.ts": 937,
  "src/compiler/llvm/plugins/string-usage.ts": 829,
  "src/compiler/llvm/plugins/type-inference/inferred-type.ts": 512,

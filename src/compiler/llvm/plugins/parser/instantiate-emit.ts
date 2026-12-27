@@ -18,6 +18,7 @@ import { argumentNode, isSpreadArgument, RestCollector } from './rest-arguments.
 import { slotCodeOf } from '../../array-kinds.js';
 import { concreteForSlot, convertArgument, convertResult, isSlotType, padArguments } from '../erasure.js';
 import { callBoxRuntime, isValuePointer, valuePointer, textArgument } from '../value-emit.js';
+import { storeMethodTable } from '../statements/method-table.js';
 import { ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { getSemanticType, lowerSemanticType } from '../type-inference/inferred-type.js';
 import type { ASTNoPhaseSupport, Located, LocatedASTNode, PipelineContext } from '../../../../index.js';
@@ -244,18 +245,9 @@ export class InstantiateEmitPlugin implements ILLVMEmitPlugin<Located & Instanti
 
         }
 
-        if (!plainClass && semanticClass(context, className)?.virtualSlots)
-        {
-            const initName = `${className}.__initvt`;
-            if (!ensureFunctionDeclared(context, initName))
-                context.module.functions.unshift({ kind: 'function', name: initName, returnType: llvmVoidType, parameters: [{ name: 'this', type: structPtrType }], blocks: [], linkage: 'external' });
-            context.currentBlock!.instructions.push({
-                kind: 'call',
-                func: { kind: 'var', name: initName, type: { kind: 'function', returnType: llvmVoidType, parameters: [{ name: 'this', type: structPtrType }] } },
-                args: [instanceValue],
-                type: llvmVoidType,
-            });
-        }
+        const instantiated = plainClass ? undefined : semanticClass(context, className);
+        if (instantiated?.virtualSlots)
+            storeMethodTable(context, instanceValue, className, instantiated, (callExpr.method as { writtenName?: string }).writtenName);
 
         const declaredConstructor = ensureFunctionDeclared(context, `${className}.constructor`) ?? context.module.functions.find(func => func.name === `${className}.constructor`);
         const argValues: LLVMIRValue[] = [instanceValue];

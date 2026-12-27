@@ -15,7 +15,8 @@ import { assignedNames, declareParameter } from './parameters.js';
 import { emitCapturedClass } from './captured-class.js';
 import { emitPlainClassSupport, ensureJSObjectRuntime, jsObjectStruct } from './plain-class.js';
 import { ensureArrayType } from '../parser/array-emit.js';
-import { emitVtableInit, semanticClass } from './vtable.js';
+import { emitMethodTable } from './method-table.js';
+import { semanticClass } from './vtable.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 import { isPointer } from '../../../../llvm-adapter/llvm-ir-ast.js';
 
@@ -537,10 +538,7 @@ export class ClassDeclarationEmitPlugin
                 (classDecl as { sourceName?: string }).sourceName ?? classDecl.name);
         }
         else if (semantic?.virtualSlots)
-            emitVtableInit(context, classDecl.name, semantic, {
-                kind: 'ptr',
-                to: thisStruct,
-            });
+            emitMethodTable(context, classDecl.name, semantic);
         // a clone of an imported generic class: every module that uses it defines it, the linker keeps one
         if ((classDecl as { sharedLinkage?: boolean }).sharedLinkage)
             shareDefinitions(context.module, `${classDecl.name}.`);
