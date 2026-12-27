@@ -1,0 +1,136 @@
+import { CallExpression, ConstantExpression, ParameterExpression } from '../../../parser/expressions/index.js';
+import { ExpressionType } from '../../../parser/expressions/expression-type.js';
+import type { ExpressionLite } from '../../../parser/expressions/expression.js';
+import { NATIVE_DIRECTIVE } from '../../../parser/string-cursor.js';
+import type { Located } from '../../../shared/extensions.js';
+import { isRuntimeSource } from '../../../shared/source-root.js';
+import { builtinValueOf, replacedMethods, templateOf } from '../../runtime-classes.js';
+import type { WrittenCall } from '../../semantic/plugins/type-inference/_written-call.js';
+import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
+import { anonymousFunction } from '../../semantic/plugins/type-inference/_anonymous-function.js';
+import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
+import type { Type } from '../../semantic/plugins/type-inference/_types.js';
+
+type Call = Located & CallExpression<any, any>;
+/** infers a node; gives the node that stands for it from then on */
+export type InferNode = (node: ExpressionLite) => ExpressionLite;
+type Noted = { writtenCall?: WrittenCall | undefined; compilerCall?: boolean };
+
+/** the built-in whose prototype gives a value of this type its methods, by the names the types have */
+const owners: Record<string, string> = { string: 'String', ECMAScriptString: 'String', number: 'Number', boolean: 'Boolean', symbol: 'Symbol', bigint: 'BigInt', TypedArray: 'Uint8Array' };
+/** (their typed calls go through a table of methods, method-table.ts) */
+const withTable = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
+
+function ownerOf(type: Type<any>): string | undefined
+{
+    if (type.kind === 'literal')
+        return ownerOf(type.parent as Type<any>);
+    const name = type.kind === 'primitive' ? type.name : type.kind === 'class' ? type.name : type.kind === 'typeRef' ? type.base?.kind === 'class' ? type.base.name : type.name : undefined;
+    const owner = name ? owners[templateOf(name)] ?? templateOf(name) : undefined;
+    return owner && !withTable.has(owner) && builtinValueOf(owner)?.prototype ? owner : undefined;
+}
+
+const nativeFiles = new WeakMap<object, boolean>();
+
+/** a file of the runtime, or one that says `'use native'`: its calls are those of the runtime's own functions */
+function isNativeFile(context: TypeInferenceContext<any>): boolean
+{
+    const parsed = context.executedPhases.parse as unknown as { sourceFileName?: string; sourceText?: string } | undefined;
+    if (!parsed)
+        return false;
+    let native = nativeFiles.get(parsed);
+    if (native === undefined)
+    {
+        const text = parsed.sourceText ?? '';
+        native = isRuntimeSource(parsed.sourceFileName ?? '') || text.includes('use native') && NATIVE_DIRECTIVE.exec(text) !== null;
+        nativeFiles.set(parsed, native);
+    }
+    return native;
+}
+
+/**
+ * Notes on `expression`, a call of a method of a built-in value, what the program wrote, before inference writes it with other functions: the backend then calls
+ * what the program put in the prototype, if it did. `receiverType` is the type of the receiver without `undefined`.
+ */
+export function noteWrittenCall(expression: Call, receiverType: Type<any> | undefined, isArrayLike: (type: Type<any>) => boolean, context: TypeInferenceContext<any>): void
+{
+    const noted = expression as unknown as Noted;
+    if (noted.writtenCall || noted.compilerCall || !receiverType || !replacedMethods() || expression.method.type !== ExpressionType.ConstantExpression)
+        return;
+    const method = (expression.method as ConstantExpression<string>).value;
+    if (typeof method !== 'string' || !isArrayLike(widen(receiverType) as Type<any>) && !ownerOf(receiverType) || isNativeFile(context))
+        return;
+    // `String.fromCharCode(..)`: a function of the built-in, not of its values
+    const source = expression.source as unknown as ExpressionLite | undefined;
+    if (source?.type === ExpressionType.ParameterExpression && builtinValueOf((source as ParameterExpression<any>).name))
+        return;
+    // (the copy of a generic class of the runtime is inferred with the file that uses it)
+    const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
+    if (file && isRuntimeSource(file))
+        return;
+    noted.writtenCall = { method, order: 'direct' };
+}
+
+/** `rewritten` stands for `expression`: the place in it of what was written */
+export function moveWrittenCall(expression: Call, rewritten: Call, order: WrittenCall['order']): void
+{
+    const written = (expression as unknown as Noted).writtenCall;
+    if (written)
+        (rewritten as unknown as Noted).writtenCall = { method: written.method, order };
+    else
+        (rewritten as unknown as Noted).compilerCall = true;
+}
+
+/** the arguments of `expression` are about to be replaced: keeps those the program wrote, constants and names, which can be evaluated again */
+export function keepWrittenArguments(expression: Call, infer: InferNode): void
+{
+    const written = (expression as unknown as Noted).writtenCall;
+    if (!written || written.order !== 'direct')
+        return;
+    written.order = 'kept';
+    written.arguments = (expression.arguments as unknown as ExpressionLite[]).map(argument => infer(copyOf(argument)));
+}
+
+/** the backend has no way to evaluate what was written once: the call is the one compiled here, whatever the program puts in the prototype */
+export function forgetWrittenCall(expression: Call): void
+{
+    delete (expression as unknown as Noted).writtenCall;
+}
+
+/** a call inference wrote, which the program did not */
+export function compilerCall<T extends object>(call: T): T
+{
+    (call as Noted).compilerCall = true;
+    return call;
+}
+
+export function isWrittenCall(expression: Call): boolean
+{
+    return !!(expression as unknown as Noted).writtenCall;
+}
+
+function copyOf(node: ExpressionLite): ExpressionLite
+{
+    const copy = node.type === ExpressionType.ConstantExpression ? new ConstantExpression((node as ConstantExpression<any>).value) : new ParameterExpression((node as ParameterExpression<any>).name);
+    return Object.assign(copy, { loc: (node as Partial<Located>).loc }) as unknown as ExpressionLite;
+}
+
+/** whether `node` can be evaluated a second time: a constant or a name */
+export function isRepeatable(node: ExpressionLite): boolean
+{
+    return node.type === ExpressionType.ConstantExpression || node.type === ExpressionType.ParameterExpression;
+}
+
+/**
+ * What `result` makes of the receiver, for a call the program wrote that is no call once compiled (`flag.toString()`): the call of a function that gives it,
+ * so that the backend finds the receiver. Without a noted call, `result` itself.
+ */
+export function asWrittenFunction(expression: Call, receiver: ExpressionLite, receiverType: Type<any>, result: (value: ExpressionLite) => ExpressionLite): ExpressionLite
+{
+    if (!isWrittenCall(expression))
+        return result(receiver);
+    const parameter = Object.assign(new ParameterExpression('$a'), { loc: expression.loc }) as unknown as ExpressionLite;
+    const call = Object.assign(new CallExpression(undefined as never, anonymousFunction(['$a'], widen(receiverType), result(parameter), expression.loc) as never, [receiver] as never, false), { loc: expression.loc }) as unknown as Call;
+    moveWrittenCall(expression, call, 'listed');
+    return call as unknown as ExpressionLite;
+}

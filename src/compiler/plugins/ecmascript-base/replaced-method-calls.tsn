@@ -1,0 +1,65 @@
+///<reference path="../../../llvm.d.ts" />
+
+// The calls typed code makes of a built-in method the program replaced (`xs.join()` after `Array.prototype.join = f`): what it gives must fit the type the code was compiled for.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { isMethodOf, methodsOf } from './builtin-method-names.js';
+import { ChangedMethods } from './changed-methods.js';
+import { TypeError } from './error.js';
+import { isMethodChanged } from './held-properties.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+function isReplaced(value: ptr, name: ptr): boolean
+{
+    const receiver = value as Value;
+    const method = ObjectRuntime.fromKey(name) as unknown as string;
+    return isMethodChanged(receiver, name, method, isMethodOf(method, methodsOf(receiver)));
+}
+
+/** `fits`: the kind of the result (`returnKindOf`, closure-types.ts), 16 more when it may be absent; 0 when the code does not read it, 7 for anything */
+function call(value: ptr, name: ptr, args: ptr, fits: number): JSValue
+{
+    // (kept as the box, and handed on as a slot: made a `ptr` it would be what it holds)
+    const result = AnyMembers.call(value as Value as any, name, args as any[]) as Value;
+    const mayBeAbsent = fits >= 16;
+    const kind = mayBeAbsent ? fits - 16 : fits;
+    const tag = Value.tagOf(result);
+    if (kind === 0 || kind === 7 || tag === kind || mayBeAbsent && (tag === 0 || tag === 9))
+        return result as JSValue;
+    // (12: a native object with no tag of its own; 6: an integer, which is a number)
+    if (kind === 6 && tag === 2 || kind === 12 && tag === 6 || kind === 4 && tag > 3)
+        return result as JSValue;
+    throw new TypeError("The method '" + (ObjectRuntime.fromKey(name) as unknown as string) + "' the program put in a built-in prototype returned " + kindName(tag) + ", this call needs " + kindName(kind));
+}
+
+function kindName(kind: number): string
+{
+    if (kind === 0)
+        return "undefined";
+    if (kind === 1)
+        return "a boolean";
+    if (kind === 2 || kind === 6)
+        return "a number";
+    if (kind === 3)
+        return "a string";
+    if (kind === 5)
+        return "a function";
+    if (kind === 8)
+        return "an array";
+    if (kind === 9)
+        return "null";
+    return "an object";
+}
+
+export class ReplacedMethodCalls
+{
+    static install(): void
+    {
+        ChangedMethods.setCalls(isReplaced, call);
+    }
+}

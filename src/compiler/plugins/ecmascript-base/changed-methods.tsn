@@ -33,8 +33,30 @@ function entryOf(object: ptr): WatchedPrototype
     return undefined as ptr as WatchedPrototype;
 }
 
+/** what a typed call needs once a method changed (replaced-method-calls.tsn): only a program with a prototype links it, so it is handed over */
+let asks: (value: ptr, name: ptr) => boolean;
+let calls: (value: ptr, name: ptr, args: ptr, fits: number) => JSValue;
+
 export class ChangedMethods
 {
+    static setCalls(isReplaced: (value: ptr, name: ptr) => boolean, call: (value: ptr, name: ptr, args: ptr, fits: number) => JSValue): void
+    {
+        asks = isReplaced;
+        calls = call;
+    }
+
+    /** whether the program changed the method `name` of `value`, a built-in: asked by a typed call once `builtinMethodsChanged` is set */
+    static isReplaced(value: ptr, name: ptr): boolean
+    {
+        return asks(value, name);
+    }
+
+    /** the call of the method the program put there; `fits`: what the typed code can take as its result (replaced-method-calls.tsn) */
+    static callReplaced(value: ptr, name: ptr, args: ptr, fits: number): JSValue
+    {
+        return calls(value, name, args, fits);
+    }
+
     /** `prototype` is a built-in one, complete: what happens to its properties from here on is the program's doing */
     static watch(prototype: ptr): void
     {

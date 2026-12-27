@@ -106,6 +106,10 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] SILENT WRONG RESULT: an `any` holding a text, given to a `number`, becomes `NaN` (`const v: any = "ab"; const n: number = v; console.log(n)`; Node prints `ab`), and given to a
   `number[]` it is a list of length 0 (2026-12-27).
 - [ ] `delete o.x` is read only as a statement: `const gone = delete o.x;` does not parse (2026-12-27).
+- [ ] A named function expression stored in a variable of the same name does not compile: `let named = function named() { return 1; };`, "Failed to emit the initializer of
+  variable" (2026-12-27; also as a default value). Nor does assigning to a function declaration (`function f() {} f = g;`, "Cannot assign to unknown variable 'f'").
+- [ ] What is absent prints as another value: `maybe?.indexOf(1)` without an array is `NaN` (Node: `undefined`), `/x/.exec("y")` is `undefined` (Node: `null`); `s.at(9)` is typed
+  `string`, not `string | undefined` (2026-12-27).
 - [x] Closures were called through a type that is not theirs (2026-12-23, `src/test/closure-signature.test.ts`): a call passed 6 arguments or more, the
   entry of a closure declared only its own. Undefined behaviour that native code survives; in WebAssembly every callback trapped (`null function or
   function signature mismatch`), and natively a parameter after the 6th (the 8th through `any`) that the call left out read garbage. Now one

@@ -2,7 +2,7 @@
 import { isFunction, isIdentifier, visit, type Node } from '../ast.js';
 import { classNameOf, isSole } from '../class-info.js';
 import type { Declarations } from '../declarations.js';
-import type { CallbackSignatures } from './callback-signatures.js';
+import { isHeldSearch, type CallbackSignatures } from './callback-signatures.js';
 import { countDeclarations } from './declared-names.js';
 import type { Diagnostics } from './diagnostics.js';
 import type { Locals } from './locals.js';
@@ -26,6 +26,13 @@ export class CallbackCheck
         const name = callee['name'] as string;
         const elements = callee['ownershipCallback'] as number[];
         const searched = callback?.['rewrittenFrom'] as string | undefined;
+        const given = node['arguments'][0] as Node | undefined;
+        if (given && isHeldSearch(given))
+            visit(given['arguments'], inner =>
+            {
+                if (isIdentifier(inner) && this.locals.of(inner))
+                    this.uses.touch(inner, 'read');
+            });
         if (callback && isFunction(callback))
         {
             const declared = countDeclarations(callback);

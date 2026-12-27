@@ -379,7 +379,7 @@
  "src/compiler/semantic/plugins/type-inference/call.ts 'Number' (runtime class)": 2,
  "src/compiler/semantic/plugins/type-inference/call.ts 'Object' (runtime class)": 2,
  "src/compiler/semantic/plugins/type-inference/call.ts 'Set' (runtime class)": 1,
- "src/compiler/semantic/plugins/type-inference/call.ts 'String' (runtime class)": 4,
+ "src/compiler/semantic/plugins/type-inference/call.ts 'String' (runtime class)": 3,
  "src/compiler/semantic/plugins/type-inference/call.ts 'Symbol' (runtime class)": 5,
  "src/compiler/semantic/plugins/type-inference/call.ts 'any' (type)": 8,
  "src/compiler/semantic/plugins/type-inference/call.ts 'boolean' (type)": 3,

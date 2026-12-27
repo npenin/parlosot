@@ -11,6 +11,7 @@ import { expandFunctionAlias } from '../../semantic/plugins/type-inference/call.
 import { anyType, stringType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { isRuntimeSource } from '../../../shared/source-root.js';
 import { stringReplacerName, stringReplacerType } from './string-replacer-type.js';
+import { moveWrittenCall } from './written-calls.js';
 
 /**
  * `s.replace(re, x)` / `replaceAll` / `split` / `search` / `match` / `matchAll` on a string, with a regex: the RegExp runtime does the work, `re.replace(s, x)`.
@@ -36,6 +37,7 @@ export function inferStringPatternCall(expression: Located & CallExpression<any,
     const loc = expression.loc;
     const rewritten = Object.assign(new CallExpression(pattern as never, Object.assign(new ConstantExpression(method === 'replaceAll' ? 'replace' : method), { loc }) as never,
         [receiver, ...(expression.arguments as unknown[]).slice(1)] as never, false), { loc });
+    moveWrittenCall(expression, rewritten, 'pattern');
     return inferRewritten(expression, rewritten, receiver, mayBeAbsent(receiverType), context, walker);
 }
 
@@ -83,6 +85,8 @@ function inferReplacerCall(expression: Located & CallExpression<any, any>, metho
     const rewritten = at(new CallExpression(source as never, at(new ConstantExpression(testedThere ? method + 'Of' : method)) as never, args as never, false)) as Located & CallExpression<any, any>;
     // (no import brings the class in: its module is compiled when this call is emitted)
     Object.assign(rewritten, { unimported: true });
+    if (!testedThere)
+        moveWrittenCall(expression, rewritten, 'listed');
     return inferRewritten(expression, rewritten, receiver, !testedThere && mayBeAbsent(receiverType), context, walker);
 }
 

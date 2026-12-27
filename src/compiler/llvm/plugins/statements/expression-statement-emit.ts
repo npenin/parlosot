@@ -6,6 +6,7 @@ import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { ExpressionStatement, Statement } from '../../../../parser/statements/index.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { PipelineContext } from '../../../../pipeline/types.js';
+import { noteUnread } from '../../../semantic/plugins/type-inference/_written-call.js';
 
 export class ExpressionStatementEmitPlugin
     extends LLVMEmitPlugin<Located & ExpressionStatement>
@@ -17,6 +18,7 @@ export class ExpressionStatementEmitPlugin
 
     emit(statement: Located & ExpressionStatement, context: LLVMCodeGenContext, walker: LLVMEmitPlugin): CompilerResult
     {
+        noteUnread(statement.expression);
         return walker.emit(statement.expression as Located & ExpressionLite, context, walker);
     }
 }

@@ -6,15 +6,17 @@ import type { Located } from '../../../shared/extensions.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { typesEqual } from '../../semantic/plugins/type-inference/_type-match.js';
-import { arrayElementOf, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
+import { arrayElementOf, booleanType, numberType, stringType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { flattenCallback } from './array-concat-calls.js';
+import { holdArgument } from './held-argument.js';
+import { compilerCall, forgetWrittenCall, isRepeatable, isWrittenCall, keepWrittenArguments, moveWrittenCall, type InferNode } from './written-calls.js';
 
 /**
  * The methods of an array that are written with another one (`xs.indexOf(v)` is `xs.findIndex(x => x === v)`): changes `expression` in place, before its method
  * is inferred. Gives the receiver the call has from then on, or why the call cannot be compiled.
  */
 export function rewriteArrayCall(expression: Located & CallExpression<any, any>, receiver: (Located & ExpressionLite) | undefined, isArrayLike: (type: Type<any>) => boolean,
-    context: TypeInferenceContext<any>): { receiver: (Located & ExpressionLite) | undefined } | { refused: string }
+    context: TypeInferenceContext<any>, infer: InferNode): { receiver: (Located & ExpressionLite) | undefined } | { refused: string }
 {
     let previous = receiver;
     // an array as text is its elements joined with commas. A tuple (`[3, 4]` written in place, or inside an unannotated
@@ -39,7 +41,10 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
         if (receiver.kind === 'tuple' || element?.kind === 'tuple')
             return { refused: 'cannot turn a tuple into text: give the array a type, as in `const a: number[][] = ..`' };
         if (joined === 'toString' && expression.arguments.length === 0 && isArrayLike(receiver))
+        {
+            keepWrittenArguments(expression, infer);
             (expression as { method: unknown }).method = Object.assign(new ConstantExpression('join'), { loc: expression.loc });
+        }
     }
     // `xs.indexOf(x)` / `xs.includes(x)` -> `xs.findIndex(v => v === x)` / `xs.some(v => v === x)`
     // `xs.join(sep)` -> `xs.reduce((a, v, i) => (i === 0 ? "" : a + sep) + v, "")`
@@ -59,7 +64,10 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
         {
             const loc = expression.loc;
             const at = <T extends object>(node: T): T => Object.assign(node, { loc });
-            const separator = expression.arguments[0] ?? at(new ConstantExpression(','));
+            const held = expression.arguments.length ? holdArgument(expression, infer, context) : undefined;
+            if (!held)
+                keepWrittenArguments(expression, infer);
+            const separator = held?.value ?? at(new ConstantExpression(','));
             const parameter = (name: string) => ({ name, type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc });
             // (as in a template, not as in a sum: an element is turned into text)
             const concat = (left: unknown, right: unknown) => Object.assign(at(new BinaryExpression(left as ExpressionLite, '+', right as ExpressionLite)), { isTemplate: true });
@@ -82,7 +90,7 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
                 exported: false, generic: undefined, loc,
             };
             (expression as { method: unknown }).method = Object.assign(Object.create(Object.getPrototypeOf(expression.method)), expression.method, { value: 'reduce' });
-            (expression as { arguments: unknown[] }).arguments = [lambda, at(new ConstantExpression(''))];
+            (expression as { arguments: unknown[] }).arguments = [held ? held.callback(lambda, [stringType as Type<any>, element, numberType as Type<any>]) : lambda, at(new ConstantExpression(''))];
         }
     }
     if (previous && expression.method.type === ExpressionType.ConstantExpression && expression.arguments.length === 1)
@@ -111,22 +119,21 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
             const identifier = (id: string) => at(new ParameterExpression(id)) as ExpressionLite;
             // `xs?.find(f)`: no array, no index (`$a?.findIndex(f) ?? -1`), so the miss branch is taken
             // (a `?.` anywhere in the receiver (`a?.b.items.find(f)`) short-circuits this call too)
-            let chained = false;
-            let link = previous as unknown as { optional?: boolean; source?: unknown } | undefined;
-            for (let depth = 0; link && depth < 12; depth++)
-            {
-                if (link.optional)
-                    chained = true;
-                link = link.source as typeof link;
-            }
-            const isOptional = mayBeAbsent || chained || !!(expression as { optional?: boolean }).optional;
-            const search = at(new CallExpression(identifier('$a') as any, at(new ConstantExpression('findIndex')) as any, [expression.arguments[0]! as never], isOptional));
+            const isOptional = mayBeAbsent || !!expression.optional || hasOptionalLink(previous);
+            // (the callback is a parameter too where the backend may need it: `xs.find(f)` when the program replaced `find`)
+            const callback = expression.arguments[0]! as ExpressionLite;
+            // (one that is evaluated for an absent array too: a function written in place or a name)
+            const listed = isWrittenCall(expression) && (!isOptional || (callback as { type?: string }).type === 'function-declaration' || isRepeatable(callback));
+            if (!listed)
+                forgetWrittenCall(expression);
+            const search = compilerCall(at(new CallExpression(identifier('$a') as any, at(new ConstantExpression('findIndex')) as any, [(listed ? identifier('$f') : callback) as never], isOptional)));
             const index = isOptional
                 ? at(new TernaryExpression(search as ExpressionLite, TernaryOperator.Question, search as ExpressionLite, at(new ConstantExpression(-1)) as ExpressionLite))
                 : search;
             const lambda = {
                 type: 'function-declaration', name: 'anonymous<' + crypto.randomUUID() + '>', isAsync: false, returnType: undefined,
-                parameters: [{ name: '$a', type: 'parameter-declaration', declaredType: arrayish, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc }],
+                parameters: (listed ? [['$a', arrayish], ['$f', searchCallback(arrayElementOf(arrayish))]] as const : [['$a', arrayish]] as const)
+                    .map(([name, declaredType]) => ({ name, type: 'parameter-declaration', declaredType, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc })),
                 body: {
                     statementKind: 'block', loc, statements: [
                         { statementKind: 'variable-declaration', name: '$i', mutable: false, optional: false, exported: false, declaredType: undefined, initializer: index, loc },
@@ -146,22 +153,25 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
             Object.assign(lambda, { rewrittenFrom: 'find' });
             (expression as { source: unknown }).source = undefined;
             (expression as { method: unknown }).method = lambda;
-            (expression as { arguments: unknown[] }).arguments = [previous];
+            (expression as { arguments: unknown[] }).arguments = listed ? [previous, callback] : [previous];
+            if (listed)
+                moveWrittenCall(expression, expression, 'listed');
             previous = undefined;
         }
         if (isArray && (name === 'indexOf' || name === 'includes'))
         {
             const loc = expression.loc;
+            const held = holdArgument(expression, infer, context);
             const lambda = {
                 type: 'function-declaration', name: 'anonymous<' + crypto.randomUUID() + '>', isAsync: false, returnType: undefined,
                 parameters: [{ name: '$v', type: 'parameter-declaration', declaredType: undefined, mutable: true, optional: false, exported: false, rest: false, initializer: undefined, loc }],
-                body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: { type: 'binary', operator: '===', left: new ParameterExpression('$v'), right: expression.arguments[0], loc } }] },
+                body: { statementKind: 'block', loc, statements: [{ statementKind: 'return', loc, value: { type: 'binary', operator: '===', left: new ParameterExpression('$v'), right: held.value, loc } }] },
                 exported: false, generic: undefined, loc,
                 // (only compares: the ownership checks let it see what is searched for)
                 rewrittenFrom: name,
             };
             (expression as { method: unknown }).method = Object.assign(Object.create(Object.getPrototypeOf(expression.method)), expression.method, { value: name === 'indexOf' ? 'findIndex' : 'some' });
-            (expression as { arguments: unknown[] }).arguments = [lambda];
+            (expression as { arguments: unknown[] }).arguments = [held.callback(lambda, [arrayElementOf(arrayish)])];
         }
     }
     // `xs.flat()` -> `xs.flatMap(v => v)`, an element that is no array being wrapped in one
@@ -171,6 +181,7 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
         const array = widen(context.getType(previous as ExpressionLite) ?? unknownType) as Type<any>;
         if (isArrayLike(array))
         {
+            keepWrittenArguments(expression, infer);
             (expression as { method: unknown }).method = Object.assign(Object.create(Object.getPrototypeOf(expression.method)), expression.method, { value: 'flatMap' });
             (expression as { arguments: unknown[] }).arguments = [flattenCallback(arrayElementOf(array), isArrayLike, expression.loc)];
         }
@@ -182,4 +193,23 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
 function oneOf(type: Type<any>): Type<any>
 {
     return type.kind === 'union' && type.members.length && type.members.every(member => typesEqual(member, type.members[0]!)) ? type.members[0]! : type;
+}
+
+/** a `?.` in what the call is reached through (`a?.b.items`) */
+function hasOptionalLink(receiver: ExpressionLite | undefined): boolean
+{
+    let link = receiver as unknown as { optional?: boolean; source?: unknown } | undefined;
+    for (let depth = 0; link && depth < 12; depth++)
+    {
+        if (link.optional)
+            return true;
+        link = link.source as typeof link;
+    }
+    return false;
+}
+
+function searchCallback(element: Type<any> | undefined): Type<any>
+{
+    const parameter = (name: string, type: Type<any>) => ({ name, type, optional: false, rest: false });
+    return { kind: 'function', parameters: [parameter('value', element ?? unknownType as Type<any>), parameter('index', numberType as Type<any>)], returnType: booleanType } as Type<any>;
 }

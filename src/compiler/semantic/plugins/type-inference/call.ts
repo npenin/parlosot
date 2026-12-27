@@ -22,7 +22,9 @@ import { ECMAScriptStringMarker, ecmascriptStringType } from '../../../plugins/e
 import { NumberRuntimeMarker, numberRuntimeType } from '../../../plugins/ecmascript-base/number-runtime.js';
 import { typeRuntimeReceiver } from '../../../plugins/ecmascript-base/runtime-receivers.js';
 import { inferArrayConcat } from '../../../plugins/ecmascript-base/array-concat-calls.js';
+import { textComparator } from '../../../plugins/ecmascript-base/array-sort-calls.js';
 import { rewriteArrayCall } from '../../../plugins/ecmascript-base/array-rewrites.js';
+import { asWrittenFunction, keepWrittenArguments, moveWrittenCall, noteWrittenCall } from '../../../plugins/ecmascript-base/written-calls.js';
 import { inferStringPatternCall } from '../../../plugins/ecmascript-base/string-pattern-calls.js';
 import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
@@ -65,29 +67,6 @@ function objectForEnum(call: Located & CallExpression<any, any>, context: TypeIn
     const options = (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options;
     const [statement] = parseTemplate(options, `({ ${[...names, ...values].join(', ')} });`);
     call.arguments[0] = statement!['expression'] as never;
-}
-
-/** the comparator of `sort()` without argument */
-function textComparator(loc: Located['loc']): unknown
-{
-    const at = <T extends object>(node: T): T => Object.assign(node, { loc });
-    const text = (name: string) => at({ type: ExpressionType.CallExpression, arguments: [at(new ParameterExpression(name))], optional: false, method: at(new ParameterExpression('String')) });
-    const receiver = at({ type: ExpressionType.ConstantExpression, value: ECMAScriptStringMarker });
-    // typed like the calls operators synthesize (see `synthesizedType` above)
-    const compare = at({
-        type: ExpressionType.CallExpression, arguments: [text('$x'), text('$y')], optional: false, synthesizedType: numberType,
-        source: receiver,
-        method: at({ type: ExpressionType.ConstantExpression, value: 'compare' }),
-    });
-    return at({
-        type: 'function-declaration',
-        name: `anonymous<${crypto.randomUUID()}>`,
-        isAsync: false,
-        parameters: ['$x', '$y'].map(name => ({ name, optional: false, rest: false, declaredType: undefined, loc })),
-        returnType: undefined,
-        body: at({ statementKind: 'block', statements: [at({ statementKind: 'return', value: compare })] }),
-        exported: false,
-    });
 }
 
 /** `sizeof<T>()` and `offsetof<T>("field")`: compile-time constants over the layout of a native class */
@@ -373,10 +352,14 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     context.setType(expression, plainType as Type<any>);
                     return context;
                 }
+                noteWrittenCall(expression, plainType, isArrayLike, context);
                 // `a.sort()` sorts by the text of the elements: `a.sort((x, y) => ECMAScriptString.compare(String(x), String(y)))`
                 if (expression.arguments.length === 0 && plainType && isArrayLike(plainType)
                     && expression.method.type === ExpressionType.ConstantExpression && (expression.method as ConstantExpression<string>).value === 'sort')
+                {
+                    keepWrittenArguments(expression, node => node);
                     (expression.arguments as unknown[]).push(textComparator(expression.loc));
+                }
                 // `s.replace(re, x)`, `s.split(re)`, `s.replace(p, f)`, ..: a string method given a regex or a function
                 const patternCall = previous ? inferStringPatternCall(expression, previous, receiverType, plainType, context, walker) : undefined;
                 if (patternCall)
@@ -398,8 +381,8 @@ export class TypeInferenceCallExpressionWalkerPlugin
                         || plainType.kind === 'native' && (plainType.native as { kind: string }).kind === 'i1'))
                 {
                     const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
-                    const chosen = at(new TernaryExpression(previous as never, TernaryOperator.Question,
-                        at(new ConstantExpression('true')) as never, at(new ConstantExpression('false')) as never));
+                    const chosen = asWrittenFunction(expression, previous as ExpressionLite, plainType as Type<any>, value => at(new TernaryExpression(value as never, TernaryOperator.Question,
+                        at(new ConstantExpression('true')) as never, at(new ConstantExpression('false')) as never)) as unknown as ExpressionLite);
                     const chosenResult = walker.inferType(chosen as unknown as LocatedASTNode, context, walker);
                     augmentResults(context, chosenResult);
                     return context.pass((chosenResult.output ?? chosen) as any) as any;
@@ -415,6 +398,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     const marker = { type: ExpressionType.ConstantExpression, value: NumberRuntimeMarker, loc: expression.loc } as unknown as Located & ExpressionLite;
                     context.setType(marker, numberRuntimeType as Type<any>);
                     (expression as { arguments: unknown[] }).arguments = [previous, ...expression.arguments];
+                    moveWrittenCall(expression, expression, 'listed');
                     // `n.toString(16)`
                     if (!isToString)
                         expression.method = Object.assign(new ConstantExpression('toStringRadix'), { loc: expression.loc }) as never;
@@ -429,7 +413,12 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (method)
                     return method;
             }
-            const rewritten = rewriteArrayCall(expression, previous, isArrayLike, context);
+            const rewritten = rewriteArrayCall(expression, previous, isArrayLike, context, node =>
+            {
+                const inferred = walker.inferType(node as LocatedASTNode, context, walker);
+                augmentResults(context, inferred);
+                return (inferred.output ?? node) as ExpressionLite;
+            });
             if ('refused' in rewritten)
                 return context.reportRecoverableError(rewritten.refused, expression.loc);
             previous = rewritten.receiver;

@@ -253,6 +253,28 @@ export function prototypeFunctions(): PrototypeFunctions | undefined
     return registeredPrototypeFunctions;
 }
 
+/** what a typed call of a built-in method tests: `changed`, a boolean global of a runtime module, then two static functions of it */
+export interface ReplacedMethods
+{
+    changed: string;
+    isReplaced: string;
+    call: string;
+}
+
+let registeredReplacedMethods: ReplacedMethods | undefined;
+
+/** typed calls of the methods of a registered prototype see a method the program replaced there */
+export function registerReplacedMethods(modulePath: string, functions: ReplacedMethods): void
+{
+    registerRuntimeModule(functions.call.split('.')[0]!, modulePath);
+    registeredReplacedMethods = functions;
+}
+
+export function replacedMethods(): ReplacedMethods | undefined
+{
+    return registeredReplacedMethods;
+}
+
 const builtinMembers = new Map<string, string>();
 
 /** `x.<property>`, where `x` is no plain object the program declared, is `functionName(x)` (`constructor`) */

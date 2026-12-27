@@ -13,6 +13,7 @@ import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javas
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { typesEqual } from '../../semantic/plugins/type-inference/_type-match.js';
 import { anyType, arrayElementOf, type Type } from '../../semantic/plugins/type-inference/_types.js';
+import { compilerCall, moveWrittenCall } from './written-calls.js';
 
 type IsArray = (type: Type<any>) => boolean;
 
@@ -61,8 +62,9 @@ function inferOnAny(expression: Located & CallExpression<any, any>, receiver: Lo
 {
     const at = <T extends object>(node: T): T => Object.assign(node, { loc: expression.loc });
     const names = (expression.arguments as unknown[]).map((_, i) => '$' + i);
-    const call = at(new CallExpression(at(new ParameterExpression('$a')) as never, expression.method as never, names.map(name => at(new ParameterExpression(name))) as never, !!expression.optional));
+    const call = compilerCall(at(new CallExpression(at(new ParameterExpression('$a')) as never, expression.method as never, names.map(name => at(new ParameterExpression(name))) as never, !!expression.optional)));
     const rewritten = at(new CallExpression(undefined as never, anonymousFunction(['$a', ...names], anyType, call, expression.loc) as never, [receiver, ...(expression.arguments as unknown[])] as never, false));
+    moveWrittenCall(expression, rewritten as Located & CallExpression<any, any>, 'listed');
     const result = walker.inferType(rewritten as unknown as LocatedASTNode, context, walker);
     augmentResults(context, result);
     return context.pass((result.output ?? rewritten) as any) as any;

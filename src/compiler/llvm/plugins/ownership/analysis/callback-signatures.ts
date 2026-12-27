@@ -2,6 +2,12 @@
 import { isFunction, isIdentifier, memberName, visit, type Node } from '../ast.js';
 import { classNameOf, isSole, type ClassInfo, type Method } from '../class-info.js';
 
+/** `xs.indexOf(f())`: the callback is what a function given the argument returns (held-argument.ts) */
+export function isHeldSearch(node: Node): boolean
+{
+    return node['type'] === 'call' && !!node['rewrittenFrom'] && isFunction(node['method']);
+}
+
 export class CallbackSignatures
 {
     private readonly methods = new WeakMap<Node, Method>();
@@ -12,7 +18,10 @@ export class CallbackSignatures
     callbackOf(node: Node): Node | undefined
     {
         if (node['method']?.['rewrittenFrom'] !== 'find')
-            return node['arguments'][0];
+        {
+            const given = node['arguments'][0] as Node | undefined;
+            return given && isHeldSearch(given) ? given['method']['body']['statements'][0]['value'] as Node : given;
+        }
         let callback: Node | undefined;
         visit(node['method']['body'], inner =>
         {

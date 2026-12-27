@@ -10,7 +10,7 @@ import { withPresets, type ExtensionPreset, type PresetEntry } from './presets.j
 import { Int32EmitPlugin } from '../compiler/llvm/plugins/parser/int32-emit.js';
 import { StringLiteralEmitPlugin } from '../compiler/llvm/plugins/parser/string-emit.js';
 import { IdentifierEmitPlugin } from '../compiler/llvm/plugins/parser/identifier-emit.js';
-import { CallEmitPlugin } from '../compiler/llvm/plugins/parser/call-emit.js';
+import { ReplaceableCallEmitPlugin } from '../compiler/llvm/plugins/parser/replaceable-call-emit.js';
 import { InstantiateEmitPlugin } from '../compiler/llvm/plugins/parser/instantiate-emit.js';
 import { ObjectLiteralEmitPlugin } from '../compiler/llvm/plugins/parser/object-literal-emit.js';
 import { ArrayEmitPlugin } from '../compiler/llvm/plugins/parser/array-emit.js';
@@ -97,7 +97,7 @@ import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerBuiltinMember, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerBuiltinMember, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerReplacedMethods, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 import { registerStructuralClass } from '../compiler/structural-classes.js';
 import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.js';
 
@@ -174,6 +174,7 @@ for (const name of ['ArrayBuffer', ...typedArrayNames])
     registerBuiltinPrototype(name, runtimeSource('prototype-typed-arrays.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
+registerReplacedMethods(runtimeSource('changed-methods.tsn'), { changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));
@@ -391,7 +392,7 @@ function createEmitPlugins(preset: ExtensionPreset)
         withPresets(new BreakStatementEmitPlugin(), PRESET_FULL),
         withPresets(new ContinueStatementEmitPlugin(), PRESET_FULL),
 
-        withPresets(new CallEmitPlugin(), PRESET_FULL),
+        withPresets(new ReplaceableCallEmitPlugin(), PRESET_FULL),
         withPresets(new InstantiateEmitPlugin(), PRESET_FULL),
         withPresets(new ArrayEmitPlugin(), PRESET_FULL),
         withPresets(new ObjectLiteralEmitPlugin(), PRESET_FULL),

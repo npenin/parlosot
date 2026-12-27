@@ -6,10 +6,12 @@
 // uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
+import { arrayMethods, isMethodOf, numberMethods, stringMethods } from './builtin-method-names.js';
 import { ChangedMethods } from './changed-methods.js';
 import { JSObject } from './js-object.js';
 import { InstanceTests } from './instance-tests.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { ReplacedMethodCalls } from './replaced-method-calls.js';
 import { Symbol, Value, SlotValues } from './value.js';
 
 /** the argument `index` of a call, `undefined` past the last */
@@ -30,11 +32,15 @@ export function textGiven(args: any[], index: number): string
     return Value.toString(SlotValues.argument(args, index));
 }
 
-/** (a name the prototype gets hides the one it inherits: `Uint8Array.prototype.at = f`; a name nothing has is no change) */
+/**
+ * (a name the prototype gets hides the one it inherits: `Uint8Array.prototype.at = f`; a name nothing has is no change, but `flat`, which typed code can call
+ * and the prototype object does not have, is one)
+ */
 function noteChange(object: JSObject, key: ptr): void
 {
-    if (object.has(key))
-        ChangedMethods.note(object as ptr, ObjectRuntime.fromKey(key) as unknown as string);
+    const name = ObjectRuntime.fromKey(key) as unknown as string;
+    if (object.has(key) || isMethodOf(name, arrayMethods) || isMethodOf(name, stringMethods) || isMethodOf(name, numberMethods))
+        ChangedMethods.note(object as ptr, name);
 }
 
 export class Intrinsics
@@ -84,6 +90,7 @@ export class Intrinsics
     {
         const object = Value.toPointer(made as Value) as JSObject;
         ChangedMethods.watch(object as ptr);
+        ReplacedMethodCalls.install();
         JSObject.makeExotic(object, undefined,
             (key: ptr, value: JSValue): boolean =>
             {
