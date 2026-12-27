@@ -267,6 +267,17 @@ export native class Map<K, V>
     {
         return this.pairs() as ptr as [K, V][];
     }
+
+    /**
+     * Fills a map just made, which nothing has searched or walked, with a key it does not have. What the runtime itself adds goes through here:
+     * `set` may be the one of the program. (Last: collection-tables.tsn knows the order of the others.)
+     */
+    __append(key: K, value: V): void
+    {
+        this.keySlots.push(key as JSValue);
+        this.valueSlots.push(value as JSValue);
+        this.size = this.size + 1;
+    }
 }
 
 export native class Set<T>
@@ -318,7 +329,7 @@ export native class Set<T>
         return this.find(value);
     }
 
-    private find(value: T): number
+    find(value: T): number
     {
         // a few entries are quicker to scan
         if (this.size > 8)
@@ -464,11 +475,23 @@ export native class Set<T>
         result.kind = this.kind;
         result.valueShape = this.valueShape;
         for (let i = 0; i < this.size; i++)
-            result.add(this.valueSlots[i] as T);
+            result.__append(this.valueSlots[i] as T);
         const others = other.values().toArray();
         for (let i = 0; i < others.length; i++)
-            result.add(others[i] as T);
+            if (result.find(others[i] as T) < 0)
+                result.__append(others[i] as T);
         return result;
+    }
+
+    /** a value that is not there yet, as in `Map` (`add` does the same, written out: a call there costs 3% of a loop that adds) */
+    __append(value: T): void
+    {
+        this.valueSlots.push(value as JSValue);
+        if (this.index)
+            this.index.add(value as JSValue, this.size as u32, this.kind);
+        this.size = this.size + 1;
+        if (this.order)
+            EntryOrder.added(this.order);
     }
 }
 

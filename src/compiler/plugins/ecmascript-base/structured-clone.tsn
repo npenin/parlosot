@@ -6,50 +6,69 @@ import { Date } from './date.js';
  */
 export function structuredClone<T>(value: T): T
 {
-    return copyValue(value, new Map<unknown, unknown>()) as T;
+    return copyValue(value, new Copies()) as T;
 }
 
-function copyValue(value: unknown, memo: Map<unknown, unknown>): unknown
+/** the copy of each object met so far. (Methods of `Map` and `Set` the program may replace are not called here.) */
+class Copies
+{
+    private originals = new Set<unknown>();
+    private copies: unknown[] = [];
+
+    of(original: unknown): unknown
+    {
+        const at = this.originals.find(original);
+        return at < 0 ? undefined : this.copies[at];
+    }
+
+    add(original: unknown, copy: unknown): void
+    {
+        this.originals.__append(original);
+        this.copies.push(copy);
+    }
+}
+
+function copyValue(value: unknown, memo: Copies): unknown
 {
     if (typeof value === 'function')
         throw new Error('DataCloneError: a function cannot be cloned');
     if (value === null || typeof value !== 'object')
         return value;
-    const known = memo.get(value);
+    const known = memo.of(value);
     if (known !== undefined)
         return known;
     if (value instanceof Map)
     {
         const copy = new Map<unknown, unknown>();
-        memo.set(value, copy);
+        memo.add(value, copy);
         for (const [key, entry] of value)
-            copy.set(copyValue(key, memo), copyValue(entry, memo));
+            copy.__append(copyValue(key, memo), copyValue(entry, memo));
         return copy;
     }
     if (value instanceof Set)
     {
         const copy = new Set<unknown>();
-        memo.set(value, copy);
+        memo.add(value, copy);
         for (const item of value)
-            copy.add(copyValue(item, memo));
+            copy.__append(copyValue(item, memo));
         return copy;
     }
     if (value instanceof Date)
     {
         const copy = new Date(value.getTime());
-        memo.set(value, copy);
+        memo.add(value, copy);
         return copy;
     }
     if (Array.isArray(value))
     {
         const copy: unknown[] = [];
-        memo.set(value, copy);
+        memo.add(value, copy);
         for (const item of value)
             copy.push(copyValue(item, memo));
         return copy;
     }
     const copy: Record<string, unknown> = {};
-    memo.set(value, copy);
+    memo.add(value, copy);
     for (const [key, entry] of Object.entries(value))
         copy[key] = copyValue(entry, memo);
     return copy;

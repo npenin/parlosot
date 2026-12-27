@@ -85,4 +85,23 @@ export function probe(m: Map<string, number>): string
     const maybe = (there: boolean): Map<string, number> | undefined => there ? new Map<string, number>([["k", 1]]) : undefined;
     M.get = function (): any { log = log + "g"; return 8; }; M.delete = function (): any { log = log + "d"; return true; };
     console.log(maybe(true)?.get("k"), maybe(true)?.delete("k"), log, maybe(false)?.get("k") === 8, maybe(false)?.delete("k") === true, log);`), ['8 true gd false false gd']));
+
+    it('the runtime does not call them for its own work, and a constructor does', () => assert.deepStrictEqual(runProgram(`
+export function main(): i32
+{
+    let log = "";
+    const s = new Set<number>([1, 2]); const t = new Set<number>([2, 3]); const m = new Map<string, number>([["a", 1]]);
+    for (const [prototype, name] of [[Set.prototype, "add"], [Set.prototype, "has"], [Map.prototype, "set"], [Map.prototype, "get"], [Map.prototype, "has"]] as [any, string][])
+    {
+        const original = prototype[name];
+        prototype[name] = function (...given: any[]): any { log = log + name + " "; return original.apply(this, given); };
+    }
+    const joined = s.union(t);
+    const copy = structuredClone({ a: s, b: s }); const copied = structuredClone(m);
+    console.log(log === "", joined.size, copy.a === copy.b, copy.a.size, copied.size);
+    new Set<number>([5]); new Map<string, number>([["q", 1]]);
+    console.log(log);
+    return 0 as i32;
+}
+`).trimEnd().split('\n').map(line => line.trimEnd()), ['true 3 true 2 1', 'add set']));
 });
