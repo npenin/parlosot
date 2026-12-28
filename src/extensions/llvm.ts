@@ -113,6 +113,7 @@ registerRuntimeModule('Symbol', runtimeSource('value.tsn'));
 registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
 registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
+registerRuntimeModule('CalledMember', runtimeSource('called-member.tsn'));
 registerRuntimeModule('AnyIteration', runtimeSource('any-iteration.tsn'));
 registerRuntimeModule('ReplacedIteration', runtimeSource('replaced-iteration.tsn'));
 registerRuntimeModule('TypedArraySource', runtimeSource('typed-array-source.tsn'));

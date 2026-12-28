@@ -1,0 +1,35 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { Error } from './error.js';
+import { ECMAScriptString } from './string.js';
+import { MemberCall } from './member-call.js';
+import { Value } from './value.js';
+
+/** the function behind what `o[key]` read, for the call `o[key](args)`: a TypeError when it is none. A module of its own: only programs with such a call link it */
+export class CalledMember
+{
+    static byKey(value: any, key: any): ptr
+    {
+        if (Value.tagOf(value as Value) !== 5)
+            throw MemberCall.notAFunction(nameOf(key as Value));
+        // (a function is in its box as its own address)
+        return value as Value as ptr;
+    }
+
+    /** the same with a key known to be a string, which needs no box */
+    static byText(value: any, key: string): ptr
+    {
+        if (Value.tagOf(value as Value) !== 5)
+            throw MemberCall.notAFunction(key);
+        return value as Value as ptr;
+    }
+}
+
+/** (The text of an object is not asked for: its `toString` ran once already, to read the member.) */
+function nameOf(key: Value): string
+{
+    const tag = Value.tagOf(key);
+    return tag === 4 || tag === 5 || tag === 6 || tag === 8 ? "the member" : Value.toString(key);
+}

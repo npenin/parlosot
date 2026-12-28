@@ -489,6 +489,11 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A `[key, value]` literal inside another literal (`new Map<string, RegExp>([["k", /a/]])`) is the tuple declared there: each position is stored as it
     is read (2026-12-25, `src/test/selfhost/nested-tuple-literals.test.ts`).
   - [x] Labels in a tuple type (`[name: string, value: number][]`) are read and left out (2026-12-28, `src/test/selfhost/labelled-tuples.test.ts`).
+  - [x] `o[key](args)` that finds no function throws a `TypeError` after its arguments, as `o.name(args)` does (2026-12-28, `computed-call-missing.test.ts`); it gave `undefined`.
+    `o[key]?.()` gives `undefined` only when nothing is there, `o?.[key]()` skips an absent object. So a method JavaScript has but that cannot be read as a value yet
+    (`r[Symbol.match]('abc')`, `m[k]()` on a native object held as an `any`) throws now too: it will work with the methods read as values.
+  - [ ] Seen on the way, older: `o.name?.(x)` with `o: any` throws "name is not a function" where nothing is there (`o[key]?.(x)` is right); `o?.[key]?.(x)` does not compile;
+    `r[key](x)` on a variable typed as a native object does not compile ("only supported on plain objects").
   - [ ] A cast that says something false about a native object is not checked: `map.values() as unknown as number[]` and `/a/ as unknown as number[]` are read as an array,
     which stops the program or gives wrong elements (JavaScript walks the first and throws on the second). It should be a `TypeError` where the value is no array.
   - [ ] Found with it, older: `type P = [string, number]; const p: P = ['a', 1]` gives IR that `llc` refuses (the tuple written at the variable, or in an array,

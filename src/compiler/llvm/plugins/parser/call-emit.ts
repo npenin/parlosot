@@ -347,7 +347,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         // `a.m?.(x)` on a plain object: the method may be missing (a property read, not a call target known at compile time)
         const testsCallee = !!(expression as { optionalCallee?: boolean }).optionalCallee && !!expression.source && !!present
             && source.type.kind === 'ptr' && source.type.to.kind === 'struct' && source.type.to.name === 'class.JSObject'
-            && typeof calleeName(expression) === 'string';
+            && (expression.method as { type?: string }).type === 'const' && typeof calleeName(expression) === 'string';
         if (testsCallee)
         {
             const calleeLabel = context.nextLabel('optcall_callee');
@@ -399,7 +399,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return this.emitOptionalCall(expression, context, walker);
         // `o[key](args)`: the callee is looked up by a name computed at run time (the runtime's dynamic call)
         if (expression.source && !['const'].includes((expression.method as { type?: string }).type ?? '') && (expression.method as { type?: string }).type !== 'function-declaration')
-            return emitDynamicCall(expression, context, walker);
+            return expression.optional && !expression.optionalCallee ? this.emitOptionalCall(expression, context, walker) : emitDynamicCall(expression, context, walker);
         if (expression.optional && (expression.source || (expression.method as { type?: string }).type === 'param'))
             return this.emitOptionalCall(expression, context, walker);
         if (!expression.source && (expression.method as { type?: string; name?: unknown }).type === 'param' && (expression.method as { name?: unknown }).name === 'bitcast'
