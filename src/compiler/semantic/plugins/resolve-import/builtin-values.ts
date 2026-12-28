@@ -26,7 +26,8 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
     const values: { aliasedPrototype?: boolean }[] = [];
     let readsPrototype = false;
     let namesPrototype = false;
-    const copied = new Set<object>();
+    let asksPrototype = false;
+    const functions = replacedMethods();
     /** `asValue`: whether the node stands where its value is used */
     const scan = (value: unknown, asValue: boolean): void =>
     {
@@ -68,15 +69,9 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
             if (read)
                 node.builtinRead = read;
         }
-        // `Object.getPrototypeOf(x)`: the prototype of a built-in, named by no one. (`Object.create(Object.getPrototypeOf(x))` makes an object of its own.)
-        const functions = replacedMethods();
-        const called = node as { method?: { value?: unknown }; arguments?: unknown };
-        if (functions && node.type === ExpressionType.CallExpression && called.method?.value === functions.copiedBy && Array.isArray(called.arguments))
-            for (const argument of called.arguments as { method?: { value?: unknown } }[])
-                if (argument?.method?.value === functions.reachedBy)
-                    copied.add(argument);
-        if (functions && !copied.has(value) && (called.method?.value === functions.reachedBy || node.member?.value === functions.reachedBy))
-            namesPrototype = true;
+        const called = node as { method?: { value?: unknown } };
+        if (functions && (called.method?.value === functions.reachedBy || node.member?.value === functions.reachedBy))
+            asksPrototype = true;
         // an operator that takes a type on its right (`x instanceof Object`): inference may replace the reference by the type, so the name is kept
         // (the parser gives some names as the global type itself, which has none)
         const type = (node as { right?: { kind?: string; name?: unknown } }).right;
@@ -103,6 +98,6 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
     if (readsPrototype)
         for (const node of values)
             node.aliasedPrototype = true;
-    if (namesPrototype || readsPrototype && values.length > 0)
+    if (namesPrototype || readsPrototype && values.length > 0 || asksPrototype && functions!.mayHold(program, marked))
         notePrototypeUse(modules);
 }
