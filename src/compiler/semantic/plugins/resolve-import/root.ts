@@ -11,6 +11,7 @@ import { declareExport, declareExportWithImports, importedDeclarationResolver, s
 import { registerClassModule } from '../type-inference/_inheritance.js';
 import { nameParsedModule } from './parsed-module.js';
 import { qualifyImportedClasses } from './_qualify-classes.js';
+import { exportingModule } from './exporting-module.js';
 import { runtimeDirectory, runtimeFile, runtimeUrl, fileUrlToPath } from '../../../../shared/source-root.js';
 import path from 'node:path';
 import { platform } from 'node:os';
@@ -498,13 +499,7 @@ export class ImportResolverAnalyzer
         }
         // (the modules are parsed now, and each named its own classes then: what this module imports is named the same way)
         qualifyImportedClasses(node, context.baseDir ?? process.cwd(), (from, baseDir) =>
-        {
-            if (isExternalModule(from, context.options))
-                return undefined;
-            const resolved = resolveImportPath(from, baseDir);
-            const program = context.options.compiledModules?.get(resolved)?.output?.program;
-            return program ? { program, dir: path.dirname(resolved) } : undefined;
-        });
+            isExternalModule(from, context.options) ? undefined : exportingModule(resolveImportPath(from, baseDir), context.options));
 
         if (!context.success)
             return context;

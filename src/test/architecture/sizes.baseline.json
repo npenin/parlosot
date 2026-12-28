@@ -14,7 +14,7 @@
  "src/compiler/plugins/ecmascript-base/object-runtime.tsn": 680,
  "src/compiler/plugins/ecmascript-base/string.ts": 861,
  "src/compiler/plugins/ecmascript-base/value.tsn": 1028,
- "src/compiler/semantic/plugins/resolve-import/root.ts": 625,
+ "src/compiler/semantic/plugins/resolve-import/root.ts": 620,
  "src/compiler/semantic/plugins/type-inference.ts": 887,
  "src/compiler/semantic/plugins/type-inference/_declare.ts": 633,
  "src/compiler/semantic/plugins/type-inference/_implicit-casts.ts": 629,
