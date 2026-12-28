@@ -426,15 +426,23 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] The calls JavaScript makes that are not written see it too (2026-12-28), in a program that reaches a built-in prototype: `for..of`, `...x`, `const [a] = x`,
     `Array.from(x)`, `new Set(x)`, `new Map(x)`, templates, `String(x)`, `+` and `join`, on values of a known type and on an `any`. In `.ts` and `.tsn` an element that does not fit the
     type is a `TypeError`; `.js` takes whatever the iterator gives. `replaced-implicit-calls-typed.test.ts`, `replaced-implicit-calls-any.test.ts` (in `src/test/selfhost/`).
-  - [x] Only a program that can replace an iterator pays for the walks (2026-12-28, `iterator-reach.ts`): it names `iterator`, or gets `Symbol`, a constructor or the
-    prototype of an iterator into a place where a name worked out at run time can read or write it. That is sound while such a name gives nothing on a built-in
-    (`x['constr' + 'uctor']` is `undefined`): methods read as values must keep it so, or count it. `replaced-iterator-reach.test.ts`.
+  - [x] Only a program that can replace an iterator pays for the walks (2026-12-28, `iterator-reach.ts`): it names `iterator` other than for a method of a class without a base or
+    for `x[Symbol.iterator]` called or read, or gets `Symbol`, a constructor or the prototype of an iterator into a place where a name worked out at run time can read or write
+    it. The others cost what they did. One that can (instructions, `-O`, loops that do nothing else): destructuring 2 numbers 2.3 times in `.ts` and 55 times in `.js`, `for..of` over 2
+    elements +37% and 12.5 times, over a long array +43% and 0% (accepted by the user, 2026-12-28).
+    The rule counts on what `replaced-iterator-reach.test.ts` pins: `x['constr' + 'uctor']` is `undefined`, nothing copies the iterator of a class, `extends Array`,
+    `Object.defineProperties` and `Reflect.defineProperty` do not compile. A step that changes one of these has to look at the rule again (methods read as values, `extends Array`).
   - [ ] Its limits: leaving a loop early (`break`, `return`) does not call the `return` of the iterator (nor does it on any `any`); a nested pattern (`[[a], [b]] = x`) takes all the
-    elements of the outer one before it reads the inner one; a tuple of more than 10 elements is read as it is; a replaced `keys`, `values` or `entries` of a collection is
-    followed in a `for..of`, elsewhere a result of another kind is a `TypeError`, in `.js` too; `.js` keeps the type of a variable: `let t = 0; t += x` with a text in `x` is `NaN`.
+    elements of the outer one before it reads the inner one; a tuple of more than 10 elements is read as it is; `.js` keeps the type of a variable: `let t = 0; t += x` with a text in `x` is `NaN`.
+  - [ ] An iterator object for collections: in `.js`, `keys()`, `values()` and `entries()` of a `Map` or a `Set` of known type give a `CollectionIterator`, which cannot be held as an `any`.
+    So a function that replaces one of them is followed in a `for..of`, but elsewhere a result of another kind is a `TypeError`, where `.js` should take it as `any`, and
+    `m.keys().length` does not compile. On a collection held as `any` every replaced result is right, but the own `keys()` is an array: `m.keys().next()` throws. One object with
+    `next` and `[Symbol.iterator]` for both would do. `replaced-js-collection-iterators.test.ts` pins what it does today.
   - [ ] Seen on the way, older: `x > 'A'` with `x: any` crashes; `o + ''` with `o` of an object type does not compile in `.ts`; `Array.from(set)` with an `any` throws
     in a program that reaches no prototype; `Number([3])`, and `this.k = 1` in a class that declares no field `k`, do not compile in `.js`; `[...map.keys()]` in `.js` crashes;
     `const copy = a; copy.push(3);` on one line does not parse.
+    `const { [k]: a } = o` reads the member named `k`; `Object.assign(Array.prototype, { *[Symbol.iterator]() {} })` does not replace the iterator; a replaced `next` of the iterator of an
+    array has no effect on a loop. The text `'__iterator'` as a key is taken for `Symbol.iterator`.
   - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
     `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
   - [x] The compiler itself no longer counts as a program that reaches a prototype (2026-12-28, `prototype-reach.ts`): a member named `getPrototypeOf` read from something else
