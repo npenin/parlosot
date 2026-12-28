@@ -7,7 +7,8 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
-import { arrayLayoutOf, collectionAsArray } from './_implicit-casts.js';
+import { arrayLayoutOf } from './_implicit-casts.js';
+import { collectionAsArray } from '../../../plugins/ecmascript-base/collection-as-array.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { asIterated } from '../../../plugins/ecmascript-base/written-iteration.js';
 import { spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';

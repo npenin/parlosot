@@ -14,7 +14,8 @@ import type { Type } from './_types.js';
 import { applyFacts, factsOf, widen } from './_narrowing.js';
 import { isAssignableTo, isImplicitlyConvertible, typesEqual, unionOf } from './_type-match.js';
 import { arrayElementOf } from './_types.js';
-import { insertImplicitCast, iteratorBesideArray } from './_implicit-casts.js';
+import { insertImplicitCast } from './_implicit-casts.js';
+import { iteratorBesideArray } from '../../../plugins/ecmascript-base/collection-as-array.js';
 
 /**
  * `type`, or the class `other` when `type` is only its name: in modules that import each other a class may not be known yet where `undefined as C`

@@ -1,4 +1,4 @@
-import { collectionAsArray } from '../compiler/semantic/plugins/type-inference/_implicit-casts.js';
+import { collectionAsArray } from '../compiler/plugins/ecmascript-base/collection-as-array.js';
 /**
  * TypeScript Extension
  * 
