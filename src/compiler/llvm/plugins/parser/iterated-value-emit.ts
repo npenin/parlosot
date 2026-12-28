@@ -36,7 +36,12 @@ export function loweredOf(type: Type<any>, context: LLVMCodeGenContext): LLVMIRT
 export function kindsOf(iteration: WrittenIteration, context: LLVMCodeGenContext): number
 {
     const kinds = iteration.elements.map(element => fitsOf(loweredOf(element, context), element));
-    return kinds.length === 1 ? kinds[0]! : -kinds.reduceRight((all, kind) => all * 32 + kind, 0);
+    if (kinds.length === 1)
+        return kinds[0]!;
+    let all = 0;
+    for (let i = kinds.length - 1; i >= 0; i--)
+        all = all * 32 + kinds[i]!;
+    return -all;
 }
 
 /**
