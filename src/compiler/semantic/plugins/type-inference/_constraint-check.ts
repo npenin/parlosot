@@ -81,8 +81,15 @@ export function checkConstraints(declaration: Node, membersOf: MembersOf): strin
                 return isObject(node.method) ? results.get(nameOf(node.method)!) : fields.get(nameOf(node.member)!);
             return undefined;
         };
+        const initialized = new Set<Node>();
         some(member, node =>
         {
+            // (`{ value: this.item }`: a member expression too, but its source is what the member is given; the literal comes before its members)
+            if (node.type === ExpressionType.NewExpression)
+                for (const given of node.init as Node[])
+                    initialized.add(given);
+            if (initialized.has(node))
+                return false;
             const param = typeOf(node.source);
             const name = nameOf(isObject(node.member) ? node.member : node.method);
             if (!param || !name || EVERY_VALUE.has(name))

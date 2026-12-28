@@ -39,4 +39,23 @@ export function main(): i32
 `);
         assert.strictEqual(out.trim(), 'a');
     });
+
+    it('allows an object literal that holds one', () =>
+    {
+        assert.strictEqual(runProgram(`
+native class Box<T>
+{
+    v: T;
+    constructor(v: T) { this.v = v; }
+    held(): T { return this.v; }
+    pair(): { value: T; again: T } { return { value: this.v, again: this.held() }; }
+}
+export function main(): i32
+{
+    const pair = new Box<string>('a').pair();
+    console.log(pair.value + pair.again);
+    return 0 as i32;
+}
+`).trim(), 'aa');
+    });
 });
