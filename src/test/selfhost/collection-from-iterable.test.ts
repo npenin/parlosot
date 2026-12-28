@@ -115,12 +115,39 @@ export function main(): i32
     maps.set = (): any => undefined; sets.add = (): any => undefined;
     const none: any = [], one: any = [[1, 2]], list: any = [{}], absent: any = undefined;
     console.log(new Map(none).size, new Map(absent).size, new WeakSet(none) instanceof WeakSet);
-    try { new Map(one); } catch (e) { console.log((e as Error).message); }
-    try { new WeakSet(list); } catch (e) { console.log((e as Error).message); }
+    // (called, it adds nothing here)
+    console.log(new Map(one).size, new WeakSet(list).has(list[0]));
     maps.set = 1;
     try { new Map(none); } catch (e) { console.log((e as Error).message); }
     return 0 as i32;
 }
-`), "0 0 true\nA replaced 'set' is not called for what a collection is made from yet\nA replaced 'add' is not called for what a collection is made from yet\nA replaced 'set' is not called for what a collection is made from yet\n");
+`), "0 0 true\n0 false\nA replaced 'set' is not called for what a collection is made from yet\n");
+    });
+
+    it('calls it for each element of an array or a collection, in a program that may replace an iterator too', () =>
+    {
+        assert.strictEqual(runProgram(`
+const key = Symbol.iterator;
+const log = [], set = Map.prototype.set, add = Set.prototype.add, put = WeakMap.prototype.set;
+Map.prototype.set = function (k, v) { log.push(k); return set.call(this, k, v); };
+Set.prototype.add = function (v) { log.push(v); return add.call(this, v); };
+WeakMap.prototype.set = function (k, v) { log.push(v); return put.call(this, k, v); };
+const seen = (value) => { console.log(value, log.join()); log.length = 0; };
+const pairs = [['x', 1], ['y', 2]], first = {};
+seen(new Map(pairs).size);
+const map = new Map(pairs); log.length = 0;
+seen(new Map(map).size);
+seen(new Set(['a', 'b', 'a']).size);
+seen(new WeakMap([[first, 42], [{}, 43]]).get(first));
+try { new Map([3]); } catch (e) { seen(e instanceof TypeError); }
+try { new Map([[1, 2], 3]); } catch (e) { console.log(e.message); }
+log.length = 0;
+const own = { [key]() { return { next() { return { value: ['x', 1], done: false }; } }; } };
+try { new Map(own); } catch (e) { console.log(e.message); }
+`, {}, 'main.js'), [
+            '2 x,y', '2 x,y', '2 a,b,a', '42 42,43', 'true ',
+            "A replaced 'set' is not called for what a collection is made from yet",
+            "A replaced 'set' is not called for what a collection is made from yet", '',
+        ].join('\n'));
     });
 });

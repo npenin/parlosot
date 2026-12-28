@@ -160,16 +160,14 @@ export class AnyIteration
         const tag = Value.tagOf(value as Value);
         if (tag === 0 || tag === 9)
             return undefined as ptr as any[];
-        const replaced = isReplaced(11, "add") || isReplaced(KindPrototypes.weakSet, "add");
+        const isAddReplaced = isReplaced(11, "add") || isReplaced(KindPrototypes.weakSet, "add");
         if (tag === 8 && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
         {
-            const given = Value.toPointer(value as Value) as any[];
-            if (replaced && given.length > 0)
-                throw notCalled("add");
-            return given;
+            return Value.toPointer(value as Value) as any[];
         }
         const items: any[] = [];
         const walk = AnyIteration.begin(value);
+        const replaced = isAddReplaced && AnyIteration.isOwn(walk);
         while (AnyIteration.advance(walk))
         {
             if (replaced)
@@ -188,9 +186,10 @@ export class AnyIteration
         const tag = Value.tagOf(value as Value);
         if (tag === 0 || tag === 9)
             return undefined as ptr as any[];
-        const replaced = isReplaced(10, "set") || isReplaced(KindPrototypes.weakMap, "set");
+        const isSetReplaced = isReplaced(10, "set") || isReplaced(KindPrototypes.weakMap, "set");
         const entries: any[] = [];
         const walk = AnyIteration.begin(value);
+        const replaced = isSetReplaced && AnyIteration.isOwn(walk);
         while (AnyIteration.advance(walk))
         {
             if (replaced)
@@ -203,12 +202,22 @@ export class AnyIteration
             if (kind !== 5 && !Value.isObjectTag(kind))
             {
                 AnyIteration.close(walk);
+                // (the entries before it are added first)
+                if (isSetReplaced && entries.length > 0)
+                    throw notCalled("set");
                 throw new TypeError("Iterator value " + Value.toString(entry as Value) + " is not an entry object");
             }
             const pair: any[] = [AnyMembers.readByKey(entry, 0), AnyMembers.readByKey(entry, 1)];
             entries.push(pair);
         }
         return entries;
+    }
+
+    /** whether the steps are those of an iterator the program made: its code runs between two of them */
+    private static isOwn(held: any): boolean
+    {
+        const walk = Value.toPointer(held as Value) as AnyIteration;
+        return walk.tag === 0 && !walk.walk;
     }
 
     /** tells the iterator that the walk ends early, because of an error: one of its own is not reported */
@@ -236,8 +245,8 @@ export class AnyIteration
 }
 
 /**
- * whether the program put a method of its own in the prototype of a collection to add with: a collection adds what it is made from itself, so that
- * one would be passed over without a word. What is no function is refused at once.
+ * whether the program put a method of its own in the prototype of a collection to add with. The constructor calls it for each element of the array it is given:
+ * right for an array or a collection, but an iterator of the program would have ended before the first call, so that is refused. What is no function is refused at once.
  */
 function isReplaced(kind: number, name: string): boolean
 {
