@@ -27,6 +27,8 @@ const deleteOverloads = [{
  *
  *     const $d0 = expr; const a = $d0.a; const c = $d0.b; ...      const x = $d0[0]; const rest = $d0.slice(2);
  *
+ * The temporary of an array pattern says how many elements are taken from it (`takenElements`, -1 for all).
+ *
  * Nested patterns recurse. Declarations that are not patterns come back unchanged.
  */
 export function expandDestructuring<T>(declaration: Located & VariableDeclaration<T>, assign = false): (Located & VariableDeclaration<T>)[]
@@ -37,6 +39,13 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
     const loc = declaration.loc;
     const temporary = `$d${nextInModule("destructuring")}`;
     const result: (Located & VariableDeclaration<T>)[] = [{ ...declaration, name: temporary, mutable: false }];
+
+    const markTaken = (node: NewExpression<T>, held: object): void =>
+    {
+        if (node.newType === '[')
+            Object.assign(held, { takenElements: node.init.some(entry => (entry.source as unknown as { type?: string }).type === 'spread') ? -1 : node.init.length });
+    };
+    markTaken(pattern, result[0]!);
 
     // `declare` and `expandPattern` call each other: the dialect has no forward reference to a later local, so go through a holder
     let expandRef: ((node: NewExpression<T>, object: string) => void) | undefined = undefined;
@@ -74,6 +83,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
             // nested pattern: bind the value to a temporary first
             const inner = `$d${nextInModule("destructuring")}`;
             result.push({ statementKind: 'variable-declaration', name: inner, mutable: true, optional: false, exported: false, declaredType: undefined, initializer: value, loc } as unknown as Located & VariableDeclaration<T>);
+            markTaken(target as unknown as NewExpression<T>, result[result.length - 1]!);
             expandRef!(target as unknown as NewExpression<T>, inner);
         }
     };
@@ -116,7 +126,7 @@ export function expandDestructuring<T>(declaration: Located & VariableDeclaratio
                 if (source.type === 'spread')
                 {
                     const rest = (source.source ?? source.argument ?? source.expression) as unknown;
-                    const slice = Object.assign(new CallExpression(memberOf(object, 'slice').source as never, Object.assign(new ConstantExpression('slice'), { loc }) as never, [Object.assign(new ConstantExpression(index), { loc })] as never, false), { loc });
+                    const slice = Object.assign(new CallExpression(memberOf(object, 'slice').source as never, Object.assign(new ConstantExpression('slice'), { loc }) as never, [Object.assign(new ConstantExpression(index), { loc })] as never, false), { loc, compilerCall: true });
                     declare(rest, slice);
                 }
                 else

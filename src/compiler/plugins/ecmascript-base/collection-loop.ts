@@ -1,6 +1,7 @@
 import type { CompilationOptions } from '../../types.js';
 import { parseTemplate } from '../../llvm/generator-lowering.js';
 import { templateOf } from '../../runtime-classes.js';
+import { compilerCall } from './written-calls.js';
 import { booleanType, MapClassType, ptr, SetClassType, type ClassType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 
 type Node = Record<string, any>;
@@ -45,7 +46,7 @@ function collectionOf(type: Type<any> | undefined): string
 
 /**
  * `for (const x of map)`, and over `map.keys()`, `values()` or `entries()`, also of a `Set`: becomes, in place, a loop that asks the collection
- * for one element at a time, and so sees what the body adds and removes. False when `statement` is another loop.
+ * for one element at a time, and so sees what the body adds and removes. `walkedMethod` is then the method it was written with. False when `statement` is another loop.
  */
 export function walkCollection(statement: Node, typeOf: (node: any) => Type<any> | undefined, options: CompilationOptions<any>): boolean
 {
@@ -63,13 +64,15 @@ export function walkCollection(statement: Node, typeOf: (node: any) => Type<any>
         return false;
     const name = statement['variable'] as string;
     const [block] = parseTemplate(options, `{ const __source = __E; const __walk = __source.__walk(); while (__source.__advance(__walk)) { let ${name} = __source.${element}(__walk); { } } }`);
-    const [declared, , loop] = block!['statements'] as Node[];
+    const [declared, walk, loop] = block!['statements'] as Node[];
+    for (const call of [walk!['initializer'], loop!['condition'], (loop!['body'] as Node)['statements'][0]['initializer']])
+        compilerCall(call as object);
     declared!['initializer'] = source;
     (loop!['body'] as Node)['statements'][1] = statement['body'];
     if (statement['label'])
         loop!['label'] = statement['label'];
     for (const key of ['loopType', 'variable', 'iterable', 'body', 'label'])
         delete statement[key];
-    Object.assign(statement, block, { loc: statement['loc'] });
+    Object.assign(statement, block, { loc: statement['loc'], walkedMethod: method });
     return true;
 }

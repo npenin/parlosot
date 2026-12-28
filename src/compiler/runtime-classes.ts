@@ -262,6 +262,12 @@ export interface ReplacedMethods
     changed: string;
     isReplaced: string;
     call: string;
+    /** the array of what a value is iterated as, and the element a walk of it is at, both as typed code reads them */
+    list: string;
+    fitting: string;
+    /** the walk of a value whose iterator was replaced, if it was, and its steps */
+    begin: string;
+    advance: string;
 }
 
 let registeredReplacedMethods: ReplacedMethods | undefined;

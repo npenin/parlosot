@@ -17,6 +17,10 @@ import { excludeFromUnion, isAssignableTo, isImplicitlyConvertible, typesEqual }
 import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declaration-group.js';
 import { walkCollection } from '../../../plugins/ecmascript-base/collection-loop.js';
 import { isString, spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';
+import { followReplacedMethod } from '../../../plugins/ecmascript-base/replaced-collection-loop.js';
+import { asIteratedLoop } from '../../../plugins/ecmascript-base/written-iteration.js';
+import { writtenIterationOf } from './_written-iteration.js';
+import { isJavaScriptModule } from './_javascript.js';
 import type { CompilationOptions } from '../../../types.js';
 import type { PendingDeclarations } from './_pending.js';
 import { CallExpression, ConstantExpression, type ParameterExpression } from '../../../../parser/expressions/index.js';
@@ -84,18 +88,23 @@ export class TypeInferenceForStatementWalkerPlugin
                             // operators with a `replace` (`a ?? b`) hand back a new node: it owns the type
                             if (iterableResult.output && iterableResult.output !== (statement.iterable as unknown))
                                 (statement as { iterable: unknown }).iterable = iterableResult.output;
+                            const infer = (node: ExpressionLite) =>
+                            {
+                                const inferred = walker.inferType(node as LocatedASTNode, context, walker);
+                                augmentResults(context, inferred);
+                                return (inferred.output ?? node) as ExpressionLite;
+                            };
                             // (a collection that the body changes: one element at a time)
                             if (walkCollection(statement as never, node => context.getType(node), (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options))
+                            {
+                                followReplacedMethod(statement as never, context, infer);
                                 return walker.inferType(statement as never, context, walker) as never;
+                            }
+                            const source = statement.iterable, sourceType = context.getType(source);
                             // (a string: the array of its characters)
                             const given = context.getType(statement.iterable);
                             if (isString(given))
-                                (statement as { iterable: unknown }).iterable = spreadAsArray(statement.iterable, given, context, node =>
-                                {
-                                    const inferred = walker.inferType(node as LocatedASTNode, context, walker);
-                                    augmentResults(context, inferred);
-                                    return (inferred.output ?? node) as ExpressionLite;
-                                }) ?? statement.iterable;
+                                (statement as { iterable: unknown }).iterable = spreadAsArray(statement.iterable, given, context, infer) ?? statement.iterable;
                             let rawIterableType = context.getType(statement.iterable);
                             // a native class iterates what its `[Symbol.iterator]()` hands out (an array: `Map` its entries, `Set` its values);
                             // a plain class's iterator is walked by the emitter (`next()` until `done`)
@@ -105,12 +114,13 @@ export class TypeInferenceForStatementWalkerPlugin
                             if (iteratesNatively(held, context))
                             {
                                 const loc = (statement.iterable as unknown as Located).loc;
-                                const call = Object.assign(new CallExpression(statement.iterable as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], false), { loc });
+                                const call = Object.assign(new CallExpression(statement.iterable as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], false), { loc, compilerCall: true });
                                 const converted = walker.inferType(call as unknown as LocatedASTNode, context, walker);
                                 augmentResults(context, converted);
                                 (statement as { iterable: unknown }).iterable = converted.output ?? call;
                                 rawIterableType = context.getType(statement.iterable);
                             }
+                            (statement as { iterable: unknown }).iterable = asIteratedLoop(statement.iterable, source, sourceType, context);
                             // non-strict null semantics: iterating `T | undefined` iterates `T`
                             if (rawIterableType?.kind === 'union')
                             {
@@ -153,6 +163,9 @@ export class TypeInferenceForStatementWalkerPlugin
 
                             // (nothing is known of what an `any` gives)
                             if (iterableType.kind === 'primitive' && iterableType.name === anyType.name)
+                                elementType = anyType;
+                            // (plain JavaScript has no type to keep: whatever another iterator gives)
+                            if (isJavaScriptModule(context) && writtenIterationOf(statement.iterable))
                                 elementType = anyType;
                             if (elementType.kind === 'typeRef')
                                 elementType = context.lookupVariable(elementType.name!)?.type ?? elementType;

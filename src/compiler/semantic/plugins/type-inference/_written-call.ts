@@ -16,6 +16,8 @@ export interface WrittenCall
     unread?: boolean;
     /** the call gives what the program's function gives, whatever its type: an `any` */
     anyResult?: boolean;
+    /** the call is `String(x)` or a part of a template: once a method was replaced, the text is the one the value itself gives */
+    asText?: boolean;
     /** the table of the class has the program's function when nothing reads the result: such a call needs no test */
     throughTable?: 'always' | 'unread' | undefined;
 }

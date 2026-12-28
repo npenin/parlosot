@@ -1,3 +1,4 @@
+import { arrayFrom } from '../../../plugins/ecmascript-base/array-from-call.js';
 import { NewExpression } from '../../../../parser/expressions/new-expression.js';
 import { copyPatternSource } from './instantiate.js';
 import { hiddenConstructorArgumentsOf, templateOf } from '../../../runtime-classes.js';
@@ -259,28 +260,14 @@ export class TypeInferenceCallExpressionWalkerPlugin
             if (arraySource?.type === ExpressionType.ParameterExpression && arraySource.name === 'Object' && expression.arguments.length === 1
                 && ['keys', 'values', 'entries'].includes(String((expression.method as { value?: unknown }).value)))
                 objectForEnum(expression, context);
-            // `Array.from(x)` / `Array.from(x, fn)`: a copy of the array, the values of a Set, the entries of a Map (optionally mapped)
-            if (arraySource?.type === ExpressionType.ParameterExpression && arraySource.name === 'Array'
-                && (expression.method as { value?: unknown }).value === 'from' && expression.arguments.length >= 1 && expression.arguments.length <= 2)
+            const copied = arrayFrom(expression, context, node =>
             {
-                const loc = expression.loc;
-                const at = <T extends object>(node: T): T => Object.assign(node, { loc });
-                const iterableResult = walker.inferType(expression.arguments[0] as ASTNode as LocatedASTNode, context, walker);
-                augmentResults(context, iterableResult);
-                const iterable = (iterableResult.output ?? expression.arguments[0]) as Located & ExpressionLite;
-                const rawType = iterableResult.success ? widen(context.getType(iterable)) : undefined;
-                const collectionName = templateOf(rawType?.kind === 'class' ? rawType.name
-                    : rawType?.kind === 'typeRef' ? (rawType.base?.kind === 'class' ? rawType.base.name : rawType.name) : '')
-                // a `Map`, a `Set` or one of their iterators hands out an array through `[Symbol.iterator]()`
-                const copyMethod = collectionName === 'Map' || collectionName === 'Set' || collectionName === 'CollectionIterator' ? '__iterator' : 'slice';
-                let copy = at(new CallExpression(iterable as never, at(new ConstantExpression(copyMethod)) as never, [], false));
-                (copy as { sourceInferred?: boolean }).sourceInferred = true;
-                if (expression.arguments.length === 2)
-                    copy = at(new CallExpression(copy as never, at(new ConstantExpression('map')) as never, [expression.arguments[1]!] as never, false));
-                const rewritten = walker.inferType(copy as unknown as LocatedASTNode, context, walker);
-                augmentResults(context, rewritten);
-                return context.pass((rewritten.output ?? copy) as any) as any;
-            }
+                const inferred = walker.inferType(node as LocatedASTNode, context, walker);
+                augmentResults(context, inferred);
+                return (inferred.output ?? node) as ExpressionLite;
+            });
+            if (copied)
+                return context.pass(copied as any) as any;
             let previous = expression.source as ExpressionLite as Located & ExpressionLite | undefined;
             // a call an operator synthesized earlier (the tree is walked again by another inference context): typed as the operator typed it, its arguments walked again
             const synthesized = expression as { synthesizedType?: Type<any>; synthesizedArguments?: boolean };

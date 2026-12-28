@@ -8,6 +8,7 @@ import { builtinValueOf, replacedMethods, templateOf } from '../../runtime-class
 import type { WrittenCall } from '../../semantic/plugins/type-inference/_written-call.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
 import { anonymousFunction } from '../../semantic/plugins/type-inference/_anonymous-function.js';
+import { resolveTypeReference } from '../../semantic/plugins/type-inference/_implicit-casts.js';
 import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import { namesPrototype } from '../../semantic/plugins/resolve-import/_prototype-use.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
@@ -20,9 +21,11 @@ type Noted = { writtenCall?: WrittenCall | undefined; compilerCall?: boolean; ow
 
 /** the built-in whose prototype gives a value of this type its methods, by the names the types have */
 const owners: Record<string, string> = { string: 'String', ECMAScriptString: 'String', number: 'Number', boolean: 'Boolean', symbol: 'Symbol', bigint: 'BigInt', TypedArray: 'Uint8Array' };
+const primitives = new Set(['String', 'Number', 'Boolean', 'Symbol', 'BigInt']);
 /** their typed calls go through the table of the class, where the program's function takes the place of the method (replaced-collection-calls.tsn) */
 const withTable = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
 const inTable = new Set(['get', 'has', 'clear', 'forEach']);
+const givesIterator = new Set(['keys', 'values', 'entries']);
 /** (that function does not know whether its result is read: any result will do there) */
 const inTableUnread = new Set(['set', 'add', 'delete']);
 
@@ -40,6 +43,24 @@ function ownerOf(type: Type<any>): string | undefined
     const name = nameOf(type);
     const owner = name ? owners[templateOf(name)] ?? templateOf(name) : undefined;
     return owner && builtinValueOf(owner)?.prototype ? owner : undefined;
+}
+
+/** whether code of this file calls what the program puts in the prototypes: not in a program that reaches none, nor in a file of the runtime */
+export function seesReplacedMethods(context: TypeInferenceContext<any>): boolean
+{
+    return !!replacedMethods() && reachesPrototype(context) && !isNativeFile(context);
+}
+
+function reachesPrototype(context: TypeInferenceContext<any>): boolean
+{
+    return namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules);
+}
+
+/** whether the methods of a value of this type, no primitive and no array, come from a built-in prototype */
+export function isReplaceableOwner(type: Type<any>): boolean
+{
+    const owner = ownerOf(type);
+    return !!owner && !primitives.has(owner);
 }
 
 /** whether the table of the class is enough for a call of `method` */
@@ -77,6 +98,25 @@ function isNativeFile(context: TypeInferenceContext<any>): boolean
     return native;
 }
 
+function isRuntimeNode(expression: Call): boolean
+{
+    const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
+    return !!file && isRuntimeSource(file);
+}
+
+/** whether a value of this type is an object that has its text from its prototypes: an array, a collection, a plain object or an instance of a class that is not native */
+function convertsByMethods(written: Type<any>, isArrayLike: (type: Type<any>) => boolean, context: TypeInferenceContext<any>): boolean
+{
+    // (`o: Point`: what the name stands for)
+    const type = written.kind === 'typeRef' && !written.base ? resolveTypeReference(written, context) ?? written : written;
+    if (type.kind === 'object' || type.kind === 'function' || isArrayLike(widen(type) as Type<any>))
+        return true;
+    const held = type.kind === 'typeRef' ? type.base : type;
+    if (held?.kind === 'class' && held.native === false)
+        return true;
+    return isReplaceableOwner(type);
+}
+
 /**
  * Notes on `expression`, a call of a method of a built-in value, what the program wrote, before inference writes it with other functions: the backend then calls
  * what the program put in the prototype, if it did. `receiverType` is the type of the receiver without `undefined`.
@@ -87,9 +127,16 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     if (noted.writtenCall || noted.compilerCall || !receiverType || !replacedMethods() || expression.method.type !== ExpressionType.ConstantExpression)
         return;
     // (nothing can be replaced in a program that reaches no prototype: its calls stay as they are)
-    if (!namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules))
+    if (!reachesPrototype(context))
         return;
     const method = (expression.method as ConstantExpression<string>).value;
+    if ((expression as { textOfValue?: boolean }).textOfValue)
+    {
+        // (a primitive is its text, whatever its prototype holds)
+        if (!isNativeFile(context) && !isRuntimeNode(expression) && convertsByMethods(receiverType, isArrayLike, context))
+            noted.writtenCall = { method, order: 'direct', asText: true };
+        return;
+    }
     if (typeof method !== 'string' || !isArrayLike(widen(receiverType) as Type<any>) && !ownerOf(receiverType))
         return;
     if (isNativeFile(context))
@@ -104,11 +151,10 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     if (source?.type === ExpressionType.ParameterExpression && builtinValueOf((source as ParameterExpression<any>).name))
         return;
     // (the copy of a generic class of the runtime is inferred with the file that uses it)
-    const file = (expression.loc as { start?: { source?: string | undefined } } | undefined)?.start?.source;
-    if (file && isRuntimeSource(file))
+    if (isRuntimeNode(expression))
         return;
-    // (plain JavaScript has no type to keep)
-    if (isJavaScriptModule(context))
+    // (plain JavaScript has no type to keep, but an iterator of a collection cannot be read as `any`: nothing in it says what its slots hold)
+    if (isJavaScriptModule(context) && !(withTable.has(ownerOf(receiverType) ?? '') && givesIterator.has(method)))
     {
         noted.writtenCall = { method, order: 'direct', anyResult: true };
         return;
@@ -123,7 +169,7 @@ export function moveWrittenCall(expression: Call, rewritten: Call, order: Writte
 {
     const written = (expression as unknown as Noted).writtenCall;
     if (written)
-        (rewritten as unknown as Noted).writtenCall = { method: written.method, order, ...(written.anyResult ? { anyResult: true } : {}) };
+        (rewritten as unknown as Noted).writtenCall = { method: written.method, order, ...(written.anyResult ? { anyResult: true } : {}), ...(written.asText ? { asText: true } : {}) };
     else
         (rewritten as unknown as Noted).compilerCall = true;
 }

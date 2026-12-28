@@ -8,6 +8,7 @@ import type { ForStatement, TraditionalForStatement, ForInStatement, ForOfStatem
 import { i1Type, i32Type, i8Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { emitArrayFieldPointer, isLLVMArrayType, isTypedArrayStruct, loadElement, typedArrayData } from '../parser/array-emit.js';
 import { isValuePointer } from '../value-emit.js';
+import { ReplacedLoop } from './for-of-replaced.js';
 import { emitForOfAny } from './for-of-any.js';
 import { callMethod, jsObjectPointer, plainClassOf, readProperty } from './plain-class.js';
 
@@ -296,7 +297,10 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             return context.reportRecoverableError('Destructuring in for-of loops is not supported by the LLVM generator', statement.loc);
 
         const parentBlock = context.currentBlock!;
-        const iterableResult = walker.emit(statement.iterable, context, walker);
+        const replaced = ReplacedLoop.begin(statement, context, walker);
+        if (replaced && !(replaced instanceof ReplacedLoop))
+            return replaced;
+        const iterableResult = walker.emit(replaced ? replaced.compiled : statement.iterable, context, walker);
         if (!iterableResult?.success || !iterableResult.output)
             return augmentResults(context.reportRecoverableError('Failed to emit for-of iterable expression', statement.loc), iterableResult);
         if (!isValue(iterableResult.output))
@@ -338,7 +342,7 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             let lengthField: LLVMIRValue;
             if (typedStruct)
             {
-                data = typedArrayData(context, iterable, typedStruct, elementType);
+                data = typedArrayData(context, iterable, typedStruct, replaced?.storedType(elementType) ?? elementType);
                 const field = context.nextSSA();
                 block.instructions.push({
                     kind: 'gep', result: field, type: typedStruct, ptr: iterable,
@@ -354,8 +358,11 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
                 data = { kind: 'ssa', name: rawData, type: i8PointerType };
                 lengthField = emitArrayFieldPointer(context, iterable, 1, i32Type);
             }
-            const length = context.nextSSA();
-            block.instructions.push({ kind: 'load', result: length, type: i32Type, ptr: lengthField });
+            const loadedLength = context.nextSSA();
+            block.instructions.push({ kind: 'load', result: loadedLength, type: i32Type, ptr: lengthField });
+            let length: LLVMIRValue = { kind: 'ssa', name: loadedLength, type: i32Type };
+            if (replaced)
+                [data, length] = replaced.join(data, length);
 
             const counter = context.nextSSA();
             const counterSlot: LLVMIRValue = { kind: 'ssa', name: counter, type: { kind: 'ptr', to: i32Type } };
@@ -370,27 +377,31 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             const keepGoing = context.nextSSA();
             block.instructions.push(
                 { kind: 'load', result: index, type: i32Type, ptr: counterSlot },
-                { kind: 'icmp', cond: 'slt', type: i32Type, result: keepGoing, left: { kind: 'ssa', name: index, type: i32Type }, right: { kind: 'ssa', name: length, type: i32Type } },
-                { kind: 'condbr', condition: { kind: 'ssa', name: keepGoing, type: i1Type }, thenLabel: bodyLabel, elseLabel: endLabel },
+                { kind: 'icmp', cond: 'slt', type: i32Type, result: keepGoing, left: { kind: 'ssa', name: index, type: i32Type }, right: length },
+                { kind: 'condbr', condition: { kind: 'ssa', name: keepGoing, type: i1Type }, thenLabel: bodyLabel, elseLabel: replaced?.atEnd ?? endLabel },
                 { kind: 'label', text: bodyLabel },
             );
 
             // (a typed array holds its elements raw, at their own width: not in slots)
             const at: LLVMIRValue = { kind: 'ssa', name: index, type: i32Type };
             let element: LLVMIRValue;
+            const storedType = replaced?.storedType(elementType) ?? elementType;
             if (typedStruct)
             {
                 const address = context.nextSSA();
                 const loaded = context.nextSSA();
                 block.instructions.push(
-                    { kind: 'gep', result: address, type: elementType, ptr: data, indices: [at] },
-                    { kind: 'load', result: loaded, type: elementType, ptr: { kind: 'ssa', name: address, type: { kind: 'ptr', to: elementType } } },
+                    { kind: 'gep', result: address, type: storedType, ptr: data, indices: [at] },
+                    { kind: 'load', result: loaded, type: storedType, ptr: { kind: 'ssa', name: address, type: { kind: 'ptr', to: storedType } } },
                 );
-                element = { kind: 'ssa', name: loaded, type: elementType };
+                element = { kind: 'ssa', name: loaded, type: storedType };
             }
             else
-                element = loadElement(context, data, at, elementType);
+                element = loadElement(context, data, at, storedType);
+            if (replaced)
+                element = replaced.asElement(element, elementType);
             block.instructions.push({ kind: 'store', value: element, ptr: variableSlot });
+            replaced?.emitOther(variableSlot, elementType, endLabel);
 
             context.pushLoopLabels(endLabel, incLabel, (statement as { label?: string }).label);
             const bodyResult = walker.emit(statement.body, context, walker);

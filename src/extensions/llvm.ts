@@ -10,6 +10,7 @@ import { withPresets, type ExtensionPreset, type PresetEntry } from './presets.j
 import { Int32EmitPlugin } from '../compiler/llvm/plugins/parser/int32-emit.js';
 import { StringLiteralEmitPlugin } from '../compiler/llvm/plugins/parser/string-emit.js';
 import { IdentifierEmitPlugin } from '../compiler/llvm/plugins/parser/identifier-emit.js';
+import { IteratedValueEmitPlugin } from '../compiler/llvm/plugins/parser/iterated-value-emit.js';
 import { ReplaceableCallEmitPlugin } from '../compiler/llvm/plugins/parser/replaceable-call-emit.js';
 import { InstantiateEmitPlugin } from '../compiler/llvm/plugins/parser/instantiate-emit.js';
 import { ObjectLiteralEmitPlugin } from '../compiler/llvm/plugins/parser/object-literal-emit.js';
@@ -111,6 +112,7 @@ registerRuntimeModule('BigInt', runtimeSource('bigint.tsn'));
 registerRuntimeModule('BigIntValue', runtimeSource('value.tsn'));
 registerRuntimeModule('AnyMembers', runtimeSource('any-members.tsn'));
 registerRuntimeModule('AnyIteration', runtimeSource('any-iteration.tsn'));
+registerRuntimeModule('ReplacedIteration', runtimeSource('replaced-iteration.tsn'));
 registerRuntimeModule('TypedArraySource', runtimeSource('typed-array-source.tsn'));
 registerRuntimeModule('Structural', runtimeSource('structural.tsn'));
 registerRuntimeModule('ForeignMembers', runtimeSource('foreign-members.tsn'));
@@ -174,7 +176,7 @@ for (const name of ['ArrayBuffer', ...typedArrayNames])
     registerBuiltinPrototype(name, runtimeSource('prototype-typed-arrays.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
-registerReplacedMethods(runtimeSource('changed-methods.tsn'), { reachedBy: 'getPrototypeOf', copiedBy: 'create', changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced' });
+registerReplacedMethods(runtimeSource('changed-methods.tsn'), { reachedBy: 'getPrototypeOf', copiedBy: 'create', changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced', list: 'ReplacedIteration.list', fitting: 'ReplacedIteration.fitting', begin: 'ReplacedIteration.begin', advance: 'AnyIteration.advance' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));
@@ -397,6 +399,7 @@ function createEmitPlugins(preset: ExtensionPreset)
         withPresets(new ArrayEmitPlugin(), PRESET_FULL),
         withPresets(new ObjectLiteralEmitPlugin(), PRESET_FULL),
         withPresets(new TernaryEmitPlugin(), PRESET_FULL),
+        withPresets(new IteratedValueEmitPlugin(), PRESET_FULL),
         withPresets(new BinaryExpressionEmitPlugin(), PRESET_MINIMAL),
         withPresets(new AssignmentEmitPlugin(), PRESET_MINIMAL),
         withPresets(new HeldReferenceEmitPlugin(), PRESET_MINIMAL),

@@ -1,7 +1,9 @@
 import type { ExpressionLite } from '../../../parser/expressions/expression.js';
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
 import { ArrayClassType, anyType, nullType, numberType, stringType, undefinedType, type Type } from '../../semantic/plugins/type-inference/_types.js';
+import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import { iterationCall } from './any-iteration-type.js';
+import { isIterated } from './written-iteration.js';
 
 const isAbsent = (type: Type<any>): boolean => type.kind === 'primitive' && (type.name === undefinedType.name || type.name === nullType.name);
 
@@ -43,7 +45,7 @@ export function iterableAsArray(argument: ExpressionLite, type: Type<any> | unde
     infer: (node: ExpressionLite) => ExpressionLite): ExpressionLite | undefined
 {
     const entries = collection === 'Map';
-    if (!mayBeNoArray(type) && !(entries && holdsPrimitives(type)))
+    if (!mayBeNoArray(type) && !(entries && holdsPrimitives(type)) && !(isJavaScriptModule(context) && isIterated(type, context)))
         return undefined;
     const call = infer(iterationCall(entries ? 'pairs' : 'list', argument, (argument as { loc?: unknown }).loc) as ExpressionLite);
     const element = entries || isText(type) ? undefined : elementOf();

@@ -1,3 +1,4 @@
+import { asDestructured } from '../../../plugins/ecmascript-base/written-iteration.js';
 import { arrayElementOf } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
 import { writeUnwrittenTypes } from './_unwritten-parameter.js';
@@ -54,6 +55,14 @@ export const BaseFactory = function <TNative>()
                 augmentResults(context, initializer)
                 if (initializer.success && initializer.output)
                     statement.initializer = initializer.output as Located & ExpressionLite;
+                const taken = (statement as { takenElements?: number }).takenElements;
+                if (taken !== undefined && !statement.declaredType)
+                    statement.initializer = asDestructured(statement.initializer, taken, context, node =>
+                    {
+                        const inferred = walker.inferType(node as LocatedASTNode, context, walker);
+                        augmentResults(context, inferred);
+                        return (inferred.output ?? node) as ExpressionLite;
+                    }) as Located & ExpressionLite;
             }
 
             // `const later: typeof node.items = []`: the type of that value, known here

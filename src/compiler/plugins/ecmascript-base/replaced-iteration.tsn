@@ -1,0 +1,98 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What typed code iterates over once the program replaced the `[Symbol.iterator]` of a built-in prototype: each element must fit the type the code was compiled for.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { AnyIteration } from './any-iteration.js';
+import { AnyMembers } from './any-members.js';
+import { isMethodOf, methodsOf } from './builtin-method-names.js';
+import { builtinMethodsChanged } from './changed-methods.js';
+import { hasOtherIterator, isMethodChanged } from './held-properties.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { fittingValue } from './replaced-method-calls.js';
+import { Value } from './value.js';
+
+const what = "The iterator the program put in a built-in prototype gave ";
+
+export class ReplacedIteration
+{
+    /** the first `count` elements `value` gives, or all of them for -1: `value` itself when it is an array nothing was replaced for */
+    static first(value: any, count: number): any[]
+    {
+        // (not one whose header says how its slots read, `Value.element`: they are no values)
+        if (Value.tagOf(value as Value) === 8 && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value))
+            && (Value.toPointer(value as Value) as ECMAScriptArray<JSValue>).kinds() === 0)
+            return Value.toPointer(value as Value) as any[];
+        return taken(value, count);
+    }
+
+    /** `Array.from(value)`: all the elements, in an array of its own */
+    static copy(value: any): any[]
+    {
+        return taken(value, -1);
+    }
+
+    /**
+     * the same as a new array, stored as typed code stores its elements. `fits`: the kind of all (`fittingValue`), or, below 0, that of each, 5 bits
+     * for one, the first in the lowest
+     */
+    static list(value: ptr, count: number, fits: number): ptr
+    {
+        const given = taken(value as Value as any, count);
+        if (fits === 7)
+            return given as ptr;
+        const slots = given as ptr as ECMAScriptArray<JSValue>;
+        let kinds = -fits;
+        for (let i = 0; i < given.length; i++)
+        {
+            const kind = fits < 0 ? kinds % 32 : fits;
+            kinds = (kinds - kinds % 32) / 32;
+            const element = fittingValue(given[i] as Value, kind, what);
+            if (kind !== 7)
+                slots[i] = kind % 16 === 6 && Value.tagOf(element) === 2 ? Value.integerSlot(Value.toNumberValue(element)) : Value.toSlot(element);
+        }
+        return given as ptr;
+    }
+
+    /** the walk (any-iteration.tsn) of `value` when the program replaced the method `name` it is iterated with, its iterator for "", else `undefined` */
+    static begin(value: any, name: string): any
+    {
+        if (!builtinMethodsChanged)
+            return undefined;
+        if (name !== "")
+        {
+            const key = ObjectRuntime.keyOf(name as unknown as Value);
+            if (isMethodChanged(value as Value, key, name, isMethodOf(name, methodsOf(value as Value))))
+                return AnyIteration.begin(AnyMembers.call(value, key, []));
+            return undefined;
+        }
+        const tag = Value.tagOf(value as Value);
+        if (tag === 0 || tag === 9 || !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+            return undefined;
+        return AnyIteration.begin(value);
+    }
+
+    /** the element `walk` is at, an error when it is not of the kind `fits` */
+    static fitting(walk: any, fits: number): any
+    {
+        return fittingValue(AnyIteration.element(walk) as Value, fits, what) as any;
+    }
+}
+
+function taken(value: any, count: number): any[]
+{
+    const items: any[] = [];
+    const walk = AnyIteration.begin(value);
+    while (count < 0 || items.length < count)
+    {
+        if (!AnyIteration.advance(walk))
+            return items;
+        items.push(AnyIteration.element(walk));
+    }
+    AnyIteration.close(walk);
+    return items;
+}

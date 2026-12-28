@@ -176,7 +176,7 @@ export function collectionAsArray<Kind>(
     if (layout?.raw)
     {
         const loc = (expression as { loc?: unknown }).loc;
-        const values = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('values'), { loc }) as never, [], withoutAbsent(sourceType) !== sourceType), { loc });
+        const values = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('values'), { loc }) as never, [], withoutAbsent(sourceType) !== sourceType), { loc, compilerCall: true });
         const inferred = infer?.(values as unknown as ExpressionLite);
         if (inferred)
             return inferred;
@@ -194,7 +194,7 @@ export function collectionAsArray<Kind>(
         return undefined;
     const loc = (expression as { loc?: unknown }).loc;
     const absent = withoutAbsent(sourceType) !== sourceType;
-    const call = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], absent), { loc });
+    const call = Object.assign(new CallExpression(expression as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], absent), { loc, compilerCall: true });
     // fully inferred when the caller can (the node is then like one the parser wrote); typed by hand otherwise
     const inferred = infer?.(call as unknown as ExpressionLite);
     // (an iterator of an untyped element reads as `any` as a whole, which would hide that it is now an array)

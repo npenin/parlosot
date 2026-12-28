@@ -9,6 +9,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
 import { arrayLayoutOf, collectionAsArray } from './_implicit-casts.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { asIterated } from '../../../plugins/ecmascript-base/written-iteration.js';
 import { spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';
 import type { SpreadExpression } from '../../../../parser/expressions/index.js';
 
@@ -42,8 +43,10 @@ export class TypeInferenceSpreadPlugin
                 const type = context.getType(expression.source);
                 // (a typed array in plain JavaScript is walked: what its `values()` holds are native numbers)
                 const isWalked = isJavaScriptModule(context) && arrayLayoutOf(type, context)?.raw;
-                expression.source = ((isWalked ? undefined : collectionAsArray(expression.source, type, context, infer, true))
+                const source = expression.source;
+                const listed = ((isWalked ? undefined : collectionAsArray(expression.source, type, context, infer, true))
                     ?? spreadAsArray(expression.source, type, context, infer) ?? expression.source) as Located & ExpressionLite;
+                expression.source = asIterated(listed, source, type, -1, context, infer) as Located & ExpressionLite;
             }
 
             context.setType(expression, context.getType(expression.source)!);

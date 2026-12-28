@@ -30,6 +30,7 @@ import { ignoringThis, TypeInferenceFunctionDeclarationWalkerPlugin } from './ty
 import { TypeInferenceBlockStatementWalkerPlugin } from './type-inference/block.js';
 import { TypeInferenceReturnStatementWalkerPlugin } from './type-inference/return-statement.js';
 import { callWalkerPlugin } from './type-inference/any-result-call.js';
+import { TypeInferenceWrittenIterationWalkerPlugin } from './type-inference/written-iteration.js';
 import { TypeInferenceBinaryExpressionWalkerPlugin } from './type-inference/binary.js';
 import { TypeInferenceUnaryExpressionWalkerPlugin } from './type-inference/unary.js';
 import { TypeInferenceTernaryExpressionWalkerPlugin } from './type-inference/ternary.js';
@@ -598,6 +599,7 @@ export class TypeInferenceAnalyzer<TNative>
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceReturnStatementWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(callWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceBinaryExpressionWalkerPlugin());
+        this.pluginOverrideRegistry.registerPlugin(new TypeInferenceWrittenIterationWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceUnaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceTernaryExpressionWalkerPlugin());
         this.pluginOverrideRegistry.registerPlugin(new TypeInferenceYieldStatementWalkerPlugin());
@@ -624,9 +626,6 @@ export class TypeInferenceAnalyzer<TNative>
         // TypeInferenceBinaryExpressionWalkerPlugin.operators.push(
         //     ...operators.filter(f => f.parameters.length === 2),
         //     ...operators.filter(f => f.type === 'infix' && f.commutative && f.parameters.length === 2 && f.parameters[0]!.type != f.parameters[1]!.type).map(o => ({ ...o, parameters: [o.parameters[1]!, o.parameters[0]!] })),
-        // );
-        // TypeInferenceUnaryExpressionWalkerPlugin.operators.push(
-        //     ...operators.filter(f => f.parameters.length === 1),
         // );
 
         setLookupCastOperators(<K>(source: Type<K>) =>

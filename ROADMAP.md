@@ -422,8 +422,16 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     Measured in instructions against 3e2c5c99. With the test: `samples/bench` at most +1.9%; loops that do little but `at` +13% (`-O`: +16%), `charCodeAt` +6% (+9%),
     `push` / `pop` +13% (+13%); a loop of `new Map` -19% (-17%), its instances share a table of methods. The compiler itself: about +0.25%, +908 KB (+6.2%).
     Without the test: no change of speed; +1.2 to 1.4 KB, and with a `Map` +2.4 KB (`-O`: +18.9 KB).
-  - [ ] What still does not see a replaced method: the calls JavaScript makes that are not written (`for..of`, spread, destructuring, templates, `String(x)`), the
-    statics (`Math.max = f`), and `extends Array`, which does not compile.
+  - [ ] What still does not see a replaced method: the statics (`Math.max = f`), and `extends Array`, which does not compile.
+  - [x] The calls JavaScript makes that are not written see it too (2026-12-28), in a program that reaches a built-in prototype: `for..of`, `...x`, `const [a] = x`,
+    `Array.from(x)`, `new Set(x)`, `new Map(x)`, templates, `String(x)`, `+` and `join`, on values of a known type and on an `any`. In `.ts` and `.tsn` an element that does not fit the
+    type is a `TypeError`; `.js` takes whatever the iterator gives. `replaced-implicit-calls-typed.test.ts`, `replaced-implicit-calls-any.test.ts` (in `src/test/selfhost/`).
+  - [ ] Its limits: leaving a loop early (`break`, `return`) does not call the `return` of the iterator (nor does it on any `any`); a nested pattern (`[[a], [b]] = x`) takes all the
+    elements of the outer one before it reads the inner one; a tuple of more than 10 elements is read as it is; a replaced `keys`, `values` or `entries` of a collection is
+    followed in a `for..of`, elsewhere a result of another kind is a `TypeError`, in `.js` too; `.js` keeps the type of a variable: `let t = 0; t += x` with a text in `x` is `NaN`.
+  - [ ] Seen on the way, older: `x > 'A'` with `x: any` crashes; `o + ''` with `o` of an object type does not compile in `.ts`; `Array.from(set)` with an `any` throws
+    in a program that reaches no prototype; `Number([3])`, and `this.k = 1` in a class that declares no field `k`, do not compile in `.js`; `[...map.keys()]` in `.js` crashes, and
+    `for (const [k, v] of map.entries())` with `t += k + v` does not compile there; `const copy = a; copy.push(3);` on one line does not parse.
   - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
     `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
   - [ ] The compiler itself counts as a program that reaches a prototype. `runtime-classes.ts` only reads a property named `getPrototypeOf`; `extension-loader.ts` walks a

@@ -2,26 +2,24 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { CallExpression } from '../../../../parser/expressions/index.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
-import { i1Type, isValue, f64Type, type LLVMIRInstruction, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { i1Type, isValue, f64Type, type LLVMIRInstruction, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import { replacedMethods, type ReplacedMethods } from '../../../runtime-classes.js';
-import { nullType, undefinedType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
 import { writtenCallOf, writtenParts, type WrittenCall } from '../../../semantic/plugins/type-inference/_written-call.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { CompilerResult, ILLVMEmitPlugin, LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { concreteForSlot, convertArgument, convertResult, undefinedFor } from '../erasure.js';
+import { fitsOf } from './fitting-kind.js';
+import { emitChangedTest } from './changed-test.js';
 import { asPointer, emitKey } from '../statements/plain-class.js';
-import { bytePointer, returnKindOf } from '../statements/closure-types.js';
+import { bytePointer } from '../statements/closure-types.js';
 import { getSemanticType } from '../type-inference/inferred-type.js';
 import { slotType } from '../slots.js';
-import { boxingEnabled, callBoxRuntime, isValuePointer, valuePointer } from '../value-emit.js';
+import { boxingEnabled, callBoxRuntime, callValueFunction, isValuePointer, valuePointer } from '../value-emit.js';
 import { CallEmitPlugin } from './call-emit.js';
 import { guardedByChain } from './optional-chain.js';
 import { argumentNode, emitRestArray, isSpreadArgument } from './rest-arguments.js';
 
 type Call = Located & CallExpression<any, any>;
-
-/** added to the kind of a result that may be absent */
-const mayBeAbsent = 16;
 
 /**
  * A call of a method of a built-in value: the method compiled for it, unless the program replaced the one its prototype holds. What the call is made of is evaluated once,
@@ -83,11 +81,7 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
             ? convertArgument(context, concreteForSlot(context, value, getSemanticType(typeContext, expression as never)), valuePointer) : { kind: 'const-null', type: valuePointer };
         const asked = context.nextLabel('method_asked'), replaced = context.nextLabel('method_replaced'), compiled = context.nextLabel('method_compiled'), end = context.nextLabel('method_end');
 
-        if (!context.module.globals.some(global => global.name === functions.changed))
-            context.module.globals.push({ kind: 'global', name: functions.changed, type: i1Type, external: true });
-        const changed = context.nextSSA();
-        push({ kind: 'load', result: changed, type: i1Type, ptr: { kind: 'var', name: functions.changed, type: { kind: 'ptr', to: i1Type } } });
-        push({ kind: 'condbr', condition: { kind: 'ssa', name: changed, type: i1Type }, thenLabel: asked, elseLabel: compiled }, { kind: 'label', text: compiled });
+        push({ kind: 'condbr', condition: emitChangedTest(context, functions), thenLabel: asked, elseLabel: compiled }, { kind: 'label', text: compiled });
         const direct = emitCompiled();
         if (!direct.success)
             return direct;
@@ -103,6 +97,14 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         }
         push({ kind: 'br', label: end }, { kind: 'label', text: asked });
 
+        // (the value finds the methods it converts by itself)
+        if (written.asText && result && slot)
+        {
+            push({ kind: 'store', value: convertResult(context, callValueFunction(context, written.method, [box(0)], result.type), result.type), ptr: slot }, { kind: 'br', label: end }, { kind: 'label', text: end });
+            const text = context.nextSSA();
+            push({ kind: 'load', result: text, type: result.type, ptr: slot });
+            return context.pass({ kind: 'ssa', name: text, type: result.type });
+        }
         const receiver = asPointer(context, box(0), bytePointer);
         const name = emitKey(context, written.method);
         const isReplaced = callBoxRuntime(context, functions.isReplaced, [receiver, name], i1Type);
@@ -120,15 +122,4 @@ export class ReplaceableCallEmitPlugin extends CallEmitPlugin
         push({ kind: 'load', result: loaded, type: result.type, ptr: slot });
         return context.pass({ kind: 'ssa', name: loaded, type: result.type });
     }
-}
-
-/** the kind of value the code can take as the result of the call */
-function fitsOf(type: LLVMIRType, semantic: Type<any> | undefined): number
-{
-    return returnKindOf(type) + (!semantic || allowsAbsent(semantic) ? mayBeAbsent : 0);
-}
-
-function allowsAbsent(type: Type<any>): boolean
-{
-    return type.kind === 'union' ? type.members.some(member => allowsAbsent(member as Type<any>)) : type.kind === 'primitive' && (type.name === undefinedType.name || type.name === nullType.name);
 }

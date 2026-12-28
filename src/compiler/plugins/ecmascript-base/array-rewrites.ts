@@ -74,7 +74,7 @@ export function rewriteArrayCall(expression: Located & CallExpression<any, any>,
             // an array element is joined itself (`[[1, 2], [3]]` reads "1,2,3")
             const element = arrayElementOf(arrayish);
             const text = () => element && isArrayLike(element)
-                ? at(new CallExpression(at(new ParameterExpression('$v')) as never, at(new ConstantExpression('join')) as never, [] as never, false))
+                ? Object.assign(at(new CallExpression(at(new ParameterExpression('$v')) as never, at(new ConstantExpression('toString')) as never, [] as never, false)), { textOfValue: true })
                 : at(new ParameterExpression('$v'));
             // `(i === 0 ? "" : a + sep) + v` (a bare `v` branch would return the element unconverted)
             const pick = concat(at(new TernaryExpression(

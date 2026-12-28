@@ -212,7 +212,7 @@ export class AnyIteration
     }
 
     /** tells the iterator that the walk ends early, because of an error: one of its own is not reported */
-    private static close(held: any): void
+    static close(held: any): void
     {
         const walk = Value.toPointer(held as Value) as AnyIteration;
         if (walk.tag !== 0)

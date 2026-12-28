@@ -21,6 +21,8 @@ import { ConstantExpression, MemberExpression, ParameterExpression } from '../..
 import { widen } from './_narrowing.js';
 import { protocolElementType } from './for-statement.js';
 import { bufferForElements } from '../../../plugins/ecmascript-base/typed-array-argument.js';
+import { isJavaScriptModule } from './_javascript.js';
+import { asIterated, isIterated } from '../../../plugins/ecmascript-base/written-iteration.js';
 import { iterableAsArray } from '../../../plugins/ecmascript-base/collection-argument.js';
 
 /** `new RegExp(re, flags)` and `RegExp(re)` copy the pattern of an existing expression: `RegExp(re.source, flags)` */
@@ -164,10 +166,12 @@ export class TypeInferenceInstantiateExpressionWalkerPlugin
             if ((copied === 'Map' || copied === 'Set') && expression.callExpression.arguments.length === 1)
             {
                 const data = expression.callExpression.arguments[0] as unknown as ExpressionLite;
-                const asArray = collectionAsArray(data, context.getType(data), context, infer)
-                    ?? iterableAsArray(data, context.getType(data), () => iteratedElement(context.getType(data), context, data), copied, context, infer);
-                if (asArray)
-                    expression.callExpression.arguments[0] = asArray as never;
+                const type = context.getType(data);
+                // (plain JavaScript: only the runtime knows what a collection is iterated as, once its prototype changed)
+                const walked = isJavaScriptModule(context) && isIterated(type, context);
+                const asArray = (walked ? undefined : collectionAsArray(data, type, context, infer))
+                    ?? iterableAsArray(data, type, () => iteratedElement(type, context, data), copied, context, infer) ?? data;
+                expression.callExpression.arguments[0] = (walked ? asArray : asIterated(asArray, data, type, -1, context, infer)) as never;
             }
             else if (!expression.callExpression.source && expression.callExpression.arguments.length)
             {

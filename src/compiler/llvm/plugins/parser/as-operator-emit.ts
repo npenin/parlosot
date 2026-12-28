@@ -9,6 +9,7 @@ import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { PhaseSupport, PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
 import type { TypeExpression } from '../../../../parser/types.js';
+import { isIterationNote } from '../../../semantic/plugins/type-inference/_written-iteration.js';
 import { boxingEnabled, isValuePointer } from '../value-emit.js';
 import { releaseHeld } from '../structural-emit.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
@@ -63,7 +64,9 @@ export class AsOperatorEmitPlugin
         return 'type' in expression
             && expression.type === ExpressionType.BinaryExpression
             && 'operator' in expression
-            && expression.operator === 'as';
+            && expression.operator === 'as'
+            // (one that says what a value is iterated as: iterated-value-emit.ts)
+            && !isIterationNote(expression);
     }
 
     can_emit(expression: LocatedASTNode)
