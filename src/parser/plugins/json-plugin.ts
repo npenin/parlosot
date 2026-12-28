@@ -23,6 +23,7 @@ import type { ParameterExpression } from '../expressions/parameter-expression.js
 import { ArrayClassType, stringType, type GenericDeclarationType, type ObjectType, type Type } from '../../compiler/semantic/plugins/type-inference/_types.js';
 import { narrowKeyOf } from '../../compiler/plugins/serialize/index.js';
 import type { TypeExpression } from '../types.js';
+import { skipTupleLabel } from './type/tuple-label.js';
 import { SpreadExpression } from '../expressions/index.js';
 import { ReadonlyToken, constantKeyOf, readLiteralMemberName } from '../../compiler/plugins/statements/class-member-utils.js';
 
@@ -73,7 +74,6 @@ export class NewArrayPlugin<TNative = string> implements ParserPlugin<Located & 
                     return obj;
                 // `readonly T[]` / `readonly [A, B]`: read-only-ness is not tracked, the type is the array itself
                 return obj;
-
             }
 
         if (context.currentMode === 'type' && newArrayEndToken.can_parse(source))
@@ -88,7 +88,7 @@ export class NewArrayPlugin<TNative = string> implements ParserPlugin<Located & 
                 break;
 
             const destructure = source.read('...');
-
+            skipTupleLabel(source, context, parser);
             if (commaToken.parse(source))
             {
                 arrayMembers.push(new MemberExpression<any, any, any>(new ConstantExpression(undefined), new ConstantExpression(arrayMembers.length), false))

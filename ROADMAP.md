@@ -488,6 +488,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `src/test/selfhost/mixed-array-values.test.ts`.
   - [x] A `[key, value]` literal inside another literal (`new Map<string, RegExp>([["k", /a/]])`) is the tuple declared there: each position is stored as it
     is read (2026-12-25, `src/test/selfhost/nested-tuple-literals.test.ts`).
+  - [x] Labels in a tuple type (`[name: string, value: number][]`) are read and left out (2026-12-28, `src/test/selfhost/labelled-tuples.test.ts`).
+  - [ ] Found with it, older: `type P = [string, number]; const p: P = ['a', 1]` gives IR that `llc` refuses (the tuple written at the variable, or in an array,
+    works); `[string, number?]` does not parse; a literal given to `[string, ...number[]]` or `[string, number | undefined]`, and a rest parameter
+    typed as a tuple (`...r: [string, number]`), give IR that `llc` refuses.
   - [ ] Found with it, older: `u ??= [["k", set]]` on an `undefined` array of tuples stops the program; `pairs[0]![1]` where the tuple has a name
     (`type Pair = [string, Set<string>]`) is read as `any` with a warning; `new C().list[0]` does not compile ("cannot be invoked without 'new'");
     `concat([["c"]])` on an array written `Array<string[]>` does not compile (`string[][]` does).
