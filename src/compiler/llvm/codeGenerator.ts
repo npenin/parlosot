@@ -4,6 +4,7 @@ import { moduleInitBlock, variableLLVMType } from './plugins/statements/variable
 import { isValuePointer, valueStruct } from './plugins/value-emit.js';
 import { collectPendingDeclarations } from '../semantic/plugins/type-inference/_pending.js';
 import { registerScriptGlobals } from './script-globals.js';
+import { flagEarlyGlobals } from './plugins/statements/later-storage.js';
 import { capturedByLambdas } from './plugins/statements/closure.js';
 /**
  * LLVM IR Code Generator
@@ -167,6 +168,9 @@ export class LLVMCodeGenerator extends PhaseHolder<LLVMIRType, 'emit', LLVMCodeG
             }
         else
             registerScriptGlobals(program, context);
+        // (the runtime's own modules are native code)
+        if (!(context.options.source && isRuntimeSource(context.options.source)))
+            flagEarlyGlobals(program.statements, collectPendingDeclarations(program), context);
         // top-level (script) variables that closures capture live on the heap; functions compute their own set
         context.heapVariables = capturedByLambdas(program.statements.filter(statement => (statement as { statementKind?: string }).statementKind !== 'import-declaration'));
 

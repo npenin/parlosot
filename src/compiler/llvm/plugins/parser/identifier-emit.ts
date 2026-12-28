@@ -13,6 +13,7 @@ import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineConte
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { resolvePendingDeclaration } from '../../../semantic/plugins/type-inference/_pending.js';
 import { emitFunctionValue, restShape } from '../statements/closure.js';
+import { emitEarlyCheck, emitEarlyGlobalCheck, type LaterVariable } from '../statements/later-storage.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { emitSingletonAccessor, isPlainClass } from '../statements/plain-class.js';
 import { builtinNameTypeOf, emitBuiltinValue } from '../builtin-values.js';
@@ -171,6 +172,9 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
                     : { kind: 'ssa', name: variable.ssa, type: { kind: 'ptr', to: type } });
             if (variable.isGlobal)
             {
+                const flag = (variable as LaterVariable).declaredFlag;
+                if (flag)
+                    emitEarlyGlobalCheck(context, expression.name.toString(), flag);
                 // a global of another module: declared here, defined there
                 const globalName = String((variable as { ssa?: string }).ssa ?? expression.name);
                 if (variable.isExternal && !context.module.globals.some(global => global.name === globalName))
@@ -184,6 +188,8 @@ export class IdentifierEmitPlugin implements ILLVMEmitPlugin<Located & Parameter
             }
             if (!variable.isParameter && !variable.isExternal)
             {
+                if ((variable as LaterVariable).early)
+                    emitEarlyCheck(context, expression.name.toString(), variable.ssa, type);
                 const result = context.nextSSA();
                 context.currentBlock!.instructions.push({
                     kind: 'load',

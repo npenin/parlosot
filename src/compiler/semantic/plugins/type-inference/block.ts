@@ -5,6 +5,7 @@ import { augmentResults } from '../../../../pipeline/runner.js';
 import { extendWalker, type PhaseSupport, type PipelineRunResult } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import type { TypeInferenceAnalyzer, TypeInferenceContext } from '../type-inference.js';
+import { inferList } from './_later-in-list.js';
 import type { Type } from './_types.js';
 
 export class TypeInferenceBlockStatementWalkerPlugin
@@ -22,10 +23,13 @@ export class TypeInferenceBlockStatementWalkerPlugin
             context.enterScope(statement);
             try
             {
-                for (const stmt of statement.statements)
+                inferList(context as never, statement.statements, () =>
                 {
-                    augmentResults(context, walker.inferType(stmt as LocatedASTNode, context, walker));
-                }
+                    for (const stmt of statement.statements)
+                    {
+                        augmentResults(context, walker.inferType(stmt as LocatedASTNode, context, walker));
+                    }
+                });
             } finally
             {
                 context.exitScope(statement);

@@ -40,6 +40,8 @@ The per-node plugins are registered in `firstTimeInitialize` (override registry)
 5. Call `narrow` and combine its facts with the operands' facts.
 6. If the operator has `replace`, return the **replacement node** with its type set. Otherwise call `setType(expression, returnType)`.
 
+Declarations used before they are written: `_pending.ts` infers a top-level variable, class or function on demand, `_later-in-list.ts` a variable of a block or of a function body that a closure before it names. What was inferred early is remembered per phase (`wasInferredEarly`), not on the node: the backend's own inference still has to walk it.
+
 ### 8.4 Narrowing (current design on this branch)
 Narrowing information **travels inside the type**, as `{ kind:'narrow', of: <real type>, facts: NarrowingFact[] }`. A fact is `{ key, whenTrue, whenFalse }`. The helpers are in `_narrowing.ts`:
 - `wrapNarrow(of, facts)` builds the wrapper, and returns `of` unchanged when there are no facts.

@@ -100,7 +100,7 @@ import { mayHoldPrototype } from '../compiler/plugins/ecmascript-base/prototype-
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerBuiltinMember, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerReplacedMethods, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerBuiltinMember, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerReplacedMethods, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerEarlyUse, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 import { registerStructuralClass } from '../compiler/structural-classes.js';
 import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.js';
 
@@ -124,6 +124,7 @@ registerRuntimeModule('ExceptionHandler', runtimeSource('exceptions.tsn'));
 registerRuntimeModule('Error', runtimeSource('error.tsn'));
 for (const name of ['TypeError', 'RangeError', 'ReferenceError', 'SyntaxError', 'EvalError', 'URIError', 'AggregateError', 'SuppressedError'])
     registerErrorClass(name);
+registerEarlyUse(runtimeSource('early-use.tsn'), 'EarlyUse.refuse');
 registerRuntimeModule('ObjectRuntime', runtimeSource('object-runtime.tsn'));
 registerRuntimeModule('RegExp', runtimeSource('regexp.tsn'));
 registerRuntimeModule('StringReplacer', runtimeSource('string-replacer.tsn'));

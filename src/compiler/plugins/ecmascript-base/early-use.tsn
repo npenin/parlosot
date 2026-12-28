@@ -1,0 +1,16 @@
+///<reference path="../../../llvm.d.ts" />
+
+'use native';
+
+import { ReferenceError } from './error.js';
+import { ECMAScriptString } from './string.js';
+
+// What a closure does that reads a `let` or a `const` before its declaration has run. Only closures made before the declaration ask
+// (later-storage.ts), so other programs load nothing of this.
+export class EarlyUse
+{
+    static refuse(name: ECMAScriptString): void
+    {
+        throw new ReferenceError("Cannot access '" + name + "' before initialization");
+    }
+}

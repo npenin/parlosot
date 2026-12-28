@@ -16,6 +16,7 @@ import type { NativeType, Type } from '../../../semantic/plugins/type-inference/
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { zeroValue } from '../erasure.js';
 import { assignedNames, declareParameter } from './parameters.js';
+import { isReadEarly, type LaterVariable } from './later-storage.js';
 import { bytePointer, capturedByLambdas, captureSlot, collectNames, emitClosure, loadCapture, takeThis, ensureThisSlot } from './closure.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 
@@ -246,7 +247,7 @@ export function emitCapturingFunction(context: LLVMCodeGenContext, walker: LLVME
         collectNames(spec.body, declared, referenced);
         for (const name of spec.references ?? [])
             referenced.add(name);
-        const captures: { name: string; type: LLVMIRType; cell: string | undefined }[] = [];
+        const captures: { name: string; type: LLVMIRType; cell: string | undefined; early: boolean }[] = [];
         for (const name of referenced)
         {
             if (declared.has(name))
@@ -254,7 +255,7 @@ export function emitCapturingFunction(context: LLVMCodeGenContext, walker: LLVME
             const variable = context.lookupVariable(name) as ({ isGlobal?: boolean; isCell?: boolean; ssa?: string; type: { kind: string; native?: LLVMIRType } } | undefined);
             if (!variable || variable.isGlobal || typeof variable.ssa !== 'string' || variable.type.kind !== 'native' || !variable.type.native)
                 continue;
-            captures.push({ name, type: variable.type.native, cell: variable.isCell ? variable.ssa : undefined });
+            captures.push({ name, type: variable.type.native, cell: variable.isCell ? variable.ssa : undefined, early: isReadEarly(variable as LaterVariable) });
         }
 
         // values to capture, read in the enclosing function
@@ -314,7 +315,7 @@ export function emitCapturingFunction(context: LLVMCodeGenContext, walker: LLVME
                     context.currentBlock!.instructions.push({ kind: 'cast', op: 'bitcast', result: pointer, value: slot, toType: { kind: 'ptr', to: capture.type }, variableStorage: true } as LLVMIRInstruction);
                     context.registerVariable({
                         name: capture.name, type: { kind: 'native', native: capture.type } as NativeType<LLVMIRType>,
-                        mutable: true, ssa: pointer, exported: false, isCell: true,
+                        mutable: true, ssa: pointer, exported: false, isCell: true, ...(capture.early ? { early: true } : {}),
                     } as never);
                     continue;
                 }

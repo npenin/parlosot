@@ -308,3 +308,17 @@ export function builtinValueNames(): string[]
 {
     return [...builtinValues.keys()];
 }
+
+let earlyUse: string | undefined;
+
+/** `functionName` (`Class.method`, of the module `modulePath`) throws what reading the variable it is given the name of, before its declaration has run, throws */
+export function registerEarlyUse(modulePath: string, functionName: string): void
+{
+    registerRuntimeModule(functionName.split('.')[0]!, modulePath);
+    earlyUse = functionName;
+}
+
+export function earlyUseFunction(): string | undefined
+{
+    return earlyUse;
+}
