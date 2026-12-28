@@ -1,4 +1,4 @@
-import { isValuePointer } from '../../llvm/plugins/value-emit.js';
+import { boxingEnabled, isValuePointer } from '../../llvm/plugins/value-emit.js';
 import { getSemanticType } from '../../llvm/plugins/type-inference/inferred-type.js';
 import { emitTruthiness } from '../../llvm/truthiness.js';
 import { coerceNumeric } from '../../llvm/numeric-coerce.js';
@@ -61,8 +61,9 @@ function emitShortCircuitValue(isAnd: boolean, expression: BinaryExpression<Expr
         return isValuePointer(resultType) && !isValuePointer(value.type) ? convertArgument(context, value, resultType) : convertResult(context, value, resultType);
     };
     // the operand kept as the result when the test decides. An `a` of another type (`flag && name`) has no
-    // place in the slot of `b`'s type: the absent value stands for it
-    const keepsLeft = !isAnd || isValuePointer(resultType) || isSameOperandType(left.type, resultType);
+    // place in the slot of `b`'s type: the absent value stands for it. An `any` holds both, but not in the
+    // runtime file that defines what an `any` is
+    const keepsLeft = !isAnd || isValuePointer(resultType) && boxingEnabled(context) || isSameOperandType(left.type, resultType);
     instructions().push({ kind: 'store', value: keepsLeft ? toResult(left, expression.left) : absent, ptr: slotValue });
     const rightLabel = context.nextLabel('sc_right'), endLabel = context.nextLabel('sc_end');
     instructions().push(isAnd
