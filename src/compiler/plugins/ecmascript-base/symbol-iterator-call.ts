@@ -7,6 +7,15 @@ import { anyType, unknownType, type Type } from '../../semantic/plugins/type-inf
 import { iteratorMethodOf } from './pattern-source.js';
 import { seesReplacedIterators, type InferNode } from './written-calls.js';
 
+/** what is read of a call */
+interface ComputedCall
+{
+    source?: unknown;
+    method: unknown;
+    arguments: readonly unknown[];
+    loc?: unknown;
+}
+
 /** whether `node` is `Symbol.iterator`, of the global `Symbol` */
 function namesIterator(node: unknown, context: TypeInferenceContext<any>): boolean
 {
@@ -19,7 +28,7 @@ function namesIterator(node: unknown, context: TypeInferenceContext<any>): boole
  * `x[Symbol.iterator]()` on a `Map`, a `Set`, an iterator of one, or an `any`: the call of the method that is there, inferred. `undefined` for any other call.
  * Where the program may replace that method, the value is asked for it when the program runs.
  */
-function symbolIteratorCall(call: { source?: unknown; method: unknown; arguments: readonly unknown[]; loc?: unknown }, receiver: Type<any> | undefined, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite | undefined
+function symbolIteratorCall(call: ComputedCall, receiver: Type<any> | undefined, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite | undefined
 {
     if (call.arguments.length || !receiver || !namesIterator(call.method, context))
         return undefined;
@@ -40,7 +49,7 @@ function symbolIteratorCall(call: { source?: unknown; method: unknown; arguments
 }
 
 /** `call`, whose method is a name computed at run time, inferred: what it gives is unknown, unless the name says which method that is */
-export function computedCall(call: ExpressionLite & Parameters<typeof symbolIteratorCall>[0], receiver: Type<any> | undefined, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite
+export function computedCall(call: ExpressionLite & ComputedCall, receiver: Type<any> | undefined, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite
 {
     const known = symbolIteratorCall(call, receiver, context, infer);
     if (known)

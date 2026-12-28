@@ -724,9 +724,9 @@ const iteratorOf = (element: Type<PrimitiveKind>): Type<PrimitiveKind> => ({ kin
         every: method([['fn', visitor(booleanType)]], booleanType),
         find: method([['fn', visitor(booleanType)]], orAbsent),
         forEach: method([['fn', visitor(voidType)]], voidType),
-        __iterator: method([], arrayOf(element)),
     }))
         (CollectionIteratorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set(name, descriptor);
+    (CollectionIteratorClassType.instanceType as ObjectType<PrimitiveKind>).properties.set('__iterator', method([], arrayOf(element))); // (set apart like Map's)
 }
 
 export const MapClassType: ClassType<PrimitiveKind> = {

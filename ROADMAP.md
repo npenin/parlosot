@@ -75,6 +75,7 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 - [ ] `await` in a `case` value is refused.
 - [ ] The value awaited from an `async` class method is `any` (annotate it), and so is a `then` callback's parameter; an `any` then meets the `cstring` bug above.
 - [ ] A class cannot extend a runtime array: `extends Array` does not resolve, and in `extends ECMAScriptArray<T>`, `this[i]` fails "Cannot set type".
+  - [ ] `class Loud extends Set<number> {}` compiles and then fails to link (`_Set.__ctor`, `_Set.__proto`), and so does `extends Map` (seen 2026-12-28). One design for subclasses of all the collections, `Array` included.
 - [x] `A.prototype` is unsupported: it works since a plain class is a value (2026-12-16).
 - [ ] A named recursive function expression cannot be typed.
 - [ ] Typing runtime modules twice fails in `uint8array.tsn`.
@@ -471,6 +472,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `const copy = a; copy.push(3);` on one line does not parse.
     `const { [k]: a } = o` reads the member named `k`; `Object.assign(Array.prototype, { *[Symbol.iterator]() {} })` does not replace the iterator; a replaced `next` of the iterator of an
     array has no effect on a loop. The text `'__iterator'` as a key is taken for `Symbol.iterator`.
+  - [ ] A property of a program whose name starts with `__` is not listed by `Object.keys`, `Object.entries` or `JSON.stringify`: the runtime keeps such names for itself (`_types.ts` and
+    `collection-loop.ts` declare theirs one by one for that reason). `tools/selfhost-check` compares no program that loops over a `Map`.
   - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
     `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
   - [x] The compiler itself no longer counts as a program that reaches a prototype (2026-12-28, `prototype-reach.ts`): a member named `getPrototypeOf` read from something else

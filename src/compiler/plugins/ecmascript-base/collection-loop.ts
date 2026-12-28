@@ -8,28 +8,33 @@ type Node = Record<string, any>;
 
 const parameter = (name: string): Type<any> => ({ kind: 'typeParam', name }) as Type<any>;
 
-/** the methods of the runtime classes (collections.tsn, collection-iterator.tsn) that walk them, which only the loops written here call */
-function declareSteps(type: ClassType<any>, results: Record<string, Type<any>>, takesWalk: boolean): void
+type Results = [name: string, returnType: Type<any>][];
+
+/**
+ * The methods of the runtime classes (collections.tsn, collection-iterator.tsn) that walk them, which only the loops written here call.
+ * (In pairs: `Object.entries` does not list a name starting with `__`, which the runtime keeps for itself.)
+ */
+function declareSteps(type: ClassType<any>, results: Results, takesWalk: boolean): void
 {
     const properties = (type.instanceType as unknown as { properties: Map<PropertyKey, unknown> }).properties;
     const parameters = takesWalk ? [{ name: 'walk', type: ptr, optional: false, rest: false }] : [];
-    for (const [name, returnType] of Object.entries(results))
+    for (const [name, returnType] of results)
         properties.set(name, { optional: false, readonly: true, type: { kind: 'function', parameters, returnType } });
 }
 
-function declareWalk(type: ClassType<any>, elements: Record<string, Type<any>>): void
+function declareWalk(type: ClassType<any>, elements: Results): void
 {
-    declareSteps(type, { __walk: ptr as Type<any> }, false);
-    declareSteps(type, { __advance: booleanType, ...elements }, true);
+    declareSteps(type, [['__walk', ptr as Type<any>]], false);
+    declareSteps(type, [['__advance', booleanType], ...elements], true);
 }
 
-declareWalk(MapClassType, {
-    __keyAt: parameter('K'), __valueAt: parameter('V'),
-    __entryAt: { kind: 'tuple', elements: [{ type: parameter('K') }, { type: parameter('V') }] } as Type<any>,
-});
-declareWalk(SetClassType, { __valueAt: parameter('T') });
+declareWalk(MapClassType, [
+    ['__keyAt', parameter('K')], ['__valueAt', parameter('V')],
+    ['__entryAt', { kind: 'tuple', elements: [{ type: parameter('K') }, { type: parameter('V') }] } as Type<any>],
+]);
+declareWalk(SetClassType, [['__valueAt', parameter('T')]]);
 // (an iterator is its own walk)
-declareSteps(CollectionIteratorClassType, { __advance: booleanType, __current: parameter('T') }, false);
+declareSteps(CollectionIteratorClassType, [['__advance', booleanType], ['__current', parameter('T')]], false);
 
 /** the method that gives the element of each kind of loop, by the class and the method the loop is over ('' for the collection itself) */
 const elementMethods: Record<string, Record<string, string>> = {
