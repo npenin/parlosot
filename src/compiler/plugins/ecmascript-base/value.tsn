@@ -55,9 +55,7 @@ let memberTables: NativeMembers[];
 
 function membersFor(tag: number, target: ptr): NativeMembers
 {
-    if (!memberTables || tag >= memberTables.length)
-        return undefined as NativeMembers;
-    return NativeMembers.of(memberTables[tag]!, target as JSValue);
+    return memberTables && tag < memberTables.length ? NativeMembers.of(memberTables[tag]!, target as JSValue) : undefined as NativeMembers;
 }
 
 /** the start of a `Map` or a `Set` (collections.tsn): it keeps its wrapper, as two would not be equal where an object type holds them */
@@ -323,16 +321,17 @@ export class Value
     static fromDynamic(kind: number, slot: JSValue, num: number, flag: boolean): Value
     {
         // a `boolean` or a `number` in a slot is boxed already (slots.ts)
-        if (kind === 1 || kind === 2)
+        if (kind === 1 || kind === 2 || kind === 7)
             return slot as Value;
         if (kind === 6)
             return Value.fromNumber(wordsOf(slot as ptr).low as number);
-        // (10 and up: a native object)
-        if (kind === 3 || kind === 4 || kind === 5 || kind === 8 || kind >= 10)
-            return Value.fromPointer(kind, slot as ptr);
-        if (kind === 7)
-            return slot as Value;
-        return undefined as Value;
+        if (kind === 0)
+            return undefined as Value;
+        // (9 and up: a native object, 9 without a tag of its own; 32 and up: of a class that has members but no tag)
+        const value = Value.fromPointer(kind === 9 || kind >= 32 ? 6 : kind, slot as ptr);
+        if (kind >= 32 && value)
+            (value as ptr as JSNative).members = membersFor(kind, slot as ptr);
+        return value;
     }
 
     static stampArray(items: ptr, kinds: number): void

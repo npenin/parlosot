@@ -37,10 +37,16 @@ export function fittingValue(result: Value, fits: number, what: string): Value
     const tag = Value.tagOf(result);
     if (kind === 0 || kind === 7 || tag === kind || mayBeAbsent && (tag === 0 || tag === 9))
         return result;
-    // (12: a native object with no tag of its own; 6: an integer, which is a number)
-    if (kind === 6 && tag === 2 || kind === 12 && tag === 6 || kind === 4 && tag > 3)
+    // (9: a native object with no tag of its own; 6: an integer, which is a number)
+    if (kind === 6 && tag === 2 || kind === 9 && tag === 6 || kind === 4 && tag > 3)
         return result;
-    throw new TypeError(what + kindName(tag) + ", this call needs " + kindName(kind));
+    throw new TypeError(what + tagName(tag) + ", this call needs " + kindName(kind));
+}
+
+/** (6 and 9 are a native object and `null` as tags, an integer and a native object as kinds) */
+function tagName(tag: number): string
+{
+    return tag === 6 ? "an object" : tag === 9 ? "null" : kindName(tag);
 }
 
 function kindName(kind: number): string
@@ -57,8 +63,6 @@ function kindName(kind: number): string
         return "a function";
     if (kind === 8)
         return "an array";
-    if (kind === 9)
-        return "null";
     return "an object";
 }
 

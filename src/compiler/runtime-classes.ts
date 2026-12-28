@@ -137,6 +137,9 @@ export function boxTagOfStruct(structName: string): number | undefined
 }
 
 const nativeMemberTables = new Map<string, string>();
+const classKinds = new Map<string, number>();
+/** the first of the numbers that stand for a class with members and no tag, among the kinds of what a function returns (closure-types.ts) */
+export const firstClassKind = 32;
 
 /**
  * What `any` reaches on an instance of the native class `className`: `functionName` (`Class.method`, of the module
@@ -146,6 +149,14 @@ export function registerNativeMembers(className: string, modulePath: string, fun
 {
     registerRuntimeModule(functionName.split('.')[0]!, modulePath);
     nativeMemberTables.set(`class.${className}`, functionName);
+    if (!classKinds.has(`class.${className}`))
+        classKinds.set(`class.${className}`, firstClassKind + classKinds.size);
+}
+
+/** the number that tells the runtime which native class with members a function returns: its tag, or one of its own */
+export function classKindOf(structName: string): number | undefined
+{
+    return boxTagOfStruct(structName) ?? classKinds.get(structName) ?? classKinds.get(templateOf(structName));
 }
 
 /** the function giving the member table registered for an LLVM struct (`class.X`), if any */

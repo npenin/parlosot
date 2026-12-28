@@ -13,6 +13,7 @@ import { coerceNumeric } from '../../numeric-coerce.js';
  * of pointer-sized slots holding the captured variables (captured by value).
  */
 export { bytePointer, closureStruct, closurePointer } from './closure-types.js';
+import { installReturnedMembers } from '../member-tables.js';
 import { bytePointer, closureSize, closureStruct, closurePointer, returnKindOf, returnKindShift, parameterKindsOf } from './closure-types.js';
 export { slotName } from './closure-entry.js';
 export { restShape } from './closure-rest.js';
@@ -76,6 +77,7 @@ export function emitClosure(context: LLVMCodeGenContext, concrete: { name: strin
 {
     ensureClosureType(context);
     const fn = emitSlotEntry(context, concrete, asMethod);
+    installReturnedMembers(context, concrete.returnType);
     let env: LLVMIRValue = { kind: 'const-null', type: bytePointer };
     if (slots.length)
     {

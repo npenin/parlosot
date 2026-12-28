@@ -1,5 +1,5 @@
 import { i8Type, type LLVMIRModule, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
-import { boxTagOfStruct } from '../../../runtime-classes.js';
+import { classKindOf } from '../../../runtime-classes.js';
 
 /** Function values are closures `{ i8* fn, i8* env }` (see closure.ts). */
 export const bytePointer: LLVMIRType = { kind: 'ptr', to: i8Type };
@@ -38,8 +38,8 @@ export function declareClosureTypeIfReferenced(module: LLVMIRModule): void
 
 /**
  * What a closure returns, kept in the upper bits of `flags` (`kind << 8`) so a call whose callee is only known at run time (`o[k](x)`) can box
- * the returned slot: 0 nothing, 1 boolean, 2 number, 3 string, 4 object, 5 function, 6 a native integer, 7 an `any` / `unknown` box, 8 an array
- * (the tags of `Value`, where they match).
+ * the returned slot: 0 nothing, 1 boolean, 2 number, 3 string, 4 object, 5 function, 6 a native integer, 7 an `any` / `unknown` box, 8 an array,
+ * 9 a native object without a tag, 10 and up one with a tag, 32 and up one of a class with members and no tag (the tags of `Value`, where they match).
  */
 export const returnKindShift: number = 256;
 export function returnKindOf(type: LLVMIRType): number
@@ -52,8 +52,8 @@ export function returnKindOf(type: LLVMIRType): number
         case 'ptr':
             if (type.to.kind === 'struct')
                 return type.to.name === 'class.ECMAScriptString' ? 3 : type.to.name === 'class.Closure' ? 5 : type.to.name === 'class.Value' ? 7 : type.to.name.startsWith('class.ECMAScriptArray') ? 8
-                    // anything else but a plain object is native, and gets wrapped (12: with no tag of its own)
-                    : type.to.name === 'class.JSObject' ? 4 : boxTagOfStruct(type.to.name ?? '') ?? 12;
+                    // anything else but a plain object is native, and gets wrapped (9: with no tag of its own)
+                    : type.to.name === 'class.JSObject' ? 4 : classKindOf(type.to.name ?? '') ?? 9;
             return 4;
         case 'double': case 'float': return 2;
         default: return 6;
@@ -77,7 +77,7 @@ export function parameterKindsOf(parameters: readonly { type: LLVMIRType }[], re
         // native integers and raw pointers are not checked
         const takes = kind === 1 || kind === 2 ? kind
             : type.kind !== 'ptr' || type.to.kind !== 'struct' || kind === 7 ? 0
-                : kind >= 10 ? 6 : kind;
+                : kind >= 9 ? 6 : kind;
         kinds += takes * weight;
         weight *= 16;
     }
