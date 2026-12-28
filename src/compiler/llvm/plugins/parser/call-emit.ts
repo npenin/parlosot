@@ -11,10 +11,11 @@ import type { ExpressionLite } from '../../../../parser/expressions/expression.j
 
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { installCalledMembers } from '../member-tables.js';
-import { callClosure, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
+import { emitDynamicCall } from './dynamic-call.js';
+import { callClosure, closurePointer, closureStruct, slotName } from '../statements/closure.js';
 import { emitVirtualCall, ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
-import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, readPropertyByKey, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps, isFunctionValue } from '../statements/plain-class.js';
+import { ensureJSObjectRuntime, asPlainObject, classOf, emitDynamicKey, readProperty, asPointer, callMethod, call as callRuntime, jsObjectPointer, plainClassOf, unionPlainMethod, emitKey, functionProps, isFunctionValue } from '../statements/plain-class.js';
 import { padArguments, concreteForSlot, convertArgument, convertResult, isSlotType, numberForSlot, undefinedFor } from '../erasure.js';
 import { emitTruthiness } from '../../truthiness.js';
 import { mentionsUndescribed, readCallee } from '../statements/callee-emit.js';
@@ -26,8 +27,8 @@ import { emitPrototypeOperation } from './object-prototype-emit.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import type { Statement } from '../../../../parser/statements/index.js';
-import { f64Type, i1Type, i32Type, i64Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
-import { slotType, toSlot } from '../slots.js';
+import { f64Type, i1Type, i32Type, isValue, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { toSlot } from '../slots.js';
 import { valuePointer } from '../value-emit.js';
 import type { ASTNode, ASTNoPhaseSupport, Located, LocatedASTNode, PipelineContext, PipelineRunResult } from '../../../../index.js';
 import { anyType, type FunctionType, type Type } from '../../../semantic/plugins/type-inference/_types.js';
@@ -321,78 +322,6 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         return context.pass(target);
     }
 
-    /**
-     * `o[key](args)` / `o[key]?.(args)`: the closure stored under a name computed at run time. Arguments go in as slots (by their static
-     * type), the result comes back as a slot that the closure's own return kind boxes (`Value.fromDynamic`): the call is an `unknown` value.
-     * A missing callee reads as `undefined`.
-     */
-    private emitDynamicCall(expression: Located & CallExpression<any, any>, context: LLVMCodeGenContext, walker: ILLVMEmitPlugin, emittedObject?: LLVMIRValue): CompilerResult
-    {
-        ensureJSObjectRuntime(context);
-        const typeContext = context.executedPhases.llvmInferType as LLVMTypeInferenceContext | undefined;
-        let objectValue: LLVMIRValue | undefined = emittedObject;
-        if (!objectValue)
-        {
-            const objectResult = walker.emit(expression.source as ASTNode as LocatedASTNode, context, walker);
-            if (!objectResult?.success || !objectResult.output || !isValue(objectResult.output))
-                return objectResult ?? context.reportRecoverableError('Failed to emit the object of a dynamic call', expression.loc);
-            objectValue = objectResult.output;
-        }
-        // a tagged box may hold an array (`fns[i]()`): the runtime looks the callee up by what the box holds
-        const taggedObject = isValuePointer(objectValue.type) && dynamicMembersEnabled(context);
-        const object = taggedObject ? objectValue : asPlainObject(context, objectValue);
-        if (!object)
-            return context.reportRecoverableError('A call through a computed name is only supported on plain objects', expression.loc);
-        const keyResult = walker.emit(expression.method as ASTNode as LocatedASTNode, context, walker);
-        if (!keyResult?.success || !keyResult.output || !isValue(keyResult.output))
-            return keyResult ?? context.reportRecoverableError('Failed to emit the name of a dynamic call', expression.loc);
-        const keyType = keyResult.output.type;
-        if (!(keyType.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value' || taggedObject && keyType.to.name === 'class.Symbol')) && !(taggedObject && (keyType.kind === 'i32' || keyType.kind === 'double')))
-            return context.reportRecoverableError(`A call through a computed name needs a string key, got ${keyType.kind === 'ptr' && keyType.to.kind === 'struct' ? keyType.to.name : keyType.kind}`, expression.loc);
-        const closure = taggedObject
-            ? convertResult(context, callBoxRuntime(context, 'AnyMembers.readByKey', [object, convertArgument(context, keyResult.output, valuePointer)], valuePointer), closurePointer)
-            : readPropertyByKey(context, object, emitDynamicKey(context, keyResult.output), closurePointer);
-        const instructions = () => context.currentBlock!.instructions;
-        const slot = context.nextSSA();
-        instructions().push({ kind: 'alloca', result: slot, type: valuePointer });
-        const slotValue: LLVMIRValue = { kind: 'ssa', name: slot, type: { kind: 'ptr', to: valuePointer } };
-        instructions().push({ kind: 'store', value: { kind: 'const-null', type: valuePointer }, ptr: slotValue });
-        const present = emitTruthiness(closure, context);
-        if (!present)
-            return context.reportRecoverableError('Cannot test the callee of a dynamic call', expression.loc);
-        const bodyLabel = context.nextLabel('dyncall_body'), endLabel = context.nextLabel('dyncall_end');
-        instructions().push({ kind: 'condbr', condition: present, thenLabel: bodyLabel, elseLabel: endLabel }, { kind: 'label', text: bodyLabel });
-        const args: LLVMIRValue[] = [];
-        for (let i = 0; i < expression.arguments.length; i++)
-        {
-            const argument = expression.arguments[i] as ASTNode as LocatedASTNode;
-            const emitted = walker.emit(argument, context, walker);
-            if (!emitted?.success || !emitted.output || !isValue(emitted.output))
-                return emitted ?? context.reportRecoverableError(`Failed to emit argument ${i}`, expression.loc);
-            // (a boxed `any` argument goes in as the value itself: the callee's parameter is typed, see `Value.rawSlot`)
-            const slotArgument = boxingEnabled(context) && isValuePointer(emitted.output.type)
-                ? callValueFunction(context, 'rawSlot', [emitted.output], slotType)
-                : concreteForSlot(context, emitted.output, typeContext ? getSemanticType(typeContext, argument) : undefined);
-            args.push(convertArgument(context, slotArgument, slotType));
-        }
-        const result = callClosure(context, closure, slotType, args.map((arg, i) => ({ name: slotName(i), type: slotType })), args, asPointer(context, object, jsObjectPointer), args.length)!;
-        // the slot, read as a number and as a boolean, and the kind the closure declared
-        const bits = context.nextSSA();
-        instructions().push({ kind: 'cast', op: 'ptrtoint', result: bits, value: result, toType: i64Type });
-        const asNumber = context.nextSSA();
-        instructions().push({ kind: 'cast', op: 'bitcast', result: asNumber, value: { kind: 'ssa', name: bits, type: i64Type }, toType: f64Type });
-        const asFlag = context.nextSSA();
-        instructions().push({ kind: 'icmp', result: asFlag, type: i64Type, cond: 'ne', left: { kind: 'ssa', name: bits, type: i64Type }, right: { kind: 'const-int', value: 0, type: i64Type } });
-        const kind = closureReturnKind(context, closure);
-        const kindNumber: LLVMIRValue = coerceNumeric(kind, f64Type, context) ?? kind;
-        const boxed = callValueFunction(context, 'fromDynamic', [kindNumber, result, { kind: 'ssa', name: asNumber, type: f64Type }, { kind: 'ssa', name: asFlag, type: i1Type }], valuePointer);
-        instructions().push({ kind: 'store', value: boxed, ptr: slotValue }, { kind: 'br', label: endLabel }, { kind: 'label', text: endLabel });
-        const loaded = context.nextSSA();
-        instructions().push({ kind: 'load', result: loaded, type: valuePointer, ptr: slotValue });
-        const expected = (context.getType(expression) ?? valuePointer) as LLVMIRType;
-        return context.pass(convertResult(context, { kind: 'ssa', name: loaded, type: valuePointer }, expected));
-    }
-
     /** `a?.m(args)`: the call runs only when `a` is present, else the result is `undefined` */
     private emitOptionalCall(expression: Located & (CallExpression<any, any>), context: LLVMCodeGenContext, walker: ILLVMEmitPlugin): CompilerResult
     {
@@ -470,7 +399,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return this.emitOptionalCall(expression, context, walker);
         // `o[key](args)`: the callee is looked up by a name computed at run time (the runtime's dynamic call)
         if (expression.source && !['const'].includes((expression.method as { type?: string }).type ?? '') && (expression.method as { type?: string }).type !== 'function-declaration')
-            return this.emitDynamicCall(expression, context, walker);
+            return emitDynamicCall(expression, context, walker);
         if (expression.optional && (expression.source || (expression.method as { type?: string }).type === 'param'))
             return this.emitOptionalCall(expression, context, walker);
         if (!expression.source && (expression.method as { type?: string; name?: unknown }).type === 'param' && (expression.method as { name?: unknown }).name === 'bitcast'
@@ -656,14 +585,14 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
                 return this.emitObjectFunctionCall(expression, methodName, callee, sourceValue, context, walker, box);
             // a method of a plain object whose signature the inference could not name (an interface-typed `walker.llvmInferType(..)`): looked up by name at run time
             if (!callee && (expression.method as unknown as { type: unknown }).type === 'const' && !isRuntimeObjectMethod(methodName))
-                return this.emitDynamicCall(expression, context, walker, sourceValue);
+                return emitDynamicCall(expression, context, walker, sourceValue);
         }
         if (plainClass && sourceValue && plainMember?.type.kind === 'function')
             return this.emitPlainMethodCall(expression, methodName, plainMember.type, sourceValue, context, walker);
         // a plain class whose method comes from a base the inference cannot see (`extends extendWalker(..)`): found on the prototype chain at run time
         if (plainClass && sourceValue && !plainMember && !isRuntimeObjectMethod(methodName) && (expression.method as unknown as { type: unknown }).type === 'const'
             && sourceValue.type.kind === 'ptr' && sourceValue.type.to.kind === 'struct' && sourceValue.type.to.name === 'class.JSObject')
-            return this.emitDynamicCall(expression, context, walker, sourceValue);
+            return emitDynamicCall(expression, context, walker, sourceValue);
 
         // `import { f as g }`: the symbol keeps its exported name
         let emittedMethodName = expression.source ? methodName : context.resolveName(methodName);
