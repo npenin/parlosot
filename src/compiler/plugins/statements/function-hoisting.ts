@@ -35,7 +35,7 @@ function declaredFunction(statement: unknown): Node | undefined
 }
 
 /** the names `node` refers to (identifiers and callees), nested functions included */
-function referencedNames(node: unknown, names: Set<string>, seen = new Set<object>()): Set<string>
+export function referencedNames(node: unknown, names: Set<string>, seen = new Set<object>()): Set<string>
 {
     if (!isNode(node) || seen.has(node))
         return names;

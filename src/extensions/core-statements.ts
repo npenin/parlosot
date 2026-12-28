@@ -32,6 +32,7 @@ import { ExpressionType } from '../parser/expressions/expression-type.js';
 import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import { hoistVarDeclarations } from '../compiler/plugins/statements/var-hoisting.js';
 import { hoistNestedFunctions } from '../compiler/plugins/statements/function-hoisting.js';
+import { markRecursiveBindings } from '../compiler/plugins/statements/recursive-bindings.js';
 
 /**
  * Core statements extension - fundamental statement types.
@@ -68,3 +69,8 @@ export const CoreStatementsExtension: Extension<any> = {
 ModuleScheduler.registerParsedHook((modulePath, program) => hoistVarDeclarations(program));
 // (after the `var`s: a hoisted function captures them)
 ModuleScheduler.registerParsedHook((modulePath, program) => hoistNestedFunctions(program, /\.[cm]?js$/.test(modulePath)));
+ModuleScheduler.registerParsedHook((modulePath, program) =>
+{
+    if (/\.[cm]?js$/.test(modulePath))
+        markRecursiveBindings(program);
+});

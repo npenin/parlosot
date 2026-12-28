@@ -10,6 +10,8 @@ import { extendWalker, type PipelineRunResult } from '../../../../pipeline/types
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { anyType, builtinValueType, classValueOf, type Type } from './_types.js';
 import { isGlobalName, isJavaScriptModule } from './_javascript.js';
+import { augmentResults } from '../../../../pipeline/runner.js';
+import { resolveLaterInList } from './_later-in-list.js';
 import { resolvePendingDeclaration, resolvePendingFunction } from './_pending.js';
 
 export class TypeInferenceParameterExpressionWalkerPlugin
@@ -25,6 +27,8 @@ export class TypeInferenceParameterExpressionWalkerPlugin
             walker,
         )
         {
+            // a variable of this function or block declared further down, used in a closure before it
+            resolveLaterInList(context as never, expression.name, declaration => augmentResults(context, walker.inferType(declaration as LocatedASTNode, context, walker)));
             // a module-level variable declared further down: infer it now
             if (!context.lookupVariable(expression.name))
                 resolvePendingDeclaration(context as never, expression.name, declaration => walker.inferType(declaration as LocatedASTNode, context, walker));

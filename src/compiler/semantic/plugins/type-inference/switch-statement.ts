@@ -1,3 +1,4 @@
+import { inferList } from './_later-in-list.js';
 import { TypeInferenceMemberExpressionWalkerPlugin } from './member.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { Statement, SwitchStatement } from '../../../../parser/statements/index.js';
@@ -36,14 +37,17 @@ export class TypeInferenceSwitchStatementPlugin
 
                 const inferBody = (body: Statement[]) =>
                 {
-                    for (let i = 0; i < body.length; i++)
+                    inferList(context as never, body, () =>
                     {
-                        const r = walker.inferType(body[i]!, context, walker);
-                        augmentResults(context, r);
-                        // a statement (a block returns the context, whose output is whatever it inferred last)
-                        if (r.success && r.output && 'statementKind' in (r.output as object))
-                            body[i] = r.output as Statement;
-                    }
+                        for (let i = 0; i < body.length; i++)
+                        {
+                            const r = walker.inferType(body[i]!, context, walker);
+                            augmentResults(context, r);
+                            // a statement (a block returns the context, whose output is whatever it inferred last)
+                            if (r.success && r.output && 'statementKind' in (r.output as object))
+                                body[i] = r.output as Statement;
+                        }
+                    });
                 };
 
                 // the kinds that reach the body: its own label and those of the clauses that run into it

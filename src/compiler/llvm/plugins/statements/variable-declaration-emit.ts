@@ -1,4 +1,5 @@
 import { nextInModule } from '../../../../pipeline/module-counters.js';
+import { declaredStore, flagGlobal, markDeclared, type LaterVariable } from './later-storage.js';
 import { undefinedFor } from '../erasure.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
@@ -54,7 +55,9 @@ export class VariableDeclarationEmitPlugin
         const isGlobal = context.isModuleLevel;
 
         // already declared by its block, for a closure that captures it (block-emit.ts)
-        const forward = existingVariable as { forward?: boolean; declared?: boolean } | undefined;
+        const forward = existingVariable as LaterVariable | undefined;
+        const declaredFlag = isGlobal || scriptGlobal ? forward?.declaredFlag : undefined;
+        const asked = !!forward?.asked && !forward.declared && forward === context.currentScope.variables.get(decl.name);
         if (!scriptGlobal && (!forward?.forward || forward.declared))
             context.registerVariable({
                 name: decl.name,
@@ -86,6 +89,8 @@ export class VariableDeclarationEmitPlugin
         if (text !== undefined)
         {
             block.instructions.push({ kind: 'store', value: emitCStringLiteral(context, text), ptr: context.variablePointer(decl.name, type) });
+            if (asked)
+                markDeclared(context, context.getVariableSSA(decl.name)!, type);
             return context;
         }
         if (decl.initializer)
@@ -136,6 +141,9 @@ export class VariableDeclarationEmitPlugin
                 // a module-private variable must not clash with the same name in another module at link time
                 ...(decl.exported ? {} : { linkage: 'internal' as const }),
             } as any);
+            // (a constant is there from the start, but its flag is set in the order of the statements)
+            if (!needsInitialiser && declaredFlag)
+                moduleInitBlock(context).instructions.push(declaredStore(flagGlobal(declaredFlag)));
             if (needsInitialiser && initial)
             {
                 // run it (and store the result) in this module's initialisation function
@@ -144,6 +152,8 @@ export class VariableDeclarationEmitPlugin
                     for (const scratchInstruction of scratch.instructions)
                         init.instructions.push(scratchInstruction);
                 init.instructions.push({ kind: 'store', value: initial, ptr: { kind: 'var', name: decl.name, type: { kind: 'ptr', to: type } } });
+                if (declaredFlag)
+                    init.instructions.push(declaredStore(flagGlobal(declaredFlag)));
             }
             return context;
         }
@@ -158,6 +168,10 @@ export class VariableDeclarationEmitPlugin
                 value: stored,
                 ptr: context.variablePointer(decl.name, type),
             });
+        if (scriptGlobal && declaredFlag)
+            context.currentBlock!.instructions.push(declaredStore(flagGlobal(declaredFlag)));
+        if (asked)
+            markDeclared(context, context.getVariableSSA(decl.name)!, type);
         return context;
     }
 }

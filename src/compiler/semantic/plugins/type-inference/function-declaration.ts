@@ -13,7 +13,8 @@ import { extendWalker } from '../../../../pipeline/types.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import { generatorName, yieldedType } from './generator.js';
 import { generatorClass, GeneratorLoweringError, lowerGenerator } from '../../../llvm/generator-lowering.js';
-import type { PendingDeclarations } from './_pending.js';
+import { inferList } from './_later-in-list.js';
+import { wasInferredEarly, type PendingDeclarations } from './_pending.js';
 import { typesEqual } from './_type-match.js';
 import { decideInScope } from './_inferred-constraints.js';
 import { anyType, enclosingClassVariable, numberType, undefinedType, unknownType, voidType, type Type } from './_types.js';
@@ -36,7 +37,7 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
         )
         {
             // (inferred on demand by a call above it: _pending.ts)
-            if ((statement as { inferenceDone?: boolean }).inferenceDone)
+            if (wasInferredEarly(context as never, statement))
                 return context;
             const pendingFunctions = (context as PendingDeclarations).pendingFunctions;
             if (typeof statement.name === 'string' && pendingFunctions?.get(statement.name) === (statement as LocatedASTNode))
@@ -200,11 +201,14 @@ export class TypeInferenceFunctionDeclarationWalkerPlugin
                     }
                 }
                 const bodyStatements = statement.body ? statement.body.statements : undefined;
-                for (let bodyIndex = 0; bodyStatements && bodyIndex < bodyStatements.length; bodyIndex++)
+                inferList(context as never, bodyStatements ?? [], () =>
                 {
-                    const stmt = bodyStatements[bodyIndex]!;
-                    augmentResults(context, walker.inferType(stmt as LocatedASTNode, context, walker));
-                }
+                    for (let bodyIndex = 0; bodyStatements && bodyIndex < bodyStatements.length; bodyIndex++)
+                    {
+                        const stmt = bodyStatements[bodyIndex]!;
+                        augmentResults(context, walker.inferType(stmt as LocatedASTNode, context, walker));
+                    }
+                });
 
                 if (statement.isAsync)
                     returned = (functionStack.at(-1)?.returnTypes ?? []).filter((type): type is Type<any> => !!type && !(type.kind === 'primitive' && type.name === 'void'));

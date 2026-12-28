@@ -8,9 +8,9 @@ import { isStructValue, structAddress } from '../value-types.js';
 import { coerceNumeric } from '../../numeric-coerce.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
-import type { Type } from '../../../semantic/plugins/type-inference/_types.js';
+import type { ClassType, Type } from '../../../semantic/plugins/type-inference/_types.js';
+import { assignedVariable } from './later-storage.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
-import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { emitFree, releaseLocal } from '../ownership/drops.js';
 import { functionProps, isFunctionValue, asPlainObject, emitKey, emitWriteTarget, callMethod, classOf, callAccessor, emitDynamicKey, emitSingletonAccessor, plainClassOf, writeProperty, writePropertyByKey } from './plain-class.js';
 import { concreteForSlot, convertArgument, isTypeParameter, isBoxedTypeParameter } from '../erasure.js';
@@ -198,7 +198,7 @@ export class AssignmentEmitter
             if (!variable || !ssa)
                 return context.reportRecoverableError(`Cannot assign to unknown variable '${expression.left.name}'`, expression.left.loc);
             targetType = variable.type.kind === 'native' ? variable.type.native : undefined;
-            pointer = context.variablePointer(expression.left.name, targetType ?? rightResult.output.type) as typeof pointer;
+            pointer = assignedVariable(context, expression.left.name, targetType ?? rightResult.output.type) as typeof pointer;
         }
         else if (expression.left instanceof MemberExpression && this.plainStaticClass(expression.left, context))
         {

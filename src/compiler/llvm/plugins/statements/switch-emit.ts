@@ -1,3 +1,4 @@
+import { declareLaterVariables } from './later-storage.js';
 import { nextInModule } from '../../../../pipeline/module-counters.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
@@ -109,6 +110,7 @@ export class SwitchStatementEmitPlugin extends LLVMEmitPlugin<Located & SwitchSt
         for (let i = 0; i < statement.cases.length; i++)
         {
             block.instructions.push({ kind: 'label', text: caseLabels[i]! });
+            declareLaterVariables(statement.cases[i]!.body, context);
             for (const stmt of statement.cases[i]!.body)
             {
                 const bodyResult = walker.emit(stmt, context, walker);
@@ -127,6 +129,7 @@ export class SwitchStatementEmitPlugin extends LLVMEmitPlugin<Located & SwitchSt
         if (statement.defaultCase)
         {
             block.instructions.push({ kind: 'label', text: defaultLabel });
+            declareLaterVariables(statement.defaultCase, context);
             for (const stmt of statement.defaultCase)
             {
                 const bodyResult = walker.emit(stmt, context, walker);

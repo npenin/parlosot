@@ -96,6 +96,12 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
 
 → `agent-guide/state-glossary.md` §13b
 
+- [x] A closure could not use a `const` or a `let` of its block, or of one around it, declared after it (2026-12-28): "Could not infer type", or invalid IR for a function with a written signature. Such a declaration is now inferred when the closure names it (`_later-in-list.ts`), and its storage is made at the start of the block, each time it runs (`later-storage.ts`). In `.js`, a `function` or an arrow above a top-level `const f = v => ..` it calls compiles too, and so do functions held by a variable that call themselves or each other (`recursive-bindings.ts`).
+    - Read or assigned before its declaration has run, such a variable is a `ReferenceError`, at the top level too, where it was a crash. The check is emitted only where what runs before the declaration can reach the variable by name (`early-reach.ts`): not in the usual layout of functions, then constants, then calls. Examples and samples give the same IR.
+    - [ ] A direct use before the declaration, without a closure (`f(c); const c = 1;`), is a compile error ("Could not infer type"), where JavaScript throws a `ReferenceError`.
+    - [ ] A `let f: () => void;` called before anything is assigned to it crashes in `.ts` (`tsc` refuses it). In `.js` it is an error that can be caught.
+- [ ] `[...g()]`, the spread of a call of a typed generator, crashes; `for..of` over it works (seen 2026-12-28).
+- [ ] A statement that starts with a call of a function named `set` or `get` (`set();`) does not parse (seen 2026-12-28).
 - [ ] `new Float64Array([1, 2, 3]).map(v => v * 2)` does not compile (`OverloadNotFoundError`, operands `native double` and `number=2`; seen 2026-12-13).
 - [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
 - [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).

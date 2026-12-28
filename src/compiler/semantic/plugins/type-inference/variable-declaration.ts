@@ -1,5 +1,7 @@
 import { arrayElementOf } from './_types.js';
 import { isJavaScriptModule } from './_javascript.js';
+import { reachDeclaration } from './_later-in-list.js';
+import { wasInferredEarly } from './_pending.js';
 import { writeUnwrittenTypes } from './_unwritten-parameter.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
 import { adoptDeclaredTypeArguments } from './_contextual.js';
@@ -31,8 +33,9 @@ export const BaseFactory = function <TNative>()
         )
         {
             // already inferred on demand by an earlier use (module-level variable referenced before its declaration)
-            if ((statement as { inferenceDone?: boolean }).inferenceDone)
+            if (wasInferredEarly(context as never, statement))
                 return context;
+            reachDeclaration(context as never, statement);
             // `const f = (x: A): R => ... f(..)`: the signature is written out, so the body can call `f` before the declaration is complete
             const arrow = statement.initializer as unknown as { type?: string; parameters?: { declaredType?: Type<TNative> }[]; returnType?: Type<TNative>; body?: unknown } | undefined;
             // plain JavaScript, a function that names itself (function-hoisting.ts): what is not written is `any`, known before the body

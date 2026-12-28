@@ -5,6 +5,7 @@ import { extendWalker } from '../../../../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
 import { augmentResults } from '../../../../pipeline/runner.js';
 import type { LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { wasInferredEarly } from '../../../semantic/plugins/type-inference/_pending.js';
 import { getInferredLLVMType } from './inferred-type.js';
 
 export class LLVMTypeInferenceVariableDeclarationWalkerPlugin
@@ -19,7 +20,7 @@ export class LLVMTypeInferenceVariableDeclarationWalkerPlugin
             walker
         )
         {
-            if ((statement as { inferenceDone?: boolean }).inferenceDone)
+            if (wasInferredEarly(context as never, statement))
                 return context.pass(statement);
             if (statement.initializer)
             {
