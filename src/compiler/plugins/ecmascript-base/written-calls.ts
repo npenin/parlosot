@@ -25,7 +25,6 @@ const primitives = new Set(['String', 'Number', 'Boolean', 'Symbol', 'BigInt']);
 /** their typed calls go through the table of the class, where the program's function takes the place of the method (replaced-collection-calls.tsn) */
 const withTable = new Set(['Map', 'Set', 'WeakMap', 'WeakSet']);
 const inTable = new Set(['get', 'has', 'clear', 'forEach']);
-const givesIterator = new Set(['keys', 'values', 'entries']);
 /** (that function does not know whether its result is read: any result will do there) */
 const inTableUnread = new Set(['set', 'add', 'delete']);
 
@@ -164,8 +163,8 @@ export function noteWrittenCall(expression: Call, receiverType: Type<any> | unde
     // (the copy of a generic class of the runtime is inferred with the file that uses it)
     if (isRuntimeNode(expression))
         return;
-    // (plain JavaScript has no type to keep, but an iterator of a collection cannot be read as `any`: nothing in it says what its slots hold)
-    if (isJavaScriptModule(context) && !(withTable.has(ownerOf(receiverType) ?? '') && givesIterator.has(method)))
+    // (plain JavaScript has no type to keep)
+    if (isJavaScriptModule(context))
     {
         noted.writtenCall = { method, order: 'direct', anyResult: true };
         return;

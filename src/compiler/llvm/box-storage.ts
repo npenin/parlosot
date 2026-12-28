@@ -241,7 +241,7 @@ export function boxSignatures(modules: CompiledModule[]): void
         {
             // calls first: they read the types the values have in the body
             for (const block of func.blocks)
-                block.instructions = boxCalls(block.instructions, boxed, program, next);
+                block.instructions = boxCalls(block.instructions, boxed, native, program, next);
             if (boxed.has(func.name) && hasBoxedSignature(func))
                 boxDefinition(func, next);
         }
@@ -258,13 +258,21 @@ function unboxInto(instructions: LLVMIRInstruction[], next: () => string, result
     (instructions.at(-1) as { result: string }).result = result;
 }
 
-function boxCalls(instructions: LLVMIRInstruction[], boxed: Set<string>, program: boolean, next: () => string): LLVMIRInstruction[]
+/** whether `call` goes through a method table to a function of the runtime (`emitVirtualCall` names it), with a number it takes or gives */
+function reachesNative(call: LLVMIRInstruction & { kind: 'call' }, native: Set<string>): boolean
+{
+    const implementation = (call as { implementation?: string }).implementation;
+    return implementation !== undefined && native.has(implementation) && (call.type.kind === 'double' || call.args.some(arg => arg.type.kind === 'double'));
+}
+
+function boxCalls(instructions: LLVMIRInstruction[], boxed: Set<string>, native: Set<string>, program: boolean, next: () => string): LLVMIRInstruction[]
 {
     const out: LLVMIRInstruction[] = [];
     for (const instruction of instructions)
     {
-        // a pointer to one of the program's functions (a virtual method) takes slots as the function does
-        if (instruction.kind !== 'call' || !(instruction.func.kind === 'var' ? boxed.has(globalName(instruction.func.name)) : program))
+        // a pointer to one of the program's functions (a virtual method) takes slots as the function does, one to a method of the runtime machine values
+        // (a boolean is the lowest bit of its slot: it reads the same)
+        if (instruction.kind !== 'call' || reachesNative(instruction, native) || !(instruction.func.kind === 'var' ? boxed.has(globalName(instruction.func.name)) : program))
         {
             out.push(instruction);
             continue;

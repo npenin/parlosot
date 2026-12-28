@@ -7,8 +7,9 @@ import type { TypeInferenceContext } from '../../semantic/plugins/type-inference
 import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { anyType, ArrayClassType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
-import { replacedIterationCall } from './replaced-iteration-type.js';
-import { compilerCall, seesReplacedIterators, type InferNode } from './written-calls.js';
+import { iterationCall } from './any-iteration-type.js';
+import { hasRuntimeWalk } from './any-spread.js';
+import { compilerCall, type InferNode } from './written-calls.js';
 import { asIterated, isIterated } from './written-iteration.js';
 
 /**
@@ -29,9 +30,9 @@ export function arrayFrom(expression: Located & CallExpression<any, any>, contex
     const mapped = (copy: ExpressionLite) => expression.arguments.length === 1 ? copy
         : at(new CallExpression(copy as never, at(new ConstantExpression('map')) as never, [expression.arguments[1]!] as never, false)) as unknown as ExpressionLite;
     const isDynamic = type?.kind === 'primitive' && (type.name === anyType.name || type.name === unknownType.name);
-    if (type && seesReplacedIterators(context) && (isDynamic || isIterated(type, context) && isJavaScriptModule(context)))
+    if (type && (isDynamic && hasRuntimeWalk(context) || isIterated(type, context) && isJavaScriptModule(context)))
     {
-        const copy = infer(replacedIterationCall('copy', iterable, undefined, loc) as ExpressionLite);
+        const copy = infer(iterationCall('copy', iterable, loc) as ExpressionLite);
         context.setType(copy, { kind: 'typeRef', name: ArrayClassType.name, base: ArrayClassType, typeArgs: [anyType] } as Type<any>);
         return inferMapped(copy, mapped(copy), infer);
     }

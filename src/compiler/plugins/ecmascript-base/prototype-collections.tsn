@@ -6,6 +6,7 @@
 // uint8array first: modules are emitted in import order and string.ts needs its struct layout.
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
+import { CollectionIteratorMembers } from './collection-iterator-members.js';
 import { TypeError } from './error.js';
 import { Intrinsics } from './intrinsic-common.js';
 import { BuiltinMap, BuiltinSet, BuiltinWeakMap, BuiltinWeakSet } from './intrinsic-constructors.js';
@@ -29,6 +30,7 @@ export class MapPrototype
     {
         if (!mapPrototype)
         {
+            CollectionIteratorMembers.install();
             const made: any = built(10, "Map", BuiltinMap.value(), "clear 0 delete 1 entries 0 forEach 1 get 1 has 1 keys 0 set 2 values 0");
             mapPrototype = made;
             defineSize(made, 10, "Map");
@@ -44,6 +46,7 @@ export class SetPrototype
     {
         if (!setPrototype)
         {
+            CollectionIteratorMembers.install();
             const made: any = built(11, "Set", BuiltinSet.value(), "add 1 clear 0 delete 1 entries 0 forEach 1 has 1 values 0");
             setPrototype = made;
             defineSize(made, 11, "Set");

@@ -8,9 +8,11 @@
 import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
+import { CollectionIterator } from './collection-iterator.js';
 import { CollectionWalk } from './collection-walk.js';
 import { EntryOrder } from './entry-order.js';
 import { Error } from './error.js';
+import { IteratorValues } from './iterator-values.js';
 import { NativeMembers } from './native-members.js';
 import { Value, SlotValues } from './value.js';
 
@@ -128,20 +130,14 @@ function mapMember(self: any, method: string, args: any[]): any
         map.index = undefined as ptr;
         return undefined;
     }
+    // (`[Symbol.iterator]()` gives the entries too)
+    walkMap(self);
+    const order = map.order as EntryOrder;
     if (method === "keys")
-        return SlotValues.boxArray(SlotValues.copy(keys, 0, map.size));
+        return IteratorValues.of(new CollectionIterator<JSValue>(order, map.keySlots as JSValue[], map.keyShape) as ptr);
     if (method === "values")
-        return SlotValues.boxArray(SlotValues.copy(values, 0, map.size));
-    // `[Symbol.iterator]()` too: the entries, each a `[key, value]` array
-    const entries: any[] = [];
-    for (let i = 0; i < map.size; i++)
-    {
-        const pair: any[] = [];
-        pair.push(Value.element(keys, i));
-        pair.push(Value.element(values, i));
-        entries.push(SlotValues.boxArray(pair));
-    }
-    return SlotValues.boxArray(entries);
+        return IteratorValues.of(new CollectionIterator<JSValue>(order, map.valueSlots as JSValue[], map.valueShape) as ptr);
+    return IteratorValues.of(new CollectionIterator<JSValue>(order, map.keySlots as JSValue[], map.keyShape, map.valueSlots as JSValue[], map.valueShape) as ptr);
 }
 
 function setMember(self: any, method: string, args: any[]): any
@@ -188,18 +184,10 @@ function setMember(self: any, method: string, args: any[]): any
         set.index = undefined as ptr;
         return undefined;
     }
-    if (method === "entries")
-    {
-        const pairs: any[] = [];
-        for (let i = 0; i < set.size; i++)
-        {
-            const pair: any[] = [Value.element(values, i), Value.element(values, i)];
-            pairs.push(SlotValues.boxArray(pair));
-        }
-        return SlotValues.boxArray(pairs);
-    }
-    // `values()`, `keys()` and `[Symbol.iterator]()`
-    return SlotValues.boxArray(SlotValues.copy(values, 0, set.size));
+    // as in `mapMember`: `entries()`, or `values()`, `keys()` and `[Symbol.iterator]()`
+    walkSet(self);
+    const slots = set.valueSlots as JSValue[], order = set.order as EntryOrder;
+    return IteratorValues.of((method === "entries" ? new CollectionIterator<JSValue>(order, slots, set.valueShape, slots, set.valueShape) : new CollectionIterator<JSValue>(order, slots, set.valueShape)) as ptr);
 }
 
 function walkMap(self: any): JSValue

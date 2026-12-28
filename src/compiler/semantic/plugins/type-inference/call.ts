@@ -31,7 +31,8 @@ import { factsOf, predicateFact, widen, wrapNarrow } from './_narrowing.js';
 import { narrowKeyOf } from '../../../plugins/serialize/index.js';
 import { declareFromAnyModule, exportOfModule } from './_declare.js';
 import { calledMember } from './_builtin-members.js';
-import { isJavaScriptModule } from './_javascript.js';
+import { isJavaScriptModule, receiverAsAny, resultType } from './_javascript.js';
+import { computedCall } from '../../../plugins/ecmascript-base/symbol-iterator-call.js';
 import { spreadIntoParameters } from '../../../plugins/ecmascript-base/spread-into-parameters.js';
 import { expandTupleSpreads, noteRestParameter } from './_call-spreads.js';
 import { inferFunctionTemplateCall, inferMethodTemplateCall } from './_generic-calls.js';
@@ -400,12 +401,13 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 if (method)
                     return method;
             }
-            const rewritten = rewriteArrayCall(expression, previous, isArrayLike, context, node =>
+            const inferNode = (node: ExpressionLite): ExpressionLite =>
             {
                 const inferred = walker.inferType(node as LocatedASTNode, context, walker);
                 augmentResults(context, inferred);
                 return (inferred.output ?? node) as ExpressionLite;
-            });
+            };
+            const rewritten = rewriteArrayCall(expression, previous, isArrayLike, context, inferNode);
             if ('refused' in rewritten)
                 return context.reportRecoverableError(rewritten.refused, expression.loc);
             previous = rewritten.receiver;
@@ -620,10 +622,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 // `o[key](args)`: the callee is looked up at run time by a computed name, the result is whatever it returns
                 const methodKind = (expression.method as { type?: string }).type;
                 if (methodKind !== ExpressionType.ConstantExpression && methodKind !== ExpressionType.ParameterExpression)
-                {
-                    context.setType(expression, unknownType);
-                    return context;
-                }
+                    return context.pass(computedCall(expression, sourceType, context, inferNode) as never);
                 let member = calledMember(sourceType, expression.arguments.length, memberTypeOf(
                     sourceType,
                     (expression.method as ConstantExpression<string>).value,
@@ -639,9 +638,10 @@ export class TypeInferenceCallExpressionWalkerPlugin
                     if (expanded)
                         member = expanded;
                 }
+                if (member && receiverAsAny(expression, member, sourceType, context))
+                    return walker.inferType(expression, context, walker);
                 if (member)
                     context.setType(expression.method, member);
-
                 if (member?.kind === 'function')
                 {
                     const callee = specializeGenericCall(member, expression, context);
@@ -734,8 +734,7 @@ export class TypeInferenceCallExpressionWalkerPlugin
                 // its concrete parameters, where the shared copy takes slots)
                 if (returnType?.kind === 'class' && returnType.genericOrigin && returnType.appliedTypeArgs?.length && hiddenConstructorArgumentsOf(returnType.name))
                     returnType = { kind: 'typeRef', name: returnType.name, base: returnType.genericOrigin, typeArgs: returnType.appliedTypeArgs } as Type<any>;
-
-                context.setType(expression, withPredicateFact(expression, returnType, context.getType(expression.method), context));
+                context.setType(expression, withPredicateFact(expression, resultType(returnType, context), context.getType(expression.method), context));
 
                 // JavaScript passes `undefined` for an argument left out; the typed source has to write it, as in TypeScript
                 // (only on a receiver known to be a class or a string: elsewhere the signature found may be a guess)

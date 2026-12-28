@@ -20,15 +20,15 @@ export const replacedIterationType: ClassType<LLVMIRType> = {
     instanceType: { kind: 'object', properties: new Map<PropertyKey, any>(), callSignatures: [] },
     staticType: {
         kind: 'object', callSignatures: [],
-        properties: new Map<PropertyKey, any>([['first', method([['value', anyType], ['count', numberType]], arrayOfAny)], ['copy', method([['value', anyType]], arrayOfAny)], ['begin', method([['value', anyType], ['name', stringType]], anyType)]]),
+        properties: new Map<PropertyKey, any>([['first', method([['value', anyType], ['count', numberType]], arrayOfAny)], ['begin', method([['value', anyType], ['name', stringType]], anyType)]]),
     },
     constructors: [],
 };
 
 /** `ReplacedIteration.<step>(value, argument)` */
-export function replacedIterationCall(step: 'first' | 'begin' | 'copy', value: unknown, argument: ExpressionLite | undefined, loc: unknown): unknown
+export function replacedIterationCall(step: 'first' | 'begin', value: unknown, argument: ExpressionLite, loc: unknown): unknown
 {
     const at = <T extends object>(node: T): T => Object.assign(node, { loc });
     return at(Object.assign(new CallExpression(at(new ParameterExpression(replacedIterationName)) as never, at(new ConstantExpression(step)) as never,
-        (argument ? [value, argument] : [value]) as never, false), { unimported: true }));
+        [value, argument] as never, false), { unimported: true }));
 }

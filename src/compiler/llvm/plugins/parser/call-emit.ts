@@ -10,6 +10,7 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
+import { installCalledMembers } from '../member-tables.js';
 import { callClosure, closurePointer, closureReturnKind, closureStruct, slotName } from '../statements/closure.js';
 import { emitVirtualCall, ensureFunctionDeclared, semanticClass } from '../statements/vtable.js';
 import { capturedSignature, readClassValue, type Signature } from '../statements/captured-class.js';
@@ -346,12 +347,11 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         if (!keyResult?.success || !keyResult.output || !isValue(keyResult.output))
             return keyResult ?? context.reportRecoverableError('Failed to emit the name of a dynamic call', expression.loc);
         const keyType = keyResult.output.type;
-        if (!(keyType.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value')) && !(taggedObject && (keyType.kind === 'i32' || keyType.kind === 'double')))
+        if (!(keyType.kind === 'ptr' && keyType.to.kind === 'struct' && (keyType.to.name === 'class.ECMAScriptString' || keyType.to.name === 'class.Value' || taggedObject && keyType.to.name === 'class.Symbol')) && !(taggedObject && (keyType.kind === 'i32' || keyType.kind === 'double')))
             return context.reportRecoverableError(`A call through a computed name needs a string key, got ${keyType.kind === 'ptr' && keyType.to.kind === 'struct' ? keyType.to.name : keyType.kind}`, expression.loc);
         const closure = taggedObject
             ? convertResult(context, callBoxRuntime(context, 'AnyMembers.readByKey', [object, convertArgument(context, keyResult.output, valuePointer)], valuePointer), closurePointer)
             : readPropertyByKey(context, object, emitDynamicKey(context, keyResult.output), closurePointer);
-
         const instructions = () => context.currentBlock!.instructions;
         const slot = context.nextSSA();
         instructions().push({ kind: 'alloca', result: slot, type: valuePointer });
@@ -362,7 +362,6 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
             return context.reportRecoverableError('Cannot test the callee of a dynamic call', expression.loc);
         const bodyLabel = context.nextLabel('dyncall_body'), endLabel = context.nextLabel('dyncall_end');
         instructions().push({ kind: 'condbr', condition: present, thenLabel: bodyLabel, elseLabel: endLabel }, { kind: 'label', text: bodyLabel });
-
         const args: LLVMIRValue[] = [];
         for (let i = 0; i < expression.arguments.length; i++)
         {
@@ -1045,7 +1044,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
         const returnType = signedIndex ? { kind: 'i32' as const } : slotReturn ? (methodFunction ?? funcType).returnType : calleeNumeric ? methodFunction!.returnType : expectedType;
         if (virtualSlot >= 0 && hasReceiver && methodHasReceiver)
         {
-            const result = emitVirtualCall(context, argValues[0]!, virtualSlot, returnType, funcType.parameters.slice(1), argValues.slice(1));
+            const result = emitVirtualCall(context, argValues[0]!, virtualSlot, returnType, funcType.parameters.slice(1), argValues.slice(1), emittedMethodName);
             return context.pass(result ? convertResult(context, result, expectedType) : { kind: 'const-int', value: 0, type: i32Type });
         }
         const resultReg = returnType.kind === 'void' ? undefined : context.nextSSA();
@@ -1238,6 +1237,7 @@ export class CallEmitPlugin implements ILLVMEmitPlugin<Located & CallExpression<
     private emitBoxedCall(context: LLVMCodeGenContext, box: LLVMIRValue, name: string, boxes: LLVMIRValue[], spread: Set<LLVMIRValue>, returnType: LLVMIRType, callHeld: () => LLVMIRValue | undefined): LLVMIRValue | undefined
     {
         const instructions = () => context.currentBlock!.instructions;
+        installCalledMembers(context, name);
         const key = emitKey(context, name);
         let slot: LLVMIRValue | undefined;
         if (returnType.kind !== 'void')

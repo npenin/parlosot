@@ -75,6 +75,16 @@ export class AnyIteration
         // (the iterator of an array is the array itself)
         if (given === 8)
             return new AnyIteration(iterator, given, undefined);
+        // (an iterator of a collection is walked by its table)
+        const own = Value.membersOf(iterator as Value);
+        const steps = own && own.hasMethod("next") ? own.walk(iterator) : undefined as ptr;
+        if (steps)
+        {
+            const over = new AnyIteration(iterator, given, undefined);
+            over.members = own;
+            over.walk = steps as CollectionWalk;
+            return over;
+        }
         if (!Value.isObjectTag(given))
             throw new TypeError("Result of the Symbol.iterator method is not an object");
         return new AnyIteration(iterator, 0, AnyMembers.read(iterator, ObjectRuntime.keyOf("next" as unknown as Value)));
@@ -151,6 +161,45 @@ export class AnyIteration
         const walk = AnyIteration.begin(value);
         while (AnyIteration.advance(walk))
             items.push(AnyIteration.element(walk));
+        return items;
+    }
+
+    /** the first `count` elements `value` gives, all of them for -1 */
+    static taken(value: any, count: number): any[]
+    {
+        const items: any[] = [];
+        const walk = AnyIteration.begin(value);
+        while (count < 0 || items.length < count)
+        {
+            if (!AnyIteration.advance(walk))
+                return items;
+            items.push(AnyIteration.element(walk));
+        }
+        AnyIteration.close(walk);
+        return items;
+    }
+
+    /** what an array pattern of `count` elements (-1: any number) reads by index: `value` itself when an index gives what its iterator would */
+    static indexed(value: any, count: number): any
+    {
+        const tag = Value.tagOf(value as Value);
+        if ((tag === 3 || tag === 8 || tag === 15) && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+            return value;
+        return AnyIteration.taken(value, count);
+    }
+
+    /** `Array.from(value)`: all it gives, in an array of its own; without an iterator, its properties `0`, `1`, .. up to its `length` */
+    static copy(value: any): any[]
+    {
+        const tag = Value.tagOf(value as Value);
+        const members = Value.membersOf(value as Value);
+        const isWalked = tag === 0 || tag === 3 || tag === 8 || tag === 9 || tag === 15 || members && members.hasMethod("__iterator");
+        if (isWalked || Value.tagOf(AnyMembers.read(value, ObjectRuntime.keyOf("__iterator" as unknown as Value)) as Value) === 5)
+            return AnyIteration.taken(value, 0 - 1);
+        const items: any[] = [];
+        const length = Value.toNumberValue(AnyMembers.read(value, ObjectRuntime.keyOf("length" as unknown as Value)) as Value);
+        for (let i = 0; i < length; i++)
+            items.push(AnyMembers.readByKey(value, i));
         return items;
     }
 

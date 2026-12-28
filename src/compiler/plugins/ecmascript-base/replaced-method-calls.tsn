@@ -8,9 +8,11 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { AnyMembers } from './any-members.js';
 import { isMethodOf, methodsOf } from './builtin-method-names.js';
+import { CollectionIteratorMembers } from './collection-iterator-members.js';
 import { ChangedMethods } from './changed-methods.js';
 import { TypeError } from './error.js';
 import { isMethodChanged } from './held-properties.js';
+import { NativeMembers } from './native-members.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { Value } from './value.js';
 
@@ -25,8 +27,27 @@ function isReplaced(value: ptr, name: ptr): boolean
 function call(value: ptr, name: ptr, args: ptr, fits: number): JSValue
 {
     // (kept as the box, and handed on as a slot: made a `ptr` it would be what it holds)
+    const method = ObjectRuntime.fromKey(name) as unknown as string;
+    if (givesIterator(value as Value, method))
+        CollectionIteratorMembers.install();
     const result = AnyMembers.call(value as Value as any, name, args as any[]) as Value;
-    return fittingValue(result, fits, "The method '" + (ObjectRuntime.fromKey(name) as unknown as string) + "' the program put in a built-in prototype returned ") as JSValue;
+    const what = "The method '" + method + "' the program put in a built-in prototype returned ";
+    if (fits !== 0 && fits !== 7 && givesIterator(value as Value, method) && !isIterator(result))
+        throw new TypeError(what + tagName(Value.tagOf(result)) + ", this call needs an iterator of a Map or a Set");
+    return fittingValue(result, fits, what) as JSValue;
+}
+
+/** (what typed code walks is the iterator of the runtime, by its layout: another object with a `next` will not do) */
+function givesIterator(receiver: Value, method: string): boolean
+{
+    const tag = Value.tagOf(receiver);
+    return (tag === 10 || tag === 11) && (method === "keys" || method === "values" || method === "entries");
+}
+
+function isIterator(value: Value): boolean
+{
+    const members = Value.membersOf(value);
+    return members !== undefined && members.name === "Iterator";
 }
 
 /** `result` when typed code can take it, an error that starts with `what` otherwise. `fits`: see `call` */

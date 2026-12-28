@@ -29,6 +29,13 @@ describe('a native object a function returns to code that knows no types', () =>
     const held: any = looser;
     console.log(loose().byteLength, held().byteLength);`), '8 9'));
 
+    it('is walked when it is the iterator of a class', () => assert.strictEqual(run(`
+    const held: any = new Names();
+    let text = '';
+    for (const name of held) text += name;
+    console.log(text, [...held].length);`,
+    "class Names { names = new Set<string>(['x', 'y']); [Symbol.iterator]() { return this.names.values(); } }"), 'xy 2'));
+
     it('is a symbol when it is one', () => assert.strictEqual(run(`
     const f: any = () => Symbol('q');
     console.log(typeof f());`), 'symbol'));

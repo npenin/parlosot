@@ -2,7 +2,7 @@
  * Member tables a module installs when it starts: those of the native classes that code without types can get from it although nothing in the module makes a
  * value of an instance (`boxValue` gives the table where one does).
  */
-import { classKindOf, nativeMembersOf } from '../../runtime-classes.js';
+import { calledMembersOf, classKindOf, nativeMembersOf } from '../../runtime-classes.js';
 import { f64Type, i8Type, type LLVMIRType } from '../../../llvm-adapter/llvm-ir-ast.js';
 import type { LLVMCodeGenContext } from '../codeGenContext.js';
 import { moduleInitBlock } from './statements/variable-declaration-emit.js';
@@ -43,4 +43,12 @@ export function installReturnedMembers(context: LLVMCodeGenContext, type: LLVMIR
         const members = callBoxRuntime(context, table, [], bytePointer);
         callBoxRuntime(context, 'Value.registerMembers', [{ kind: 'const-float', value: classKindOf(struct)!, type: f64Type }, members], bytePointer);
     });
+}
+
+/** a method `name` is called on a value of unknown type: what it gives may need a table of its own */
+export function installCalledMembers(context: LLVMCodeGenContext, name: string): void
+{
+    const install = dynamicMembersEnabled(context) ? calledMembersOf(name) : undefined;
+    if (install)
+        atStart(context, install, () => void callBoxRuntime(context, install, [], { kind: 'void' }));
 }

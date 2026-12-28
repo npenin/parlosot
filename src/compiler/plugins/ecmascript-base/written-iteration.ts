@@ -7,6 +7,7 @@ import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javas
 import { pathTo, writtenIterationOf, type WrittenIteration } from '../../semantic/plugins/type-inference/_written-iteration.js';
 import { anyType, ArrayClassType, arrayElementOf, nullType, undefinedType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { iterationCall } from './any-iteration-type.js';
+import { asIndexed } from './pattern-source.js';
 import { isString, spreadAsArray } from './any-spread.js';
 import { replacedIterationCall } from './replaced-iteration-type.js';
 import { isReplaceableOwner, seesReplacedIterators, type InferNode } from './written-calls.js';
@@ -50,14 +51,14 @@ function isDynamic(type: Type<any>): boolean
 /** `initializer`, whose first `count` elements (all for -1) an array pattern takes */
 export function asDestructured(initializer: ExpressionLite, count: number, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite
 {
-    if (!seesReplacedIterators(context))
-        return initializer;
     const type = context.getType(initializer);
+    if (!seesReplacedIterators(context))
+        return asIndexed(initializer, type, count, context, infer);
     if (type && isDynamic(type))
         return firstElements(initializer, count, context, infer);
     if (!isIterated(type, context))
-        return initializer;
-    const listed = isJavaScriptModule(context) ? initializer : spreadAsArray(initializer, type, context, infer) ?? initializer;
+        return asIndexed(initializer, type, count, context, infer);
+    const listed = isJavaScriptModule(context) ? initializer : spreadAsArray(initializer, type, context, infer) ?? asIndexed(initializer, type, count, context, infer);
     return asIterated(listed, initializer, type, count, context, infer);
 }
 

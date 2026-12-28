@@ -389,7 +389,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] `for..of` over a `Map` or a `Set`, or over its `keys()`, `values()` or `entries()` written in the loop, walked a copy: it visited deleted entries and missed added ones.
     It walks the collection itself, typed, through `any` and in a generator (2026-12-25, `collection-loop.ts`, `collection-walk.tsn`,
     `src/test/selfhost/for-of-collection-changes.test.ts`). A loop left early leaves nothing behind.
-  - [ ] An iterator kept in a variable (`const it = m.keys()`), a `keys()` called on an `any`, and a spread still take a copy.
+  - [x] An iterator kept in a variable (`const it = m.keys()`), a `keys()` called on an `any`, and a spread took a copy: see the iterator object below (2026-12-28).
   - [ ] In `.js`, `const m = new Map(); m.set('a', 1); m.forEach((v, k) => { if (v < 3) .. })` does not compile ("Failed to find overload" for `<`): the callback's
     parameters keep the type parameters `V` and `K` of an untyped `new Map()`. The same for `new Map([[1, 1]])` without type arguments, also in `.tsn`:
     `for (const [k, v] of m) console.log(v + 1)`.
@@ -449,10 +449,23 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `Object.defineProperties` and `Reflect.defineProperty` do not compile. A step that changes one of these has to look at the rule again (methods read as values, `extends Array`).
   - [ ] Its limits: leaving a loop early (`break`, `return`) does not call the `return` of the iterator (nor does it on any `any`); a nested pattern (`[[a], [b]] = x`) takes all the
     elements of the outer one before it reads the inner one; a tuple of more than 10 elements is read as it is; `.js` keeps the type of a variable: `let t = 0; t += x` with a text in `x` is `NaN`.
-  - [ ] An iterator object for collections: in `.js`, `keys()`, `values()` and `entries()` of a `Map` or a `Set` of known type give a `CollectionIterator`, which cannot be held as an `any`.
-    So a function that replaces one of them is followed in a `for..of`, but elsewhere a result of another kind is a `TypeError`, where `.js` should take it as `any`, and
-    `m.keys().length` does not compile. On a collection held as `any` every replaced result is right, but the own `keys()` is an array: `m.keys().next()` throws. One object with
-    `next` and `[Symbol.iterator]` for both would do. `replaced-js-collection-iterators.test.ts` pins what it does today.
+  - [x] One iterator object for `Map` and `Set` (2026-12-28, `collection-iterator.tsn`): `keys()`, `values()`, `entries()` and `x[Symbol.iterator]()` give it whether the collection has a
+    known type or is held as an `any`, and it can be held as an `any` itself. It walks the collection, so it sees what is added and removed, and stays finished once it is. In `.js` a
+    replaced `keys()` gives what the function returns, and a member the iterator does not have (`.length`) reads as on an `any`; in `.ts` a result that is no such iterator is a `TypeError`
+    that says so. The table of its members is linked only where a module calls one of those methods on an `any` or makes a value of an iterator (`member-tables.ts`).
+    `src/test/selfhost/collection-iterator-*.test.ts`, `replaced-js-collection-iterators.test.ts`.
+  - [ ] Its limits: `IterableIterator<T>` (and `Iterator<T>`, `Iterable<T>`) as the type of one crashes when it is used, as it did before: `MapIterator<T>` and `SetIterator<T>` work.
+    The type is the one of a generator, which has another representation: a design comes first. `map` and `filter` run at once, and `map` from numbers to text gives `NaN` (from native integers, a wrong number);
+    it prints as `[object]`; `m?.entries() ?? []` walks a copy; `entries()` of a `Set` of known type does not compile; `[1][Symbol.iterator]()` and `c[Symbol.iterator]()` on
+    an instance of a class of the program do not compile; a method called by a computed name (`m[k]()`) fails on every native object held as an `any`.
+    Arrays, strings, typed arrays and `matchAll` still give arrays: the next step.
+  - [ ] Older, for every native object: a cast to `any` written inline loses the members (`(bytes as any).length` is `undefined`, `(map.keys() as any).next()` throws "next is not a
+    function"), where `const v: any = x` keeps them. The inference drops the cast and retypes its operand (`replace` of `as`, `extensions/typescript.ts`); keeping it for native objects
+    adds a wrapper to each `x as unknown as T`: to be designed.
+  - [ ] Seen on the way, older: `xs[0]()` with `xs: any` and an index written as a number throws "0 is not a function"; `xs[i]()` works.
+  - [ ] "A member it does not have reads as on an `any`" holds for the class registered with `missingReadsAsAny` only: every built-in should do so in `.js`.
+  - [x] A native object returned by a function called as an `any` lost its members, and `typeof` said `symbol` (2026-12-28): `(() => new ArrayBuffer(8)) as any`, a method, a function
+    held under a looser type. The function says which class it returns, and the module registers the members of that class when it starts. `returned-native-object.test.ts`.
   - [ ] Seen on the way, older: `x > 'A'` with `x: any` crashes; `o + ''` with `o` of an object type does not compile in `.ts`; `Array.from(set)` with an `any` throws
     in a program that reaches no prototype; `Number([3])`, and `this.k = 1` in a class that declares no field `k`, do not compile in `.js`; `[...map.keys()]` in `.js` crashes;
     `const copy = a; copy.push(3);` on one line does not parse.
@@ -540,7 +553,7 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     `u[0] as Point` reads wrong, and a write of anything is accepted.
   - [x] `yield` or `await` inside a `for..of` over an `any` that is no array or string gave `undefined` without end: walked as in a plain loop (2026-12-25).
   - [ ] Iteration, older: `break` out of a loop does not call the `return` of the iterator, typed or not; closures made in the body share one loop variable
-    (`for (const n of xs) fs.push(() => n)`); `for..of` over a value typed `string` does not compile; nor does `x[Symbol.iterator]()` on an `any`.
+    (`for (const n of xs) fs.push(() => n)`); `for..of` over a value typed `string` does not compile.
   - [ ] Seen on the way, older: `new Uint8Array([250, 5])` (and the other typed arrays) reads the array as if it were an `ArrayBuffer`;
     `if (++i > 4)` does not compile (`++` is given the comparison).
   - [ ] Seen on the way, older: `typeof this` in a function written in an object literal is always `object`; `this.x` there with an `undefined` receiver crashes.
@@ -955,6 +968,6 @@ Gaps found by the toy second language (`toy-language.test.ts`):
 | `FACETS_PLAN.md` | section 9 |
 | `COMPLETION_CHECKLIST.md`, `docs/architecture-multi-file.md`, `docs/implementation-guide.md`, `docs/plugin-migration-progress.md` | **deleted** 2026-12-11 (obsolete design; their open boxes were done or replaced). Still in git history |
 | `PROJECT_SUMMARY.md`, `CHEAT_SHEET.md`, `QUICK_REFERENCE.md`, `NAME_MANGLING*.md`, `GENERATOR_PLUGIN_REFACTORING.md`, `claude-memory.md`, other `docs/*.md` | no task lists (old designs, AGENTS.md rule 11) |
-- [ ] `Map` / `Set` iterators (`values()`, `keys()`, `entries()`, added 2026-12-14): they walk a copy (a later change of the collection is not seen), `map` / `filter` run at once, `[Symbol.iterator]().next()` on one does not work, and a receiver typed `any` still gets an array.
+- [x] `Map` / `Set` iterators (`values()`, `keys()`, `entries()`, added 2026-12-14) walked a copy, and a receiver typed `any` gave an array (2026-12-28; what is left is listed with "One iterator object" above).
 - [ ] A type written `import('./x.js').V` as a type argument (`new Map<object, import('./x.js').V>()`): reading the value's fields gives garbage or an `llc` error.
 - [ ] An array handed out by a `Set<string>` / `Map<string, …>` keeps its strings tagged: mixed with a plain `string[]` (`c ? set.values().toArray() : items`), the plain one is misread.

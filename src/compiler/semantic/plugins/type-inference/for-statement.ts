@@ -95,6 +95,13 @@ export class TypeInferenceForStatementWalkerPlugin
                                 augmentResults(context, inferred);
                                 return (inferred.output ?? node) as ExpressionLite;
                             };
+                            // (a plain class that hands out the iterator of a native one, `[Symbol.iterator]() { return this.items.values(); }`: that iterator)
+                            if (handsOutNative(context.getType(statement.iterable), context))
+                            {
+                                const loc = (statement.iterable as unknown as Located).loc;
+                                (statement as { iterable: unknown }).iterable = Object.assign(new CallExpression(statement.iterable as never, Object.assign(new ConstantExpression('__iterator'), { loc }) as never, [], false), { loc });
+                                return walker.inferType(statement as never, context, walker) as never;
+                            }
                             // (a collection that the body changes: one element at a time)
                             if (walkCollection(statement as never, node => context.getType(node), (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options))
                             {
@@ -293,6 +300,18 @@ export function protocolElementType(iterable: ClassType<any>, context: TypeInfer
         return undefined;
     const value = memberTypeOf(next.returnType, 'value', context, loc, false);
     return value ?? unknownType;
+}
+
+/** whether `type` is a plain class whose `[Symbol.iterator]()` returns an instance of a native class that has one too */
+function handsOutNative(type: Type<any> | undefined, context: TypeInferenceContext<any>): boolean
+{
+    const resolved = type?.kind === 'typeRef' ? type.base?.kind === 'class' ? type.base : resolveTypeReference(type, context) : type;
+    if (resolved?.kind !== 'class' || resolved.native !== false)
+        return false;
+    let factory: Type<any> | undefined;
+    for (let current: Type<any> | undefined = resolved; !factory && current?.kind === 'class'; current = current.superClass as Type<any> | undefined)
+        factory = (current.instanceType as { properties?: Map<PropertyKey, { type: Type<any> }> }).properties?.get('__iterator')?.type;
+    return factory?.kind === 'function' && iteratesNatively(factory.returnType, context);
 }
 
 /** whether `type` is a native class with a `[Symbol.iterator]()` (`__iterator`), inherited or its own */

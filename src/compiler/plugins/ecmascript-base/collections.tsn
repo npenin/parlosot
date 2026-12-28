@@ -154,8 +154,8 @@ export native class Map<K, V>
 
     clear(): void
     {
-        this.keySlots = [];
-        this.valueSlots = [];
+        EntryOrder.emptied(this.keySlots);
+        EntryOrder.emptied(this.valueSlots);
         EntryOrder.cleared(this.order, this.size);
         this.size = 0;
         if (this.index)
@@ -226,27 +226,23 @@ export native class Map<K, V>
         return "[object Map]";
     }
 
-    // (the slots as they are: a string stays tagged, as in `Set.values`)
     keys(): CollectionIterator<K>
     {
-        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
-        for (let i = 0; i < this.size; i++)
-            result.push(this.keySlots[i]);
-        return new CollectionIterator<K>(result);
+        this.order = EntryOrder.made(this.order);
+        return new CollectionIterator<K>(this.order, this.keySlots, this.keyShape);
     }
 
     values(): CollectionIterator<V>
     {
-        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
-        for (let i = 0; i < this.size; i++)
-            result.push(this.valueSlots[i]);
-        return new CollectionIterator<V>(result);
+        this.order = EntryOrder.made(this.order);
+        return new CollectionIterator<V>(this.order, this.valueSlots, this.valueShape);
     }
 
     // each entry is a tuple = an array of two slots
     entries(): CollectionIterator<[K, V]>
     {
-        return new CollectionIterator<[K, V]>(this.pairs());
+        this.order = EntryOrder.made(this.order);
+        return new CollectionIterator<[K, V]>(this.order, this.keySlots, this.keyShape, this.valueSlots, this.valueShape);
     }
 
     private pairs(): JSValue[]
@@ -388,7 +384,7 @@ export native class Set<T>
 
     clear(): void
     {
-        this.valueSlots = [];
+        EntryOrder.emptied(this.valueSlots);
         EntryOrder.cleared(this.order, this.size);
         this.size = 0;
         if (this.index)
@@ -451,11 +447,8 @@ export native class Set<T>
 
     values(): CollectionIterator<T>
     {
-        // (the slots as they are: a string stays tagged, so that the array can also be read as `any`)
-        const result: JSValue[] = ECMAScriptArray.withRoom(this.size);
-        for (let i = 0; i < this.size; i++)
-            result.push(this.valueSlots[i]);
-        return new CollectionIterator<T>(result);
+        this.order = EntryOrder.made(this.order);
+        return new CollectionIterator<T>(this.order, this.valueSlots, this.valueShape);
     }
 
     keys(): CollectionIterator<T>

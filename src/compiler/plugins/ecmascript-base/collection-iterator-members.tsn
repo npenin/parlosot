@@ -1,0 +1,112 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What `any` reaches on an iterator of a `Map` or a `Set` (registered for the class in extensions/llvm.ts): linked by a program that makes a value of one.
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { ECMAScriptArray } from './ecmascript-array.js';
+import { CollectionIterator } from './collection-iterator.js';
+import { CollectionWalk } from './collection-walk.js';
+import { TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { IteratorValues } from './iterator-values.js';
+import { NativeMembers } from './native-members.js';
+import { SlotValues, Value } from './value.js';
+
+let members: NativeMembers;
+
+export class CollectionIteratorMembers
+{
+    static table(): ptr
+    {
+        if (!members)
+            members = new NativeMembers("Iterator", iteratorMember)
+                .add("next").add("__iterator").add("toArray").add("map").add("filter").add("some").add("every").add("find").add("forEach")
+                .walkedBy(walkOf, step);
+        return members as ptr;
+    }
+
+    /** iterators the runtime makes from here on have the table (iterator-values.tsn) */
+    static install(): void
+    {
+        IteratorValues.setTable(CollectionIteratorMembers.table());
+    }
+}
+
+function walkOf(self: any): JSValue
+{
+    return (Value.nativeTarget(self as Value) as CollectionIterator<JSValue>).walk as ptr as JSValue;
+}
+
+/** goes to the next value, kept in the walk */
+function step(self: any, given: JSValue): boolean
+{
+    const iterator = Value.nativeTarget(self as Value) as CollectionIterator<JSValue>;
+    if (!iterator.__advance())
+        return false;
+    const walk = given as ptr as CollectionWalk;
+    const at = walk.at - 1;
+    const first = Value.element(iterator.slots as ptr as ECMAScriptArray<JSValue>, at);
+    const seconds = iterator.seconds;
+    if (seconds)
+    {
+        const pair: any[] = [first as any, Value.element(seconds as ptr as ECMAScriptArray<JSValue>, at) as any];
+        walk.value = SlotValues.boxArray(pair) as JSValue;
+    }
+    else
+        walk.value = first as JSValue;
+    return true;
+}
+
+/** an iterator over `values`, an array of its own */
+function over(values: any[]): any
+{
+    return IteratorValues.of(CollectionIterator.over(values as ptr as JSValue[], 0) as ptr);
+}
+
+function iteratorMember(self: any, method: string, args: any[]): any
+{
+    if (method === "__iterator")
+        return self;
+    const walk = (Value.nativeTarget(self as Value) as CollectionIterator<JSValue>).walk;
+    const state = walk as ptr as JSValue;
+    if (method === "next")
+    {
+        const isDone = !step(self, state);
+        return { value: isDone ? undefined : walk.value as any, done: isDone };
+    }
+    const kept: any[] = [];
+    if (method === "toArray")
+    {
+        while (step(self, state))
+            kept.push(walk.value as any);
+        return SlotValues.boxArray(kept);
+    }
+    const callback = SlotValues.argument(args, 0);
+    if (Value.tagOf(callback) !== 5)
+        throw new TypeError(Value.toString(callback) + " is not a function");
+    for (let i = 0; step(self, state); i++)
+    {
+        const value = walk.value as any;
+        const given: any[] = [value, i];
+        const result: any = FunctionMembers.invoke(callback as any, undefined, given);
+        if (method === "map")
+            kept.push(result);
+        else if (method !== "forEach")
+        {
+            const holds = Value.truthy(result as Value);
+            if (method === "filter" && holds)
+                kept.push(value);
+            // (these three stop at the value that decides, and leave the rest to be walked)
+            if (method === "find" && holds)
+                return value;
+            if (method === "some" && holds || method === "every" && !holds)
+                return Value.fromBoolean(holds);
+        }
+    }
+    if (method === "map" || method === "filter")
+        return over(kept);
+    return method === "some" || method === "every" ? Value.fromBoolean(method === "every") : undefined;
+}

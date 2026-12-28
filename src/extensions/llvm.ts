@@ -100,7 +100,7 @@ import { mayHoldPrototype } from '../compiler/plugins/ecmascript-base/prototype-
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 import { slotKind } from '../compiler/llvm/array-kinds.js';
-import { arrayStructName, configureArrayClass, registerBuiltinMember, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerReplacedMethods, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerEarlyUse, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
+import { arrayStructName, configureArrayClass, registerBuiltinMember, registerCalledMembers, registerNativeMembers, registerBuiltinPrototype, registerBuiltinValue, registerPrototypeFunctions, registerHiddenConstructorArguments, registerReplacedMethods, registerBoxTag, registerTypeofName, registerPropertyKeyFunction, registerImplicitImport, registerRuntimeModule, registerErrorClass, registerEarlyUse, registerPairArgumentAlias, registerSingleArgumentAlias } from '../compiler/runtime-classes.js';
 import { registerStructuralClass } from '../compiler/structural-classes.js';
 import { createInstructionRenderPlugins } from '../compiler/llvm/render-plugins.js';
 
@@ -260,6 +260,8 @@ registerBoxTag('BigInt', 14);
 // (every element type shares it: the array records its own format)
 registerBoxTag('TypedArray', 15);
 registerNativeMembers('TypedArray', runtimeSource('typed-array-members.tsn'), 'TypedArrayMembers.table');
+registerNativeMembers('CollectionIterator', runtimeSource('collection-iterator-members.tsn'), 'CollectionIteratorMembers.table', { missingReadsAsAny: true });
+registerCalledMembers(['keys', 'values', 'entries', '__iterator'], runtimeSource('collection-iterator-members.tsn'), 'CollectionIteratorMembers.install');
 registerNativeMembers('ArrayBuffer', runtimeSource('array-buffer-members.tsn'), 'ArrayBufferMembers.table');
 registerTypeofName('BigInt', 'bigint');
 registerTypeofName('Symbol', 'symbol');

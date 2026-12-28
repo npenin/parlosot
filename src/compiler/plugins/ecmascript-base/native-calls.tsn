@@ -22,9 +22,10 @@ export class NativeCalls
     /** `self.method(...args)`, a method of its table `members` */
     static call(self: any, members: NativeMembers, method: string, args: any[]): any
     {
-        if (method === "forEach" && Value.tagOf(self as Value) !== 15)
+        const tag = Value.tagOf(self as Value);
+        if (method === "forEach" && (tag === 10 || tag === 11))
             return each(self, members, args);
-        if (Value.tagOf(self as Value) !== 13)
+        if (tag !== 13)
             return members.call(self, method, args);
         if (method === "exec")
             return exec(self, members, args);

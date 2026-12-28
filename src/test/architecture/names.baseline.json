@@ -446,7 +446,7 @@
  "src/compiler/semantic/plugins/type-inference/member.ts 'u32' (native type)": 1,
  "src/compiler/semantic/plugins/type-inference/member.ts 'u8' (native type)": 2,
  "src/compiler/semantic/plugins/type-inference/member.ts 'undefined' (type)": 4,
- "src/compiler/semantic/plugins/type-inference/member.ts 'unknown' (type)": 5,
+ "src/compiler/semantic/plugins/type-inference/member.ts 'unknown' (type)": 4,
  "src/compiler/semantic/plugins/type-inference/member.ts 'unshift' (method)": 1,
  "src/compiler/semantic/plugins/type-inference/member.ts 'void' (type)": 1,
  "src/compiler/semantic/plugins/type-inference/new.ts 'Array' (runtime class)": 2,

@@ -22,6 +22,13 @@ export function isString(type: Type<any> | undefined): boolean
         || type?.kind === 'typeRef' && (type.name === stringType.name || type.base?.kind === 'class' && type.base.name === StringClassType.name);
 }
 
+/** whether code of this file can have the runtime walk a value (any-iteration.tsn): a target without this runtime iterates it itself, and the runtime does not use it for its own work */
+export function hasRuntimeWalk(context: TypeInferenceContext<any>): boolean
+{
+    return !!runtimeModulePath('AnyIteration')
+        && !isRuntimeSource((context.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName ?? '');
+}
+
 /**
  * `...x` in an array or a call, where only the value says what it iterates over, or where it is a string: the runtime walks it into an array
  * (any-iteration.tsn). `undefined` when `x` is spread as it is.
@@ -31,9 +38,7 @@ export function spreadAsArray(spread: ExpressionLite, type: Type<any> | undefine
     const isText = isString(type);
     // (in plain JavaScript also what is known to be no array: a collection, a typed array, a generator)
     const isDynamic = type?.kind === 'primitive' && (type.name === anyType.name || type.name === unknownType.name) || !!type && isJavaScriptModule(context) && !isArray(type, context);
-    // (a target without this runtime spreads it itself)
-    if (!isText && !isDynamic || !runtimeModulePath('AnyIteration')
-        || isRuntimeSource((context.executedPhases.parse as unknown as { sourceFileName?: string } | undefined)?.sourceFileName ?? ''))
+    if (!isText && !isDynamic || !hasRuntimeWalk(context))
         return undefined;
     const call = infer(iterationCall('elements', spread, (spread as { loc?: unknown }).loc) as ExpressionLite);
     context.setType(call, { kind: 'typeRef', name: ArrayClassType.name, base: ArrayClassType, typeArgs: [isText ? stringType : anyType] } as Type<any>);

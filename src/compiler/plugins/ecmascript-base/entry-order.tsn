@@ -7,6 +7,8 @@
 // collection: until then the position of an entry is its number. The collection does not know its walks, so one that is left early costs nothing.
 'use native';
 
+import { ECMAScriptArray } from './ecmascript-array.js';
+
 export class EntryOrder
 {
     /** the number of each entry, in the order of the entries; undefined until a removal */
@@ -21,6 +23,12 @@ export class EntryOrder
         this.numbers = undefined as ptr as number[];
         this.next = 0;
         this.version = 0;
+    }
+
+    /** `order`, made now if nothing has walked the collection */
+    static made(order: EntryOrder): EntryOrder
+    {
+        return order ? order : new EntryOrder();
     }
 
     /** the entry at `index` goes, of `size` before that; `order` is undefined while nothing has walked the collection */
@@ -46,6 +54,16 @@ export class EntryOrder
             order.next = size;
         order.numbers = [];
         order.version = order.version + 1;
+    }
+
+    /** `slots`, of a collection being cleared, without what they held: the array stays the same, as an iterator of the collection holds it (collection-iterator.tsn) */
+    static emptied(slots: JSValue[]): void
+    {
+        const none: JSValue[] = [];
+        const array = slots as ptr as ECMAScriptArray<JSValue>;
+        array.data = (none as ptr as ECMAScriptArray<JSValue>).data;
+        array.length = 0 as u32;
+        array.capacity = 0 as u32;
     }
 
     /** an entry was added after the others */

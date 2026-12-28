@@ -27,10 +27,9 @@ Set.prototype.values = ${replacement};
 console.log(attempt(() => { let t = ''; for (const k of map.keys()) t += k + ';'; for (const v of set.values()) t += v + ';'; return t; }));
 console.log(attempt(() => { const it = map.keys(); return typeof it; }));
 `, {}, 'main.js').trimEnd();
-    // (JavaScript gives `object` on the second line: ROADMAP.md, "an iterator object for collections")
     it('are those of the function that replaced the method, in for..of', () =>
     {
-        assert.strictEqual(results("function () { return ['a', 'b']; }"), "a;b;a;b;\nThe method 'keys' the program put in a built-in prototype returned an array, this call needs an object");
-        assert.strictEqual(results('own'), "n1;n2;n1;n2;\nThe method 'keys' the program put in a built-in prototype returned an object, this call needs an object");
+        assert.strictEqual(results("function () { return ['a', 'b']; }"), "a;b;a;b;\nobject");
+        assert.strictEqual(results('own'), "n1;n2;n1;n2;\nobject");
     });
 });

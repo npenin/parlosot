@@ -1,0 +1,22 @@
+///<reference path="../../../llvm.d.ts" />
+
+// An iterator of a collection that the runtime makes for code that knows no types. The table of its members is linked only by a program that can ask for one
+// (`CollectionIteratorMembers.install`): every program with a `Map` links the code that makes them.
+'use native';
+
+import { NativeNames } from './native-names.js';
+
+let table: ptr;
+
+export class IteratorValues
+{
+    static setTable(members: ptr): void
+    {
+        table = members;
+    }
+
+    static of(iterator: ptr): any
+    {
+        return NativeNames.wrapWith(6, iterator, undefined as ptr, table) as any;
+    }
+}

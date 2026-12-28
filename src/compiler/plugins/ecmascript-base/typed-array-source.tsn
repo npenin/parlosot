@@ -28,7 +28,7 @@ export class TypedArraySource
         if (ArrayBufferMembers.isBuffer(value as Value))
             return Value.toPointer(value as Value) as ArrayBuffer;
         // (read out of a typed array of native objects: it may be a buffer or anything else)
-        if (tag === 6 && !NativeNames.known(value as Value))
+        if (tag === 6 && !NativeNames.known(value as Value) && !Value.membersOf(value as Value))
             throw new TypeError("Cannot make a typed array of a native object held as 'any'");
         if (!Value.isObjectTag(tag))
             return TypedArraySource.zeroed(tag === 0 ? 0 : Value.toNumberValue(value as Value), format);

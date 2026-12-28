@@ -27,22 +27,16 @@ export class ReplacedIteration
         if (Value.tagOf(value as Value) === 8 && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value))
             && (Value.toPointer(value as Value) as ECMAScriptArray<JSValue>).kinds() === 0)
             return Value.toPointer(value as Value) as any[];
-        return taken(value, count);
-    }
-
-    /** `Array.from(value)`: all the elements, in an array of its own */
-    static copy(value: any): any[]
-    {
-        return taken(value, -1);
+        return AnyIteration.taken(value, count);
     }
 
     /**
-     * the same as a new array, stored as typed code stores its elements. `fits`: the kind of all (`fittingValue`), or, below 0, that of each, 5 bits
+     * the first `count` elements `value` gives, or all of them for -1, as a new array stored as typed code stores its elements. `fits`: the kind of all (`fittingValue`), or, below 0, that of each, 5 bits
      * for one, the first in the lowest
      */
     static list(value: ptr, count: number, fits: number): ptr
     {
-        const given = taken(value as Value as any, count);
+        const given = AnyIteration.taken(value as Value as any, count);
         if (fits === 7)
             return given as ptr;
         const slots = given as ptr as ECMAScriptArray<JSValue>;
@@ -81,18 +75,4 @@ export class ReplacedIteration
     {
         return fittingValue(AnyIteration.element(walk) as Value, fits, what) as any;
     }
-}
-
-function taken(value: any, count: number): any[]
-{
-    const items: any[] = [];
-    const walk = AnyIteration.begin(value);
-    while (count < 0 || items.length < count)
-    {
-        if (!AnyIteration.advance(walk))
-            return items;
-        items.push(AnyIteration.element(walk));
-    }
-    AnyIteration.close(walk);
-    return items;
 }

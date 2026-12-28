@@ -2,7 +2,7 @@ import { declareExportWithImports } from '../../../semantic/plugins/type-inferen
 import { undecidedParameters, type GenericDeclaration } from '../../../semantic/plugins/type-inference/_object-constraints.js';
 import { impurityOf, isInlineFunction } from '../../inline-check.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
-import { i32Type, i8Type, llvmVoidType, type LLVMIRFunction, type LLVMIRModule, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
+import { i32Type, i8Type, llvmVoidType, type LLVMIRFunction, type LLVMIRInstruction, type LLVMIRModule, type LLVMIRType, type LLVMIRValue } from '../../../../llvm-adapter/llvm-ir-ast.js';
 import type { ClassType } from '../../../semantic/plugins/type-inference/_types.js';
 import { classModulePath, definingRegisteredClass, lookupRegisteredClass } from '../../../semantic/plugins/type-inference/_inheritance.js';
 import { runtimeModulePath } from '../../../runtime-classes.js';
@@ -172,6 +172,7 @@ export function emitVirtualCall(
     returnType: LLVMIRType,
     parameters: { name: string; type: LLVMIRType }[],
     args: LLVMIRValue[],
+    implementation?: string,
 ): LLVMIRValue | undefined
 {
     // the table is the first word of the object: read through a cast, as a module that calls a method of a class it never names
@@ -208,7 +209,9 @@ export function emitVirtualCall(
         func: { kind: 'ssa', name: callee, type: functionPointer },
         args: [receiver, ...args],
         type: returnType,
-    });
+        // (what the call reaches when no class overrides it: box-storage.ts)
+        ...(implementation ? { implementation } : {}),
+    } as LLVMIRInstruction);
     return result ? { kind: 'ssa', name: result, type: returnType } : undefined;
 }
 
@@ -248,7 +251,7 @@ export function emitMethodCallOn(context: LLVMCodeGenContext, receiver: LLVMIRVa
     });
     const slot = cls.virtualSlots?.indexOf(method) ?? -1;
     if (slot >= 0)
-        return emitVirtualCall(context, receiver, slot, implementation.returnType, parameters, converted);
+        return emitVirtualCall(context, receiver, slot, implementation.returnType, parameters, converted, implementation.name);
 
     // (the cast first: unnamed values are numbered in the order they are written)
     const self = upcastPointer(context, receiver, implementation.parameters[0]!.type);

@@ -1034,7 +1034,7 @@ export const BuiltInTypes = {
     RegExp: RegExpClassType,
     RegExpExecArray: regExpExecArrayType,
     Map: MapClassType,
-    CollectionIterator: CollectionIteratorClassType,
+    CollectionIterator: CollectionIteratorClassType, MapIterator: CollectionIteratorClassType, SetIterator: CollectionIteratorClassType,
     Set: SetClassType,
     Object: ObjectGlobalType,
     String: StringGlobalType,

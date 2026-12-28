@@ -20,7 +20,7 @@ import { ArrayClassType, BuiltInTypes, StringClassType, RegExpClassType, enclosi
 import type { ConstantExpression } from '../../../../parser/expressions/index.js';
 import { ParameterExpression } from '../../../../parser/expressions/index.js';
 import { resolveIndexedAccess } from './interface.js';
-import { isJavaScriptModule } from './_javascript.js';
+import { isJavaScriptModule, missingMember, setReadType } from './_javascript.js';
 import { builtinMemberType, isHeldMember } from './_builtin-members.js';
 
 // a name this module does not import (a type reached through another module's signature): built from the module that declares it, else the compilation's
@@ -326,7 +326,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         sourceName === 'super',
                     );
                     if (expMemberType)
-                        context.setType(expression, expMemberType)
+                        setReadType(expression, expMemberType, sourceType, context, node => void augmentResults(context, walker.inferType(node as never, context, walker)));
                     else
                         context.reportRecoverableError('Could not determine type of ' + expression);
                 }
@@ -762,8 +762,7 @@ export class TypeInferenceMemberExpressionWalkerPlugin
                         context.reportRecoverableError(`a native array has a fixed length: '${String(member)}' needs a growable array, ECMAScriptArray<${element}>`, loc);
                         return undefined as unknown as Type<any>;
                     }
-                    context.reportRecoverableError(`cannot access ${member} on ${sourceType?.name ?? 'unknown'}`, loc);
-                    return undefined as unknown as Type<any>;
+                    return missingMember(sourceType, member as PropertyKey, context, loc) as Type<any>;
                 }
             case 'union': {
                 // non-strict null semantics: `x.y` on `T | undefined` is `T`'s member (what `map.get(k).y` relies on)

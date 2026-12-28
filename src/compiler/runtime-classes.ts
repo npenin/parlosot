@@ -140,17 +140,44 @@ const nativeMemberTables = new Map<string, string>();
 const classKinds = new Map<string, number>();
 /** the first of the numbers that stand for a class with members and no tag, among the kinds of what a function returns (closure-types.ts) */
 export const firstClassKind = 32;
+const openClasses = new Set<string>();
 
 /**
  * What `any` reaches on an instance of the native class `className`: `functionName` (`Class.method`, of the module
  * `modulePath`) gives its table of members. Only a program that makes a value of such an instance links that module.
+ * `missingReadsAsAny`: plain JavaScript may name a member the class does not have, it reads as on an `any`.
  */
-export function registerNativeMembers(className: string, modulePath: string, functionName: string): void
+export function registerNativeMembers(className: string, modulePath: string, functionName: string, options: { missingReadsAsAny?: boolean } = {}): void
 {
+    if (options.missingReadsAsAny)
+        openClasses.add(className);
     registerRuntimeModule(functionName.split('.')[0]!, modulePath);
     nativeMemberTables.set(`class.${className}`, functionName);
     if (!classKinds.has(`class.${className}`))
         classKinds.set(`class.${className}`, firstClassKind + classKinds.size);
+}
+
+const calledMembers = new Map<string, string>();
+
+/**
+ * A method called by one of these names on an `any` may give a native object whose table no other code links: a module with such a call runs
+ * `functionName` (`Class.method`, of the module `modulePath`) when it starts.
+ */
+export function registerCalledMembers(names: readonly string[], modulePath: string, functionName: string): void
+{
+    registerRuntimeModule(functionName.split('.')[0]!, modulePath);
+    for (const name of names)
+        calledMembers.set(name, functionName);
+}
+
+export function calledMembersOf(name: string): string | undefined
+{
+    return calledMembers.get(name);
+}
+
+export function readsMissingAsAny(className: string): boolean
+{
+    return openClasses.has(templateOf(className));
 }
 
 /** the number that tells the runtime which native class with members a function returns: its tag, or one of its own */
