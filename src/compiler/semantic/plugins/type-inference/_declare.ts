@@ -1,3 +1,4 @@
+import { listedExport } from './_listed-export.js';
 import { registerAliasParameters } from './_alias-arguments.js';
 import path from 'node:path';
 import type { ClassDeclaration, Program } from '../../../../parser/statements/index.js';
@@ -112,7 +113,7 @@ function declareExportUnguarded(program: Program, name: string, depth: number, i
     if (depth > 8)
         return undefined;
     const declaration = topLevelDeclarations(program).find(candidate =>
-        declaredName(candidate) === name && (candidate.statementKind === 'class-declaration' || candidate.statementKind === 'enum-declaration' || candidate.statementKind === 'variable-declaration' && !!declaredVariableType(candidate) || candidate.statementKind === 'interface-declaration' || candidate.statementKind === 'type-alias-declaration' || candidate.type === 'function-declaration'));
+        declaredName(candidate) === name && (candidate.statementKind === 'class-declaration' || candidate.statementKind === 'enum-declaration' || candidate.statementKind === 'variable-declaration' && !!declaredVariableType(candidate) || candidate.statementKind === 'interface-declaration' || candidate.statementKind === 'type-alias-declaration' || candidate.type === 'function-declaration')) ?? listedExport(program, name) as AnyDeclaration | undefined;
     if (!declaration)
     {
         // a barrel: `export * from './x'` / `export { name } from './x'`
@@ -411,7 +412,6 @@ export function lazyExports<T extends Record<PropertyKey, Type<any>>>(exports: T
         },
     });
 }
-
 
 /**
  * `type A = B<X>`: the reference to `B` (the type itself, or the `base` of the generic wrapper the parser made) is bound to what `B` is in the

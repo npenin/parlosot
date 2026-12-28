@@ -7,6 +7,7 @@ import type { BinaryExpression } from '../../../parser/expressions/binary-expres
 import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
 import { undefinedType, voidType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
+import { storedValueType } from '../../semantic/plugins/type-inference/_stored-value.js';
 import { unionOf } from '../../semantic/plugins/type-inference/_type-match.js';
 
 /** a type that only ever holds `true` / `false` (comparisons, `!x`, the boolean type itself), possibly carrying narrowing facts */
@@ -54,7 +55,8 @@ export function logicalAndType(context: TypeInferenceContext<any>, expression: B
     if (!operands)
         return undefined;
     if ((expression as { assigns?: boolean }).assigns)
-        return unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]);
+        return storedValueType(widen(context.getType(expression.left)), widen(context.getType(expression.right)), true)
+            ?? unionOf([widen(context.getType(expression.left))!, widen(context.getType(expression.right))!]);
     // (nothing but `undefined` after a truthy `a`: what there is to hold is the falsy one)
     const { left, right } = operands;
     return unionOf([right.kind === 'primitive' && right.name === undefinedType.name ? left : right, undefinedType]);
@@ -66,6 +68,9 @@ export function logicalOrType(context: TypeInferenceContext<any>, expression: Bi
     const operands = valueOperands(context, expression);
     if (!operands)
         return undefined;
+    const stored = (expression as { assigns?: boolean }).assigns ? storedValueType(widen(context.getType(expression.left)), widen(context.getType(expression.right)), false) : undefined;
+    if (stored)
+        return stored;
     const left = operands.left;
     const present = left.kind === 'union'
         ? unionOf(left.members.filter(member => !(member.kind === 'primitive' && (member.name === 'undefined' || member.name === 'null'))))

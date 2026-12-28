@@ -9,7 +9,7 @@ import { coerceNumeric } from '../../numeric-coerce.js';
 import type { BinaryExpression } from '../../../../parser/expressions/binary-expression.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import type { ClassType, Type } from '../../../semantic/plugins/type-inference/_types.js';
-import { assignedVariable } from './later-storage.js';
+import { assignedVariable } from './early-check.js';
 import type { LLVMTypeInferenceContext } from '../../emit-plugin.js';
 import { emitFree, releaseLocal } from '../ownership/drops.js';
 import { functionProps, isFunctionValue, asPlainObject, emitKey, emitWriteTarget, callMethod, classOf, callAccessor, emitDynamicKey, emitSingletonAccessor, plainClassOf, writeProperty, writePropertyByKey } from './plain-class.js';

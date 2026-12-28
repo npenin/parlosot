@@ -1,3 +1,4 @@
+import { storedValueType } from './_stored-value.js';
 import { hiddenConstructorArgumentsOf } from '../../../runtime-classes.js';
 import type { ExpressionLite } from '../../../../parser/expressions/expression.js';
 import { ExpressionType } from '../../../../parser/expressions/expression-type.js';
@@ -104,6 +105,18 @@ export class TypeInferenceTernaryExpressionWalkerPlugin
             const sameWritten = typesEqual(writtenSecond, writtenThird);
             const secondType = sameWritten ? writtenSecond : widen(resolveBranch(writtenSecond))!;
             const thirdType = sameWritten ? writtenThird : widen(resolveBranch(writtenThird))!;
+            // (`a ??= b`, which is `a present ? a : (a = b)`)
+            const stored = (expression as { assigns?: boolean }).assigns ? storedValueType(leftSecond, leftThird, false) : undefined;
+            if (stored)
+            {
+                if (arrayElementOf(leftThird))
+                    context.setType(expression.third, stored);
+                else
+                    expression.third = insertImplicitCast(expression.third, leftThird, stored, context) as never;
+                expression.second = insertImplicitCast(expression.second, leftSecond, stored, context) as never;
+                context.setType(expression, stored);
+                return context;
+            }
             if (!typesEqual(secondType, thirdType))
             {
                 // `c ? 1 : x` with a `number` x is a `number`: taking the literal's type would convert `x` to what holds a `1`
