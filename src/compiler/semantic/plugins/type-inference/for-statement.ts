@@ -18,6 +18,7 @@ import { declarationsOf, hiddenByLoop } from '../../../../parser/helpers/declara
 import { walkCollection } from '../../../plugins/ecmascript-base/collection-loop.js';
 import { isString, spreadAsArray } from '../../../plugins/ecmascript-base/any-spread.js';
 import { followReplacedMethod } from '../../../plugins/ecmascript-base/replaced-collection-loop.js';
+import { readUntypedElement } from '../../../plugins/ecmascript-base/untyped-collection-loop.js';
 import { asIteratedLoop } from '../../../plugins/ecmascript-base/written-iteration.js';
 import { writtenIterationOf } from './_written-iteration.js';
 import { isJavaScriptModule } from './_javascript.js';
@@ -97,6 +98,7 @@ export class TypeInferenceForStatementWalkerPlugin
                             // (a collection that the body changes: one element at a time)
                             if (walkCollection(statement as never, node => context.getType(node), (context.executedPhases.resolveImport as unknown as { options: CompilationOptions<any> }).options))
                             {
+                                readUntypedElement(statement as never, context, infer);
                                 followReplacedMethod(statement as never, context, infer);
                                 return walker.inferType(statement as never, context, walker) as never;
                             }
