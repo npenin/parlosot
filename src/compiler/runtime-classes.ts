@@ -1,3 +1,4 @@
+import type { Program } from '../parser/statements/index.js';
 import { declareBuiltInSubclass } from './semantic/plugins/type-inference/_types.js';
 /**
  * Runtime classes are configuration, not compiler knowledge: the extension that provides the language runtime
@@ -256,9 +257,10 @@ export function prototypeFunctions(): PrototypeFunctions | undefined
 /** what a typed call of a built-in method tests: `changed`, a boolean global of a runtime module, then two static functions of it */
 export interface ReplacedMethods
 {
-    /** the function that gives the prototype of any value, by its name; what it gives cannot be changed where it is an argument of `copiedBy` */
+    /** the function that gives the prototype of any value, by its name */
     reachedBy: string;
-    copiedBy: string;
+    /** whether a module that names it may keep what it gives, and change it. `isBuiltin`: no import of the module hides the built-in of that name */
+    mayHold: (program: Program, isBuiltin: (name: string) => boolean) => boolean;
     changed: string;
     isReplaced: string;
     call: string;

@@ -426,8 +426,10 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
     statics (`Math.max = f`), and `extends Array`, which does not compile.
   - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
     `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
-  - [ ] The compiler itself counts as a program that reaches a prototype. `runtime-classes.ts` only reads a property named `getPrototypeOf`; `extension-loader.ts` walks a
-    prototype chain with `Object.getPrototypeOf` and only lists its names.
+  - [x] The compiler itself no longer counts as a program that reaches a prototype (2026-12-28, `prototype-reach.ts`): a member named `getPrototypeOf` read from something else
+    than `Object` is no call, and a prototype that only goes to a variable used as a condition or as an argument of `Object.getOwnPropertyNames` / `Object.getPrototypeOf`
+    cannot be changed. Anything else counts. `typed-calls-without-prototype.test.ts`. When `Object.getOwnPropertyNames = f` works, writing it must count too, and so must
+    a member `getPrototypeOf` of an alias of `Object` if it ever gives the prototype of a built-in (today it throws).
   - [ ] Not yet: the prototypes of the typed arrays, `ArrayBuffer`, `Date`, `Promise` and the errors; `Object.getPrototypeOf` of such an object and of a class that extends another
     (a clear error), and, in `.tsn`, of an object typed as one it gives nothing instead of `Object.prototype` when the program does not write that;
     `Object.prototype.toString` gives `Object` for a typed array and a promise; `__proto__`,
