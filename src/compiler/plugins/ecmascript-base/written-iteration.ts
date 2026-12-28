@@ -9,15 +9,19 @@ import { anyType, ArrayClassType, arrayElementOf, nullType, undefinedType, unkno
 import { iterationCall } from './any-iteration-type.js';
 import { isString, spreadAsArray } from './any-spread.js';
 import { replacedIterationCall } from './replaced-iteration-type.js';
-import { isReplaceableOwner, seesReplacedMethods, type InferNode } from './written-calls.js';
+import { isReplaceableOwner, seesReplacedIterators, type InferNode } from './written-calls.js';
 
 const isAbsent = (type: Type<any>): boolean => type.kind === 'primitive' && (type.name === undefinedType.name || type.name === nullType.name);
 
 /** whether a value of this type is iterated through a built-in prototype the program may have changed */
 export function isIterated(type: Type<any> | undefined, context: TypeInferenceContext<any>): boolean
 {
-    if (!type || !seesReplacedMethods(context))
-        return false;
+    return !!type && seesReplacedIterators(context) && hasReplaceableIterator(type, context);
+}
+
+/** whether a value of this type has its iterator from a built-in prototype */
+export function hasReplaceableIterator(type: Type<any>, context: TypeInferenceContext<any>): boolean
+{
     const present = type.kind === 'union' ? type.members.filter(member => !isAbsent(member as Type<any>)) : [type];
     const held = present.length === 1 ? present[0] as Type<any> : type;
     return isString(held) || held.kind === 'tuple' || !!arrayElementOf(held) || !!arrayLayoutOf(held, context)?.raw || isReplaceableOwner(held);
@@ -46,7 +50,7 @@ function isDynamic(type: Type<any>): boolean
 /** `initializer`, whose first `count` elements (all for -1) an array pattern takes */
 export function asDestructured(initializer: ExpressionLite, count: number, context: TypeInferenceContext<any>, infer: InferNode): ExpressionLite
 {
-    if (!seesReplacedMethods(context))
+    if (!seesReplacedIterators(context))
         return initializer;
     const type = context.getType(initializer);
     if (type && isDynamic(type))

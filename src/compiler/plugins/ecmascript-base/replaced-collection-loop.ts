@@ -7,9 +7,9 @@ import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javas
 import { anyType } from '../../semantic/plugins/type-inference/_types.js';
 import { iterationCall } from './any-iteration-type.js';
 import { replacedIterationCall } from './replaced-iteration-type.js';
-import type { InferNode } from './written-calls.js';
+import { seesReplacedIterators, seesReplacedMethods, type InferNode } from './written-calls.js';
 import { elementOf, elementTypeOf } from './untyped-collection-loop.js';
-import { isIterated, onceChanged, walkedElement } from './written-iteration.js';
+import { hasReplaceableIterator, onceChanged, walkedElement } from './written-iteration.js';
 
 type Node = Record<string, any>;
 
@@ -22,7 +22,9 @@ export function followReplacedMethod(loop: Node, context: TypeInferenceContext<a
     const statements = loop['statements'] as Node[];
     const [declared, walk, repeated] = statements as [Node, Node, Node];
     const collection = declared['initializer'] as ExpressionLite;
-    if (!isIterated(context.getType(collection), context))
+    // (`keys()`, `values()` and `entries()` are methods like any other)
+    const collected = context.getType(collection), sees = loop['walkedMethod'] ? seesReplacedMethods : seesReplacedIterators;
+    if (!collected || !sees(context) || !hasReplaceableIterator(collected, context))
         return;
     const loc = loop['loc'];
     const at = <T extends object>(node: T): T => Object.assign(node, { loc });

@@ -261,6 +261,9 @@ export interface ReplacedMethods
     reachedBy: string;
     /** whether a module that names it may keep what it gives, and change it. `isBuiltin`: no import of the module hides the built-in of that name */
     mayHold: (program: Program, isBuiltin: (name: string) => boolean) => boolean;
+    /** what a module does that can lead to another iterator for a built-in value, as bits, and whether all the modules of a program together may */
+    iteratorUse: (program: Program) => number;
+    mayReplaceIterator: (uses: number) => boolean;
     changed: string;
     isReplaced: string;
     call: string;

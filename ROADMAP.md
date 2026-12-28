@@ -426,12 +426,15 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] The calls JavaScript makes that are not written see it too (2026-12-28), in a program that reaches a built-in prototype: `for..of`, `...x`, `const [a] = x`,
     `Array.from(x)`, `new Set(x)`, `new Map(x)`, templates, `String(x)`, `+` and `join`, on values of a known type and on an `any`. In `.ts` and `.tsn` an element that does not fit the
     type is a `TypeError`; `.js` takes whatever the iterator gives. `replaced-implicit-calls-typed.test.ts`, `replaced-implicit-calls-any.test.ts` (in `src/test/selfhost/`).
+  - [x] Only a program that can replace an iterator pays for the walks (2026-12-28, `iterator-reach.ts`): it names `iterator`, or gets `Symbol`, a constructor or the
+    prototype of an iterator into a place where a name worked out at run time can read or write it. That is sound while such a name gives nothing on a built-in
+    (`x['constr' + 'uctor']` is `undefined`): methods read as values must keep it so, or count it. `replaced-iterator-reach.test.ts`.
   - [ ] Its limits: leaving a loop early (`break`, `return`) does not call the `return` of the iterator (nor does it on any `any`); a nested pattern (`[[a], [b]] = x`) takes all the
     elements of the outer one before it reads the inner one; a tuple of more than 10 elements is read as it is; a replaced `keys`, `values` or `entries` of a collection is
     followed in a `for..of`, elsewhere a result of another kind is a `TypeError`, in `.js` too; `.js` keeps the type of a variable: `let t = 0; t += x` with a text in `x` is `NaN`.
   - [ ] Seen on the way, older: `x > 'A'` with `x: any` crashes; `o + ''` with `o` of an object type does not compile in `.ts`; `Array.from(set)` with an `any` throws
-    in a program that reaches no prototype; `Number([3])`, and `this.k = 1` in a class that declares no field `k`, do not compile in `.js`; `[...map.keys()]` in `.js` crashes, and
-    `for (const [k, v] of map.entries())` with `t += k + v` does not compile there; `const copy = a; copy.push(3);` on one line does not parse.
+    in a program that reaches no prototype; `Number([3])`, and `this.k = 1` in a class that declares no field `k`, do not compile in `.js`; `[...map.keys()]` in `.js` crashes;
+    `const copy = a; copy.push(3);` on one line does not parse.
   - [ ] Other ways to a built-in prototype give an error: `o.constructor.prototype` and `o.__proto__` with `o: any` holding an array (when it runs),
     `Reflect.getPrototypeOf` and `xs.__proto__` (does not compile). Older than 2026-12-27.
   - [x] The compiler itself no longer counts as a program that reaches a prototype (2026-12-28, `prototype-reach.ts`): a member named `getPrototypeOf` read from something else

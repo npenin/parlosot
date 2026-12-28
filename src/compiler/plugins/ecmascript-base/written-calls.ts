@@ -10,7 +10,7 @@ import type { TypeInferenceContext } from '../../semantic/plugins/type-inference
 import { anonymousFunction } from '../../semantic/plugins/type-inference/_anonymous-function.js';
 import { resolveTypeReference } from '../../semantic/plugins/type-inference/_implicit-casts.js';
 import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javascript.js';
-import { namesPrototype } from '../../semantic/plugins/resolve-import/_prototype-use.js';
+import { iteratorUsesOf, namesPrototype } from '../../semantic/plugins/resolve-import/_prototype-use.js';
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import type { Type } from '../../semantic/plugins/type-inference/_types.js';
 
@@ -51,9 +51,20 @@ export function seesReplacedMethods(context: TypeInferenceContext<any>): boolean
     return !!replacedMethods() && reachesPrototype(context) && !isNativeFile(context);
 }
 
+function modulesOf(context: TypeInferenceContext<any>): object | undefined
+{
+    return (context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules;
+}
+
 function reachesPrototype(context: TypeInferenceContext<any>): boolean
 {
-    return namesPrototype((context.executedPhases.resolveImport as unknown as { options?: { compiledModules?: object } } | undefined)?.options?.compiledModules);
+    return namesPrototype(modulesOf(context));
+}
+
+/** whether code of this file iterates a built-in value with what the program puts in the prototypes: not in a program that cannot name an iterator either */
+export function seesReplacedIterators(context: TypeInferenceContext<any>): boolean
+{
+    return seesReplacedMethods(context) && replacedMethods()!.mayReplaceIterator(iteratorUsesOf(modulesOf(context)));
 }
 
 /** whether the methods of a value of this type, no primitive and no array, come from a built-in prototype */

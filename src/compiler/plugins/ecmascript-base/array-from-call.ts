@@ -8,7 +8,7 @@ import { isJavaScriptModule } from '../../semantic/plugins/type-inference/_javas
 import { widen } from '../../semantic/plugins/type-inference/_narrowing.js';
 import { anyType, ArrayClassType, unknownType, type Type } from '../../semantic/plugins/type-inference/_types.js';
 import { replacedIterationCall } from './replaced-iteration-type.js';
-import { compilerCall, seesReplacedMethods, type InferNode } from './written-calls.js';
+import { compilerCall, seesReplacedIterators, type InferNode } from './written-calls.js';
 import { asIterated, isIterated } from './written-iteration.js';
 
 /**
@@ -29,7 +29,7 @@ export function arrayFrom(expression: Located & CallExpression<any, any>, contex
     const mapped = (copy: ExpressionLite) => expression.arguments.length === 1 ? copy
         : at(new CallExpression(copy as never, at(new ConstantExpression('map')) as never, [expression.arguments[1]!] as never, false)) as unknown as ExpressionLite;
     const isDynamic = type?.kind === 'primitive' && (type.name === anyType.name || type.name === unknownType.name);
-    if (type && seesReplacedMethods(context) && (isDynamic || isIterated(type, context) && isJavaScriptModule(context)))
+    if (type && seesReplacedIterators(context) && (isDynamic || isIterated(type, context) && isJavaScriptModule(context)))
     {
         const copy = infer(replacedIterationCall('copy', iterable, undefined, loc) as ExpressionLite);
         context.setType(copy, { kind: 'typeRef', name: ArrayClassType.name, base: ArrayClassType, typeArgs: [anyType] } as Type<any>);

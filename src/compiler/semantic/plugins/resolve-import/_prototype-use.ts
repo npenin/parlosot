@@ -15,3 +15,17 @@ export function namesPrototype(modules: object | undefined): boolean
 {
     return !!modules && naming.has(modules);
 }
+
+/** what the modules of a program do that can lead to another iterator for a built-in value (`ReplacedMethods.iteratorUse`) */
+const iteratorUses = new WeakMap<object, number>();
+
+export function noteIteratorUse(modules: object | undefined, uses: number): void
+{
+    if (modules)
+        iteratorUses.set(modules, (iteratorUses.get(modules) ?? 0) | uses);
+}
+
+export function iteratorUsesOf(modules: object | undefined): number
+{
+    return modules ? iteratorUses.get(modules) ?? 0 : 0;
+}

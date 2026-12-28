@@ -95,6 +95,7 @@ import { u8Operators as u8Operators } from "../compiler/plugins/ecmascript-base/
 import { u64Operators, i64Operators } from "../compiler/plugins/ecmascript-base/u64.operators.js";
 import { i32Operators as i32Operators } from "../compiler/plugins/ecmascript-base/i32.js";
 import { ptrOperators as ptrOperators, identityOperators, pointerOffsetOperators } from "../compiler/plugins/ecmascript-base/ptr.js";
+import { iteratorUse, mayReplaceIterator } from '../compiler/plugins/ecmascript-base/iterator-reach.js';
 import { mayHoldPrototype } from '../compiler/plugins/ecmascript-base/prototype-reach.js';
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
@@ -177,7 +178,7 @@ for (const name of ['ArrayBuffer', ...typedArrayNames])
     registerBuiltinPrototype(name, runtimeSource('prototype-typed-arrays.tsn'), `${name}Prototype.value`);
 registerBuiltinPrototype('Function', runtimeSource('prototype-function.tsn'), 'FunctionPrototype.value');
 registerPrototypeFunctions(runtimeSource('object-creation.tsn'), runtimeSource('prototype-of.tsn'), { create: 'ObjectCreation.create', getPrototypeOf: 'PrototypeOf.of' });
-registerReplacedMethods(runtimeSource('changed-methods.tsn'), { reachedBy: 'getPrototypeOf', mayHold: mayHoldPrototype, changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced', list: 'ReplacedIteration.list', fitting: 'ReplacedIteration.fitting', begin: 'ReplacedIteration.begin', advance: 'AnyIteration.advance' });
+registerReplacedMethods(runtimeSource('changed-methods.tsn'), { reachedBy: 'getPrototypeOf', mayHold: mayHoldPrototype, iteratorUse, mayReplaceIterator, changed: 'builtinMethodsChanged', isReplaced: 'ChangedMethods.isReplaced', call: 'ChangedMethods.callReplaced', list: 'ReplacedIteration.list', fitting: 'ReplacedIteration.fitting', begin: 'ReplacedIteration.begin', advance: 'AnyIteration.advance' });
 registerBuiltinMember('constructor', runtimeSource('intrinsic-constructor-of.tsn'), 'BuiltinConstructors.of');
 registerRuntimeModule('EventLoop', runtimeSource('async.tsn'));
 registerRuntimeModule('Promise', runtimeSource('async.tsn'));

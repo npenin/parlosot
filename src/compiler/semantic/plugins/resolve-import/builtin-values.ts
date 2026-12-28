@@ -2,7 +2,7 @@ import { ExpressionType } from '../../../../parser/expressions/expression-type.j
 import type { Program } from '../../../../parser/statements/index.js';
 import type { Located } from '../../../../shared/extensions.js';
 import { builtinMemberOf, builtinValueNames, builtinValueOf, replacedMethods } from '../../../runtime-classes.js';
-import { notePrototypeUse } from './_prototype-use.js';
+import { noteIteratorUse, notePrototypeUse } from './_prototype-use.js';
 import { builtInType } from '../type-inference/_types.js';
 
 /**
@@ -100,4 +100,6 @@ export function markBuiltinValues(program: Located & Program, modules: object | 
             node.aliasedPrototype = true;
     if (namesPrototype || readsPrototype && values.length > 0 || asksPrototype && functions!.mayHold(program, marked))
         notePrototypeUse(modules);
+    if (functions)
+        noteIteratorUse(modules, functions.iteratorUse(program));
 }
