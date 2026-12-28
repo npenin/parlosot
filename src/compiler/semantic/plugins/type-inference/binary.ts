@@ -279,7 +279,7 @@ function combineShortCircuitFacts(left: NarrowingFact<any>[], right: NarrowingFa
             const declaredType = typeof fact.key === 'string' ? declared(fact.key) : undefined;
             result.set(fact.key, declaredType ? withSide(fact, either, declaredType) : fact);
         }
-    return result.values() as unknown as NarrowingFact<any>[];
+    return [...result.values()];
 }
 
 /** a copy of the fact with one side replaced (no computed property keys in the natively compiled dialect) */

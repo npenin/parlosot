@@ -157,7 +157,7 @@ function isBoxed(type: Type<any> | undefined, context: TypeInferenceContext<any>
     // an enum with string members compares strings
     if (type?.kind === 'enum')
     {
-        for (const value of (type as unknown as { members: Map<string, number | string> }).members.values() as unknown as (number | string)[])
+        for (const value of (type as unknown as { members: Map<string, number | string> }).members.values())
             if (typeof value === 'string')
                 return true;
         return false;

@@ -489,6 +489,8 @@ skip harness `temporalHelpers.js` 5,636; skip `testTypedArray.js` 3,312; `cannot
   - [x] A `[key, value]` literal inside another literal (`new Map<string, RegExp>([["k", /a/]])`) is the tuple declared there: each position is stored as it
     is read (2026-12-25, `src/test/selfhost/nested-tuple-literals.test.ts`).
   - [x] Labels in a tuple type (`[name: string, value: number][]`) are read and left out (2026-12-28, `src/test/selfhost/labelled-tuples.test.ts`).
+  - [ ] A cast that says something false about a native object is not checked: `map.values() as unknown as number[]` and `/a/ as unknown as number[]` are read as an array,
+    which stops the program or gives wrong elements (JavaScript walks the first and throws on the second). It should be a `TypeError` where the value is no array.
   - [ ] Found with it, older: `type P = [string, number]; const p: P = ['a', 1]` gives IR that `llc` refuses (the tuple written at the variable, or in an array,
     works); `[string, number?]` does not parse; a literal given to `[string, ...number[]]` or `[string, number | undefined]`, and a rest parameter
     typed as a tuple (`...r: [string, number]`), give IR that `llc` refuses.
