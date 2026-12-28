@@ -1,4 +1,5 @@
-import { arrayLayoutOf } from '../../semantic/plugins/type-inference/_implicit-casts.js';
+import type { TypeInferenceContext } from '../../semantic/plugins/type-inference.js';
+import { arrayLayoutOf, resolveTypeReference } from '../../semantic/plugins/type-inference/_implicit-casts.js';
 import { stringifyNumberOperand } from '../operator-types/concatenation.js';
 import { ECMAScriptStringMarker, ecmascriptStringType } from './string-type.js';
 export { ECMAScriptStringMarker, ecmascriptStringType };
@@ -127,6 +128,13 @@ function isTextual(plain: Type<any>): boolean
     return false;
 }
 
+/** what a name written as a type (`o: Point`) stands for when it is a class or an object, which is no text; `type` itself otherwise (a type parameter has a name too) */
+function namedObject(type: Type<any> | undefined, context: unknown): Type<any> | undefined
+{
+    const named = type?.kind === 'typeRef' && !type.base ? resolveTypeReference(type, context as TypeInferenceContext<any>) : undefined;
+    return named?.kind === 'object' || named?.kind === 'class' ? named : type;
+}
+
 /** typed `any` / `unknown` */
 function isDynamicOperand(type: Type<any> | undefined): boolean
 {
@@ -239,7 +247,7 @@ export const stringOperators: Operator<any, ExpressionLite>[] = [
         {
             // `"x" + 1`: anything that is not a string is converted first (`String(right)`, which call inference turns into `right.toString()`)
             const rightType = (context as { getType?: (node: ExpressionLite) => Type<any> | undefined }).getType?.(right);
-            const plain = rightType?.kind === 'literal' ? rightType.parent : rightType;
+            const plain = namedObject(rightType?.kind === 'literal' ? rightType.parent : rightType, context);
             // `any` / a type parameter is converted by the inference (`value.toString()`)
             // (`U[]` is a reference without a base too, and is not text yet)
             const isArray = plain?.kind === 'typeRef' && (plain.name === 'Array' || !!plain.name?.startsWith('Array<') || !!plain.name?.endsWith('[]'))
