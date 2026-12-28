@@ -16,7 +16,7 @@ import type { NativeType, Type } from '../../../semantic/plugins/type-inference/
 import { ParameterExpression } from '../../../../parser/expressions/parameter-expression.js';
 import { zeroValue } from '../erasure.js';
 import { assignedNames, declareParameter } from './parameters.js';
-import { isReadEarly, type LaterVariable } from './later-storage.js';
+import { isReadEarly, type LaterVariable } from './early-check.js';
 import { bytePointer, capturedByLambdas, captureSlot, collectNames, emitClosure, loadCapture, takeThis, ensureThisSlot } from './closure.js';
 import { lowerSemanticType } from '../type-inference/inferred-type.js';
 

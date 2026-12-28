@@ -13,7 +13,7 @@ import type { Located, LocatedASTNode, MaybeLocated, PhaseSupport, PipelineConte
 import type { TypeInference, TypeInferenceContext } from '../../../semantic/plugins/type-inference.js';
 import { resolvePendingDeclaration } from '../../../semantic/plugins/type-inference/_pending.js';
 import { emitFunctionValue, restShape } from '../statements/closure.js';
-import { emitEarlyCheck, emitEarlyGlobalCheck, type LaterVariable } from '../statements/later-storage.js';
+import { emitEarlyCheck, emitEarlyGlobalCheck, type LaterVariable } from '../statements/early-check.js';
 import { closurePointer } from '../statements/closure-types.js';
 import { emitSingletonAccessor, isPlainClass } from '../statements/plain-class.js';
 import { builtinNameTypeOf, emitBuiltinValue } from '../builtin-values.js';

@@ -1,5 +1,5 @@
 import { nextInModule } from '../../../../pipeline/module-counters.js';
-import { declaredStore, flagGlobal, markDeclared, type LaterVariable } from './later-storage.js';
+import { declaredStore, flagGlobal, markDeclared, type LaterVariable } from './early-check.js';
 import { undefinedFor } from '../erasure.js';
 import { LLVMEmitPlugin, type CompilerResult } from '../../emit-plugin.js';
 import type { LLVMCodeGenContext } from '../../codeGenContext.js';
