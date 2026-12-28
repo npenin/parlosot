@@ -1,0 +1,81 @@
+///<reference path="../../../llvm.d.ts" />
+
+// What a built-in value is as a primitive once the program replaced the `toString`, the `valueOf` or the `[Symbol.toPrimitive]` it inherits
+'use native';
+
+// uint8array first: modules are emitted in import order and string.ts needs its struct layout.
+import { Uint8Array } from './uint8array.js';
+import { ECMAScriptString } from './string.js';
+import { AnyMembers } from './any-members.js';
+import { builtinMethodsChanged } from './changed-methods.js';
+import { TypeError } from './error.js';
+import { FunctionMembers } from './function-members.js';
+import { isMethodChanged } from './held-properties.js';
+import { ObjectRuntime } from './object-runtime.js';
+import { Value } from './value.js';
+
+function keyOf(name: string): ptr
+{
+    return ObjectRuntime.keyOf(name as unknown as Value);
+}
+
+/** (an array, a function, a regular expression and a typed array have a `toString` of their own kind, which hides the one of `Object.prototype`) */
+function isChanged(value: Value, name: string): boolean
+{
+    const tag = Value.tagOf(value);
+    const own = name === "toString" && (tag === 5 || tag === 13 || tag === 15 || ObjectRuntime.isArrayValue(value));
+    return isMethodChanged(value, keyOf(name), name, own);
+}
+
+/** the primitive the method `name` of `value` gives, or `value` when it is no function or gives an object */
+function given(value: any, name: string): any
+{
+    const method = AnyMembers.read(value, keyOf(name));
+    if (Value.tagOf(method as Value) !== 5)
+        return value;
+    const result = FunctionMembers.invoke(method, value, []);
+    return Value.isObjectTag(Value.tagOf(result as Value)) ? value : result;
+}
+
+/** ToPrimitive (ECMAScript 7.1.1) when a method it calls was replaced in a prototype, else `value` */
+function convert(value: any, hint: string): any
+{
+    // (a plain object finds the methods of its prototypes itself, `JSObject.toPrimitive`)
+    if (!builtinMethodsChanged || Value.tagOf(value as Value) === 4 && !ObjectRuntime.isArrayValue(value as Value))
+        return value;
+    if (isChanged(value as Value, "__toPrimitive"))
+    {
+        const exotic = AnyMembers.read(value, keyOf("__toPrimitive"));
+        const tag = Value.tagOf(exotic as Value);
+        if (tag !== 0 && tag !== 9)
+        {
+            if (tag !== 5)
+                throw new TypeError("Symbol.toPrimitive is not a function");
+            const result = FunctionMembers.invoke(exotic, value, [hint]);
+            if (Value.isObjectTag(Value.tagOf(result as Value)))
+                throw new TypeError("Cannot convert object to primitive value");
+            return result;
+        }
+    }
+    const text = isChanged(value as Value, "toString");
+    if (!text && !isChanged(value as Value, "valueOf"))
+        return value;
+    for (let turn = 0; turn < 2; turn++)
+    {
+        const asText = (turn === 0) === (hint === "string");
+        if (asText && !text)
+            return value;
+        const result = given(value, asText ? "toString" : "valueOf");
+        if (!Value.isObjectTag(Value.tagOf(result as Value)))
+            return result;
+    }
+    throw new TypeError("Cannot convert object to primitive value");
+}
+
+export class ReplacedConversions
+{
+    static install(): void
+    {
+        Value.onChangedConversion((value: ptr, hint: string): JSValue => Value.bitsAsSlot(convert(value as Value as any, hint) as Value));
+    }
+}

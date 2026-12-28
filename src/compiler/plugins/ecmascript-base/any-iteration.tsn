@@ -7,7 +7,7 @@ import { AnyMembers } from './any-members.js';
 import { CollectionWalk } from './collection-walk.js';
 import { Error, TypeError } from './error.js';
 import { FunctionMembers } from './function-members.js';
-import { hasBagProperty } from './held-properties.js';
+import { hasOtherIterator } from './held-properties.js';
 import { JSObject } from './js-object.js';
 import { KindPrototypes } from './kind-prototypes.js';
 import { NativeMembers } from './native-members.js';
@@ -54,12 +54,12 @@ export class AnyIteration
     {
         const tag = Value.tagOf(value as Value);
         const name = ObjectRuntime.keyOf("__iterator" as unknown as Value);
-        if (tag === 3 || (tag === 8 || tag === 15) && !hasBagProperty(value as Value, name))
+        if ((tag === 3 || tag === 8 || tag === 15) && !hasOtherIterator(value as Value, name))
             return new AnyIteration(value, tag, undefined);
         if (tag === 0 || tag === 9)
             throw AnyIteration.notIterable(value);
         const members = Value.membersOf(value as Value);
-        const walk = members && !hasBagProperty(value as Value, name) ? members.walk(value) : undefined as ptr;
+        const walk = members && !hasOtherIterator(value as Value, name) ? members.walk(value) : undefined as ptr;
         if (walk)
         {
             const over = new AnyIteration(value, tag, undefined);
@@ -145,7 +145,7 @@ export class AnyIteration
     /** what `...value` spreads, as an array: `value` itself when it is one */
     static elements(value: any): any[]
     {
-        if (Value.tagOf(value as Value) === 8 && !hasBagProperty(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+        if (Value.tagOf(value as Value) === 8 && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
             return Value.toPointer(value as Value) as any[];
         const items: any[] = [];
         const walk = AnyIteration.begin(value);
@@ -161,7 +161,7 @@ export class AnyIteration
         if (tag === 0 || tag === 9)
             return undefined as ptr as any[];
         const replaced = isReplaced(11, "add") || isReplaced(KindPrototypes.weakSet, "add");
-        if (tag === 8 && !hasBagProperty(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
+        if (tag === 8 && !hasOtherIterator(value as Value, ObjectRuntime.keyOf("__iterator" as unknown as Value)))
         {
             const given = Value.toPointer(value as Value) as any[];
             if (replaced && given.length > 0)

@@ -11,6 +11,7 @@ import { ChangedMethods } from './changed-methods.js';
 import { JSObject } from './js-object.js';
 import { InstanceTests } from './instance-tests.js';
 import { ObjectRuntime } from './object-runtime.js';
+import { ReplacedConversions } from './replaced-conversions.js';
 import { ReplacedMethodCalls } from './replaced-method-calls.js';
 import { Symbol, Value, SlotValues } from './value.js';
 
@@ -39,7 +40,7 @@ export function textGiven(args: any[], index: number): string
 function noteChange(object: JSObject, key: ptr): void
 {
     const name = ObjectRuntime.fromKey(key) as unknown as string;
-    if (object.has(key) || isMethodOf(name, arrayMethods) || isMethodOf(name, stringMethods) || isMethodOf(name, numberMethods))
+    if (object.has(key) || name === "__toPrimitive" || isMethodOf(name, arrayMethods) || isMethodOf(name, stringMethods) || isMethodOf(name, numberMethods))
         ChangedMethods.note(object as ptr, name);
 }
 
@@ -91,6 +92,7 @@ export class Intrinsics
         const object = Value.toPointer(made as Value) as JSObject;
         ChangedMethods.watch(object as ptr);
         ReplacedMethodCalls.install();
+        ReplacedConversions.install();
         JSObject.makeExotic(object, undefined,
             (key: ptr, value: JSValue): boolean =>
             {

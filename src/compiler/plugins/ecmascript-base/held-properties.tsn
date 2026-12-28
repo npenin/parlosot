@@ -8,7 +8,7 @@ import { Uint8Array } from './uint8array.js';
 import { ECMAScriptString } from './string.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { ChainEnd } from './chain-end.js';
-import { ChangedMethods } from './changed-methods.js';
+import { ChangedMethods, builtinMethodsChanged } from './changed-methods.js';
 import { JSObject } from './js-object.js';
 import { PropertyAccessor } from './property-accessor.js';
 import { KindPrototypes } from './kind-prototypes.js';
@@ -79,6 +79,12 @@ export function hasBagProperty(value: Value, name: ptr): boolean
         return false;
     const props = ObjectRuntime.propsOf(value, false);
     return props ? props.hasOwn(name) : false;
+}
+
+/** whether something else than its kind says what `value`, no plain object, iterates over: a `[Symbol.iterator]` of its own, or the one the program put in its prototype. `name`: its key */
+export function hasOtherIterator(value: Value, name: ptr): boolean
+{
+    return hasBagProperty(value, name) || builtinMethodsChanged && isMethodChanged(value, name, "__iterator", true);
 }
 
 /** the property `name` of the prototypes of a value that is no plain object: `undefined` when the program made none of them */

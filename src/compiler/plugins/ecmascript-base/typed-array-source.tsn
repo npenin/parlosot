@@ -7,7 +7,7 @@ import { AnyMembers } from './any-members.js';
 import { ArrayBufferMembers } from './array-buffer-members.js';
 import { ECMAScriptArray } from './ecmascript-array.js';
 import { RangeError, TypeError } from './error.js';
-import { hasBagProperty } from './held-properties.js';
+import { hasOtherIterator } from './held-properties.js';
 import { NativeNames } from './native-names.js';
 import { ObjectRuntime } from './object-runtime.js';
 import { ArrayBuffer, TypedArray } from './typed-array.js';
@@ -33,7 +33,7 @@ export class TypedArraySource
         if (!Value.isObjectTag(tag))
             return TypedArraySource.zeroed(tag === 0 ? 0 : Value.toNumberValue(value as Value), format);
         const iterator = ObjectRuntime.keyOf("__iterator" as unknown as Value);
-        const plain = !hasBagProperty(value as Value, iterator);
+        const plain = !hasOtherIterator(value as Value, iterator);
         if (tag === 15 && plain)
         {
             const typed = Value.toPointer(value as Value) as TypedArray<u8>;
@@ -47,7 +47,7 @@ export class TypedArraySource
             return TypedArraySource.holding(Value.toPointer(value as Value) as ECMAScriptArray<JSValue>, format);
         // (a collection is walked by its table)
         const members = Value.membersOf(value as Value);
-        if (!members || !members.hasMethod("__iterator"))
+        if (plain && (!members || !members.hasMethod("__iterator")))
         {
             const method = Value.tagOf(AnyMembers.read(value, iterator) as Value);
             if (method === 0 || method === 9)

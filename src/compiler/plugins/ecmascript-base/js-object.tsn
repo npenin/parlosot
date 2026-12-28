@@ -655,7 +655,7 @@ export class JSObject
         exit(1 as u32);
     }
 
-    /** a name starting with `__` belongs to the runtime (hooks, internal fields): exotic objects never trap it, and it is never listed */
+    /** a name starting with `__` belongs to the runtime (hooks, internal fields, symbols): a proxy never traps it, a built-in prototype (no hook on reads) does, and it is never listed */
     private static isInternal(key: ptr): boolean
     {
         const first = 0 as u32;
@@ -1299,7 +1299,7 @@ export class JSObject
             return;
         }
         const hook = this.onSet;
-        if (hook && !JSObject.isInternal(key))
+        if (hook && (!this.onGet || !JSObject.isInternal(key)))
         {
             hook(key, value);
             return;
@@ -1367,7 +1367,7 @@ export class JSObject
     remove(key: ptr): boolean
     {
         const hook = this.onDelete;
-        if (hook && !JSObject.isInternal(key))
+        if (hook && (!this.onGet || !JSObject.isInternal(key)))
             return hook(key);
         if (!this.tryRemove(key))
         {

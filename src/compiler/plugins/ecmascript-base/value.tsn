@@ -74,9 +74,10 @@ class JSNative
     names: ptr;
 }
 
-// ToPrimitive of an object that may bring methods of its own: the object runtime, which knows how to find and call them, installs it with
-// the first object it makes (js-object.tsn). Without one there is nothing to ask.
+// ToPrimitive of an object that may bring methods of its own: the object runtime installs it with the first object it makes (js-object.tsn). Without one there is nothing to ask.
 let ownConversion: ((value: any, hint: string) => any) | undefined;
+/** what the methods the program put in the built-in prototypes make of an object, itself when they have no part in it (replaced-conversions.tsn: installed with the first of these prototypes) */
+let changedConversion: ((value: ptr, hint: string) => JSValue) | undefined;
 
 /** the arrays being joined, innermost first: one that holds itself reads as empty there */
 class JoinedArray
@@ -318,10 +319,7 @@ export class Value
         return wrapper as ptr as Value;
     }
 
-    /**
-     * The result of a call whose callee was only known at run time: the closure hands back a slot and tells (`kind`, see `returnKindOf`) what it is.
-     * `num` is the slot read as a number, `flag` as a boolean.
-     */
+    /** The result of a call whose callee was only known at run time: the closure hands back a slot and tells (`kind`, see `returnKindOf`) what it is. `num` is the slot read as a number, `flag` as a boolean. */
     static fromDynamic(kind: number, slot: JSValue, num: number, flag: boolean): Value
     {
         // a `boolean` or a `number` in a slot is boxed already (slots.ts)
@@ -442,10 +440,7 @@ export class Value
         return 6;
     }
 
-    /**
-     * A value as a double, for a `number` slot: ECMAScript ToNumber of a primitive (`undefined` NaN, which `??` and
-     * `=== undefined` read as absent there; `null` 0; a string parsed; an object by its ToPrimitive).
-     */
+    /** A value as a double, for a `number` slot: ECMAScript ToNumber of a primitive (`undefined` NaN, which `??` and `=== undefined` read as absent there; `null` 0; a string parsed; an object by its ToPrimitive). */
     // (not `inline`: a string is parsed by a function that is not)
     static toDouble(value: Value): number
     {
@@ -467,10 +462,7 @@ export class Value
         return 0;
     }
 
-    /**
-     * An argument of a call whose callee is only known at run time: a boxed object / function / array goes in as the thing itself
-     * (the callee's parameter is typed); strings stay tagged, numbers and booleans boxed.
-     */
+    /** An argument of a call whose callee is only known at run time: a boxed object / function / array goes in as the thing itself (the callee's parameter is typed); strings stay tagged, numbers and booleans boxed. */
     static rawSlot(value: Value): JSValue
     {
         if (value === undefined)
@@ -634,21 +626,27 @@ export class Value
         ownConversion = hook;
     }
 
+    static onChangedConversion(hook: (value: ptr, hint: string) => JSValue): void
+    {
+        changedConversion = hook;
+    }
+
     /** is a value of this tag an object (what ToPrimitive converts)? */
     static isObjectTag(tag: number): boolean
     {
         return tag >= 4 && tag !== 9 && tag !== 12 && tag !== 14;
     }
 
-    /**
-     * ToPrimitive (ECMAScript 7.1.1): an object as the text, number or other primitive its own methods give, `toString` first for the hint
-     * "string", `valueOf` first for "number" and "default" (what `+` asks for). A primitive is itself
-     */
+    /** ToPrimitive (ECMAScript 7.1.1): what the methods of an object give, `toString` first for the hint "string", `valueOf` first for "number" and "default" (`+`) */
     static toPrimitive(value: Value, hint: string): Value
     {
         const tag = Value.tagOf(value);
         if (!Value.isObjectTag(tag))
             return value;
+        const changed = changedConversion;
+        const given = changed ? Value.fromBits(changed(value as ptr, hint)) : value;
+        if (!Value.isObjectTag(Value.tagOf(given)))
+            return given;
         const convert = ownConversion;
         if (convert && (tag === 4 || tag === 5 || tag === 8))
             return convert(value as any, hint) as Value;
@@ -659,7 +657,7 @@ export class Value
     static toString(value: Value): string
     {
         const tag = Value.tagOf(value);
-        if (tag === 4 || tag === 5 || tag === 8)
+        if (tag === 4 || tag === 5 || tag === 8 || changedConversion && Value.isObjectTag(tag))
             return Value.toString(Value.toPrimitive(value, "string"));
         if (tag === 1)
             return Value.toNumber(value) !== 0 ? "true" : "false";
@@ -726,7 +724,9 @@ export class Value
             const tag = Value.tagOf(element);
             if (tag === 0 || tag === 9)
                 continue;
-            const text = tag === 8 ? Value.joined(Value.toPointer(element) as ECMAScriptArray<JSValue>, ",", here) : Value.toString(element);
+            const changed = changedConversion;
+            const given = changed && tag === 8 ? Value.fromBits(changed(element as ptr, "string")) : element;
+            const text = Value.tagOf(given) === 8 ? Value.joined(Value.toPointer(given) as ECMAScriptArray<JSValue>, ",", here) : Value.toString(given);
             result = ECMAScriptString.concat2(result as ECMAScriptString, text as ECMAScriptString) as string;
         }
         return result;
@@ -812,10 +812,7 @@ export class Value
         return tag !== 0 && tag !== 1 && tag !== 2 && tag !== 9;
     }
 
-    /**
-     * `a + b` when an operand is only known at run time (ECMAScript 13.15.3): text if either side is a string once
-     * the objects are converted to primitives, else the sum of the numbers.
-     */
+    /** `a + b` when an operand is only known at run time (ECMAScript 13.15.3): text if either side is a string once the objects are converted to primitives, else the sum of the numbers. */
     static add(left: Value, right: Value): Value
     {
         if (Value.isObjectTag(Value.tagOf(left)) || Value.isObjectTag(Value.tagOf(right)))
