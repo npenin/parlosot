@@ -102,6 +102,9 @@ The fixed point was reached on 2026-12-09. The Node-built and native-built compi
     - [ ] A `let f: () => void;` called before anything is assigned to it crashes in `.ts` (`tsc` refuses it). In `.js` it is an error that can be caught.
 - [ ] `[...g()]`, the spread of a call of a typed generator, crashes; `for..of` over it works (seen 2026-12-28).
 - [ ] A statement that starts with a call of a function named `set` or `get` (`set();`) does not parse (seen 2026-12-28).
+- [x] The value of `a ??= b`, `a ||= b` and `a &&= b` was typed from both operands, not as what `a` holds (2026-12-28): `(o.list ??= []).push(x)` did not compile where `list` is `T[] | undefined` or `T[] | null`, nor `(o.n ??= 3) * 2`, and `o.n &&= 5` gave `true` or `1`. It is now of the type of `a` (`_stored-value.ts`). Tests: `src/test/selfhost/logical-assign-value.test.ts`.
+- [ ] `String(xs)` of an `any[]` does not link: `_ECMAScriptArray.toString` is undefined (seen 2026-12-28).
+- [ ] An optional function property called right after it is assigned (`o.f = x => x + 1; o.f(2)`), or where it is assigned (`(o.f ??= g)(2)`): "Unable to infer return type for call expression" (seen 2026-12-28). `const f = o.f ??= g; f(2)` works.
 - [ ] `new Float64Array([1, 2, 3]).map(v => v * 2)` does not compile (`OverloadNotFoundError`, operands `native double` and `number=2`; seen 2026-12-13).
 - [x] `xs.sort((a, b) => a.n - b.n)` with `i32` operands left the array unsorted (2026-12-14). Fixed 2026-12-20: an arrow expected to return `number` returns one.
 - [ ] A named function returning `i32` passed where `(a, b) => number` is expected (`q.sort(cmp)`) still leaves the array unsorted, with no error: the function value is read as returning a `number` (2026-12-20).
