@@ -333,10 +333,6 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             const elementType: LLVMIRType | undefined = variable?.type.kind === 'native' ? variable.type.native : undefined;
             if (!elementType)
                 return context.reportRecoverableError(`Could not determine the element type of '${statement.variable}'`, statement.loc);
-            // Allocates the loop variable's stack slot.
-            context.registerVariable({ name: statement.variable, type: { kind: 'native', native: elementType }, mutable: true, exported: false });
-            const variableSlot: LLVMIRValue = { kind: 'ssa', name: context.getVariableSSA(statement.variable)!, type: { kind: 'ptr', to: elementType } };
-
             // data pointer (typed) and length
             let data: LLVMIRValue;
             let lengthField: LLVMIRValue;
@@ -363,6 +359,10 @@ export class ForStatementEmitPlugin extends LLVMEmitPlugin<Located & ForStatemen
             let length: LLVMIRValue = { kind: 'ssa', name: loadedLength, type: i32Type };
             if (replaced)
                 [data, length] = replaced.join(data, length);
+
+            // Allocates the loop variable's slot, where both walks come by.
+            context.registerVariable({ name: statement.variable, type: { kind: 'native', native: elementType }, mutable: true, exported: false });
+            const variableSlot: LLVMIRValue = { kind: 'ssa', name: context.getVariableSSA(statement.variable)!, type: { kind: 'ptr', to: elementType } };
 
             const counter = context.nextSSA();
             const counterSlot: LLVMIRValue = { kind: 'ssa', name: counter, type: { kind: 'ptr', to: i32Type } };
