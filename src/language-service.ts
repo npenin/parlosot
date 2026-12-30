@@ -1,6 +1,6 @@
 import { dirname } from "node:path";
 import { type CompilationOptions } from "./compiler/index.js";
-import { DynamicExtensionLoader } from "./shared/extension-loader-node.js";
+import { DynamicExtensionLoader } from "./shared/extensions/extension-loader-node.js";
 import { Parser, StringCursor, type ParseContext } from "./parser/parser.js";
 import { DefaultPipelineContext, PipelineRunner } from "./pipeline/index.js";
 import { OperatorRegistry } from "./shared/operator-registry.js";

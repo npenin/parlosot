@@ -19,7 +19,7 @@ import type { PhaseName, PipelineRunResult } from '../pipeline/types.js';
 import { DefaultPipelineContext } from '../pipeline/context.js';
 import { PipelineRunner } from '../pipeline/runner.js';
 import { OperatorRegistry } from '../shared/operator-registry.js';
-import { ExtensionLoader } from '../shared/extension-loader.js';
+import { ExtensionLoader } from '../shared/extensions/extension-loader.js';
 
 // ============================================================================
 // Compiler Class

@@ -77,7 +77,7 @@ import { ImportDeclarationEmitPlugin } from '../compiler/llvm/plugins/statements
 import { ExportDeclarationEmitPlugin } from '../compiler/llvm/plugins/statements/export-declaration-emit.js';
 import { InterfaceDeclarationEmitPlugin } from '../compiler/llvm/plugins/statements/interface-declaration-emit.js';
 import { TypeAliasDeclarationEmitPlugin } from '../compiler/llvm/plugins/statements/type-alias-declaration-emit.js';
-import type { Extension } from '../shared/extension-loader.js';
+import type { Extension } from '../shared/extensions/extension-loader.js';
 import type { LLVMIRType } from '../llvm-adapter/llvm-ir-ast.js';
 import { ImportResolverAnalyzer } from '../compiler/semantic/plugins/resolve-import/root.js';
 // import { StrictEqualOperatorPlugin } from '../compiler/llvm/plugins/operators/strict-equal-emit.js';

@@ -41,7 +41,7 @@ The current repository already has the main boundaries needed by this proposal:
 - `src/test/` contains the test suite. Its location is part of the current build/test layout and should not be changed casually.
 - `docs/` contains the GitHub Pages site as well as Markdown design notes. Pages is configured to publish from `main` and `/docs`.
 
-The extension API is currently defined in `src/shared/extension-loader.ts`. Its `Extension` shape contains optional metadata and phase declarations plus a list of plugins. `ExtensionLoader` is synchronous/static and is usable by the native compiler. Node-specific config-file and dynamic-import behavior lives in `src/shared/extension-loader-node.ts` in `DynamicExtensionLoader`.
+The extension API is currently defined in `src/shared/extensions/extension-loader.ts`. Its `Extension` shape contains optional metadata and phase declarations plus a list of plugins. `ExtensionLoader` is synchronous/static and is usable by the native compiler. Node-specific config-file and dynamic-import behavior lives in `src/shared/extensions/extension-loader-node.ts` in `DynamicExtensionLoader`.
 
 The loader registers an extension's plugins with phase-specific registries. It discovers phase participation from the plugin's `can_<phase>` and phase methods. The pipeline registry enforces the root-dispatch model. The extension's phase declarations are merged by the loader and used to determine phase configuration/order.
 
@@ -56,9 +56,10 @@ parlosot/
 ├── src/
 │   ├── pipeline/                 # generic phase engine and plugin dispatch
 │   ├── shared/                   # shared contracts and cross-cutting services
-│   │   ├── extension-loader.ts
-│   │   ├── extension-loader-node.ts
 │   │   ├── extensions.ts         # extension/plugin contracts
+│   │   ├── extensions/           # extension loading implementations
+│   │   │   ├── extension-loader.ts       # sync/native-compatible registry
+│   │   │   └── extension-loader-node.ts  # Node-only dynamic loading
 │   │   └── operator-registry.ts
 │   ├── parser/
 │   │   └── plugins/              # parser-specific plugins
@@ -120,7 +121,7 @@ Preserve the current split:
 - Built-in extensions remain statically linked in the native compiler.
 - Node configuration and CLI extension selection continue to use the existing extension names and package exports.
 
-A future cleanup could group extension-related contracts and loader files under a dedicated subdirectory of `src/shared/`, but that should be a separate, mechanically verifiable change. It must not blur the boundary between the native-compatible loader and Node-only loading, nor require a new runtime abstraction.
+The loader implementations now live under `src/shared/extensions/`, keeping extension-loading concerns together while preserving the boundary between the native-compatible loader and Node-only dynamic loading.
 
 Keep `src/` next to `dist/` for now. The README documents that the compiler reads runtime sources from `src/`, and the native build currently relies on that source-root arrangement. Moving runtime sources or changing their location requires a coordinated update to source-root resolution, native build behavior and self-host checks.
 
@@ -141,7 +142,7 @@ This PR is documentation-only. If the proposal is accepted, implementation shoul
 
 1. **Make ownership explicit.** Keep the current directories and improve local READMEs/comments where a subsystem's responsibility is unclear.
 2. **Audit plugin placement.** Move a plugin only when its phase/backend ownership is clear; preserve imports and public exports. Do not combine this with behavior changes.
-3. **Clarify extension API boundaries.** If loader files are later reorganized, keep the synchronous native-compatible API separate from Node dynamic loading and retain compatibility exports.
+3. **Clarify extension API boundaries.** Keep the synchronous native-compatible API separate from Node dynamic loading and retain compatibility exports.
 4. **Verify public and native entry points.** Check package exports, `compiler.config.json`, CLI `-e` loading, built-in extension registration and the native compiler.
 5. **Run the established checks.** At minimum, run `pnpm build`, `pnpm test` and `pnpm selfhost:check` for source/layout changes. Also verify the documented GitHub Pages path remains `docs/`.
 
@@ -153,8 +154,8 @@ This proposal should be read alongside:
 
 - [Build on Parlosot](builder.html), especially its repository map and extension recipes.
 - [Internals](design.html), especially phases, plugins and phase ordering.
-- [ExtensionLoader](../src/shared/extension-loader.ts).
-- [DynamicExtensionLoader](../src/shared/extension-loader-node.ts).
+- [ExtensionLoader](../src/shared/extensions/extension-loader.ts).
+- [DynamicExtensionLoader](../src/shared/extensions/extension-loader-node.ts).
 - [PluginRegistry](../src/pipeline/plugin-registry.ts).
 - [Package exports](../package.json).
 

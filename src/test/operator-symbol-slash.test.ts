@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { ParseContext, Parser, StringCursor } from '../parser/parser.js';
 import { BaseExtension, LogicExtension, MathExtension, TypeScriptExtension } from '../extensions/index.js';
-import { ExtensionLoader } from '../shared/extension-loader.js';
+import { ExtensionLoader } from '../shared/extensions/extension-loader.js';
 import { numberType, type Operator } from '../compiler/semantic/plugins/type-inference/_types.js';
 
 function infix(operator: string): Operator<string>

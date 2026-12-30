@@ -11,7 +11,7 @@ import type { BlockStatement, ExpressionStatement, Program, Statement } from '..
 import type { AnalysisResult, SemanticAnalyzer } from '../../shared/SemanticAnalyzer.js';
 import type { PipelineRunResult } from '../../pipeline/types.js';
 import { PhaseHolder } from '../../pipeline/types.js';
-import type { ExtensionLoader } from '../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../shared/extensions/extension-loader.js';
 import { OwnershipVariableDeclarationWalkerPlugin } from './walkers/ownership/variable-declaration.js';
 import { OwnershipBlockStatementWalkerPlugin } from './walkers/ownership/block.js';
 import { OwnershipIfStatementWalkerPlugin } from './walkers/ownership/if-statement.js';

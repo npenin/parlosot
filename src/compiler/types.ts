@@ -7,7 +7,7 @@
  */
 
 import type { PhaseName, PipelineRunResult } from "../pipeline/types.js";
-import type { ExtensionLoader } from "../shared/extension-loader.js";
+import type { ExtensionLoader } from "../shared/extensions/extension-loader.js";
 import type { OperatorRegistry } from "../shared/operator-registry.js";
 import type { CompiledModuleInfo } from "./semantic/plugins/resolve-import/root.js";
 

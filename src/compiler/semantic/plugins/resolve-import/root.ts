@@ -26,7 +26,7 @@ import { markBuiltinValues } from './builtin-values.js';
 import { isStandardLibrary, StandardLibraries } from '../../../llvm/plugins/stdlib-handler.js';
 import { augmentResults, DefaultPipelineContext, PhaseHolder, type PhaseName, type PipelineContext, type PipelineRunResult, type PhaseSupport } from '../../../../pipeline/index.js';
 import type { Located, LocatedASTNode } from '../../../../shared/extensions.js';
-import type { ExtensionLoader } from '../../../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../../../shared/extensions/extension-loader.js';
 import type { CompilationOptions } from '../../../types.js';
 import { CompilationTarget } from '../../../types.js';
 import { llvmToType, type LLVMIRType } from '../../../../llvm-adapter/llvm-ir-ast.js';

@@ -4,7 +4,7 @@ import { boxSignatures } from '../../dist/compiler/llvm/box-storage.js';
 import { LLVMNodeRenderEngine } from '../../dist/llvm-adapter/serializer/core-renderer.js';
 import { DefaultPipelineContext } from '../../dist/pipeline/context.js';
 import { Parser } from '../../dist/parser/parser.js';
-import { ExtensionLoader } from '../../dist/shared/extension-loader.js';
+import { ExtensionLoader } from '../../dist/shared/extensions/extension-loader.js';
 import { BaseExtension, MathExtension, LogicExtension, CoreStatementsExtension, TypeScriptExtension } from '../../dist/extensions/index.js';
 import { Compiler } from '../../dist/compiler/compiler.js';
 import { ImportResolverAnalyzer } from '../../dist/compiler/semantic/plugins/resolve-import/root.js';

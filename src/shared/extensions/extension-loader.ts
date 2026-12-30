@@ -2,11 +2,11 @@
  * Dynamic extension loader for loading compiler extensions from config or CLI.
  */
 
-import type { CompilerExtension, ExtensionMetadata, OptionPlugin } from './extensions.js';
-import { PluginRegistry } from '../pipeline/plugin-registry.js';
-import type { PhaseName, PhasePlugin, PhaseSupport, PipelineContext, PipelinePhaseConfig } from '../index.js';
-import type { OperatorRegistry } from './operator-registry.js';
-import type { CompilationOptions } from '../compiler/index.js';
+import type { CompilerExtension, ExtensionMetadata, OptionPlugin } from '../extensions.js';
+import { PluginRegistry } from '../../pipeline/plugin-registry.js';
+import type { PhaseName, PhasePlugin, PhaseSupport, PipelineContext, PipelinePhaseConfig } from '../../index.js';
+import type { OperatorRegistry } from '../operator-registry.js';
+import type { CompilationOptions } from '../../compiler/index.js';
 
 export interface Extension<TType = string>
 {

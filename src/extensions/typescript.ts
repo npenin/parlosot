@@ -75,7 +75,7 @@ import { TypeAliasDeclarationPlugin } from '../compiler/plugins/ecmascript/type-
 import { EnumDeclarationPlugin } from '../compiler/plugins/statements/enum-declaration.js';
 import { ImportDeclarationPlugin } from '../compiler/plugins/statements/import-declaration.js';
 import { ExportDeclarationPlugin } from '../compiler/plugins/statements/export-declaration.js';
-import type { Extension } from '../shared/extension-loader.js';
+import type { Extension } from '../shared/extensions/extension-loader.js';
 import { MultiLineComment, SingleLineComment } from '../compiler/plugins/ecmascript/comment.js';
 import { TypeNamePlugin } from '../parser/plugins/type/named-type-plugin.js';
 // import { TypeUnionPlugin } from '../parser/plugins/type/union-plugin.js';

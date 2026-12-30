@@ -2,7 +2,7 @@ import type { Program, Statement } from '../parser/statements/index.js';
 import type { SemanticPhase } from './SemanticPhase.js';
 import type { ISemanticContext } from './ISemanticContext.js';
 import type { ASTWalkerPlugin } from '../compiler/semantic/ast-walker-plugin.js';
-import type { ExtensionLoader } from './extension-loader.js';
+import type { ExtensionLoader } from './extensions/extension-loader.js';
 import type { PipelineRunResult } from '../pipeline/types.js';
 import type { ASTNode, Located, LocatedASTNode } from './extensions.js';
 import type { ExpressionLite } from '../parser/expressions/index.js';

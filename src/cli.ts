@@ -1,5 +1,5 @@
 import { reportFatal, runCli } from './cli/driver.js';
-import { DynamicExtensionLoader } from './shared/extension-loader-node.js';
+import { DynamicExtensionLoader } from './shared/extensions/extension-loader-node.js';
 
 /**
  * The Node entry point of the command line compiler (`cli/driver.ts`): extensions named by `-c` and `-e` are
