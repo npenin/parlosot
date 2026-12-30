@@ -1,161 +1,114 @@
-# Repository architecture proposal
+# Repository architecture
 
-**Status:** proposal with an initial implementation. This document describes the current architecture, the intended ownership boundaries, and a conservative migration path. The first source change groups the shared extension loaders without introducing a new plugin framework.
+**Target architecture:** the Parlosot core is deliberately small. It consists of exactly three responsibilities: the compilation pipeline, extension loading, and the CLI. The language implementation, compiler passes, parsers, backends, runtime support, and built-in bundles are extensions/plugins—not core.
 
-## Goals
+This document distinguishes the target layout from the current layout. The current tree is being migrated incrementally; paths shown below are the intended ownership boundaries, not a claim that every file has already moved.
 
-- Make the boundary between the generic compilation pipeline, language/target implementations, and extension bundles easy to find.
-- Keep the Node and native compiler loading models compatible.
-- Keep plugins close to the phase or subsystem they implement.
-- Preserve the self-hosting constraints and existing public package exports.
-- Avoid turning a documentation exercise into a broad source-tree rewrite.
-
-## The vocabulary is intentional
-
-These terms describe different things and must not be used interchangeably.
+## Vocabulary
 
 | Term | Meaning |
 | --- | --- |
-| **Phase** | A named step in the compilation pipeline, such as `parse`, `inferType`, `ownership`, or `emit`. |
-| **Plugin** | A behavioral implementation that participates in one or more phases. A phase plugin exposes the matching `can_<phase>` and `<phase>` methods. |
-| **Root plugin** | The unique dispatcher for a phase. It asks registered plugins which nodes they support and dispatches to the matching implementation. There must be exactly one root plugin per phase. |
-| **Extension** | A named bundle that groups plugins and may declare the phases it needs. It is the unit selected by compiler configuration or loaded by the extension loader. |
+| **Phase** | A named compilation step, such as `parse`, `inferType`, `ownership`, or `emit`. |
+| **Plugin** | A behavior implementation participating in one or more phases. A phase plugin exposes `can_<phase>` and `<phase>` methods. |
+| **Root plugin** | The unique dispatcher for a phase. It asks registered plugins which nodes they support and dispatches to the matching implementation. |
+| **Extension** | A named bundle grouping plugins and optional phase declarations. It is the unit selected by configuration or loaded by the extension loader. |
 
-A plugin is not an extension. An extension contains plugins; a plugin implements behavior. One plugin can participate in more than one phase, and one extension can contribute plugins to multiple phases.
+An extension is not a plugin. An extension groups plugins; plugins implement behavior. A plugin may participate in several phases, and an extension may contribute plugins to several phases. Do not introduce language-provider, target-provider, contribution-point, plugin-host, or lifecycle abstractions alongside this model.
 
-Operator declarations are data, not extensions. An operator plugin registers operator definitions with the operator registry. Plugins may also participate in option initialization where that behavior is implemented.
-
-## Current architecture
-
-The current repository already has the main boundaries needed by this proposal:
-
-- `src/pipeline/` contains the phase types, plugin registry and pipeline execution machinery.
-- `src/shared/` contains cross-cutting contracts and services, including plugin contracts, operator registration, and the extension loaders.
-- `src/parser/` contains the parser, AST-related code and parser plugins.
-- `src/compiler/semantic/` contains semantic analysis, including ownership, and its plugins and walkers.
-- `src/compiler/llvm/` contains LLVM lowering/emission and LLVM-specific plugins.
-- `src/compiler/javascript/` contains the JavaScript target implementation.
-- `src/compiler/plugins/` contains compiler plugins shared across or not owned by a single backend, including statement and operator-related code.
-- `src/extensions/` contains first-party extension bundle definitions, including language bundles and target bundles.
-- `extensions/` at the repository root contains external extension examples/local additions, such as `int-divide.js`. It is not the same directory as `src/extensions/`.
-- `src/test/` contains the test suite. Its location is part of the current build/test layout and should not be changed casually.
-- `docs/` contains the GitHub Pages site as well as Markdown design notes. Pages is configured to publish from `main` and `/docs`.
-
-The extension API is currently defined in `src/shared/extensions/extension-loader.ts`. Its `Extension` shape contains optional metadata and phase declarations plus a list of plugins. `ExtensionLoader` is synchronous/static and is usable by the native compiler. Node-specific config-file and dynamic-import behavior lives in `src/shared/extensions/extension-loader-node.ts` in `DynamicExtensionLoader`.
-
-The loader registers an extension's plugins with phase-specific registries. It discovers phase participation from the plugin's `can_<phase>` and phase methods. The pipeline registry enforces the root-dispatch model. The extension's phase declarations are merged by the loader and used to determine phase configuration/order.
-
-The Node CLI can load configured or command-line extensions dynamically. The native compiler links its built-in extensions statically and does not support the Node-only dynamic extension path. This split is deliberate and should remain visible in the architecture.
-
-## Recommended repository layout
-
-The recommendation is to retain the current top-level layout and clarify ownership within it, rather than introduce workspaces or a second abstraction layer.
+## Target source layout
 
 ```text
 parlosot/
 ├── src/
-│   ├── pipeline/                 # generic phase engine and plugin dispatch
-│   ├── shared/                   # shared contracts and cross-cutting services
-│   │   ├── extensions.ts         # extension/plugin contracts
-│   │   ├── extensions/           # extension loading implementations
-│   │   │   ├── extension-loader.ts       # sync/native-compatible registry
-│   │   │   └── extension-loader-node.ts  # Node-only dynamic loading
-│   │   └── operator-registry.ts
-│   ├── parser/
-│   │   └── plugins/              # parser-specific plugins
-│   ├── compiler/
-│   │   ├── plugins/              # shared compiler/AST/operator plugins
-│   │   ├── semantic/
-│   │   │   └── plugins/          # semantic phase plugins
-│   │   ├── llvm/
-│   │   │   └── plugins/          # LLVM phase plugins
-│   │   └── javascript/           # JavaScript target
-│   ├── extensions/               # first-party extension bundles
-│   ├── ffi/
-│   ├── llvm-adapter/
-│   ├── cli/
-│   ├── native/
-│   ├── wasm/
-│   ├── stdlib/
-│   └── test/
-├── extensions/                   # external extension examples/local additions
+│   ├── core/
+│   │   ├── pipeline/             # phase contracts, dispatch, execution
+│   │   ├── extension-loader/     # extension contracts, static + Node loaders
+│   │   └── cli/                  # command-line entry points and orchestration
+│   │
+│   ├── extensions/
+│   │   ├── language/             # TSN language implementation and language plugins
+│   │   │   ├── parser/
+│   │   │   ├── semantic/
+│   │   │   ├── ownership/
+│   │   │   └── plugins/
+│   │   ├── targets/
+│   │   │   ├── llvm/             # LLVM lowering, emission, adapter and plugins
+│   │   │   ├── javascript/
+│   │   │   └── wasm/
+│   │   ├── runtime/              # runtime/stdlib integration used by extensions
+│   │   ├── ffi/                  # foreign-function support
+│   │   └── bundles/              # first-party extension composition and presets
+│   │
+│   ├── test/                     # tests, not compiler core
+│   └── ...                       # generated declarations/assets where required
+│
+├── extensions/                   # external extension examples/local modules
 ├── stdlib/                       # repository-level runtime/library sources
-├── examples/
-├── samples/
-├── tools/
-├── vscode/
 ├── docs/                         # GitHub Pages root and design notes
-├── agent-guide/
-├── spikes/
-├── bin/
-└── vendor/
+└── ...
 ```
 
-This is an ownership map, not a request to create every directory shown: some paths already exist, and the tree intentionally omits individual implementation files. In particular, keep the current phase-specific plugin directories where they are. Do not move all plugins into one global `plugins/` directory: proximity to the phase/backend they implement is useful information.
+The exact grouping under `src/extensions/` can be refined where the existing dependency graph demonstrates a better owner. The rule is the important part: only the three directories under `src/core/` are core. A compiler subsystem does not become core merely because it is shared by the built-in language bundle and a target. If it implements language or target behavior, it belongs to the extension side; reusable plugin support belongs with the extension/plugin API that consumes it.
 
-### Responsibilities and dependency direction
+The layout is not a mandate to flatten all plugins into one directory. Keep plugins next to the phase or subsystem they implement. For example, parser plugins stay with parser implementation, semantic plugins with semantic analysis, and LLVM plugins with LLVM lowering/emission.
 
-1. **Pipeline** knows phase contracts, plugin dispatch and execution order. It should not know TSN-specific runtime classes or backend implementation details.
-2. **Shared** contains contracts and services genuinely used across subsystems. It may define extension/plugin types and loading, but should not become a dumping ground for phase implementations.
-3. **Parser and compiler subsystems** own their implementation details and phase-specific plugins.
-4. **First-party extensions** compose those implementations into selectable bundles. They should depend on the plugin and phase contracts, not the other way around.
-5. **External extensions** use the public extension/plugin API. They should not need to be copied into `src/` or registered by adding special cases to the core.
-6. **CLI/runtime integration** chooses and loads extensions. The pipeline itself should not care whether an extension was statically linked or dynamically imported.
+## Core responsibilities
 
-In short, dependencies should point from bundles toward implementations and contracts, not from the generic pipeline toward language or target bundles.
+1. **Pipeline** defines phase contracts, plugin dispatch, root-plugin semantics, execution order, and generic pipeline context. It must not depend on TSN AST/runtime types or concrete backends.
+2. **Extension loader** defines extension composition and registers plugins with the pipeline. Preserve the synchronous/static loader for native builds and the Node-only dynamic loader for filesystem/config/dynamic-import behavior.
+3. **CLI** parses command-line options, selects/configures extensions, invokes the compiler pipeline, and owns command-line process concerns. It must not own language or target implementation.
 
-## Extension composition
+There is no fourth generic `shared` core. Cross-cutting code must be classified by responsibility: generic phase machinery goes in pipeline; extension selection/composition goes in extension-loader; command-line behavior goes in CLI; language/target/runtime behavior goes under extensions. Avoid retaining a miscellaneous shared bucket as a way to postpone ownership decisions.
 
-Keep `src/extensions/` as the home of first-party bundle definitions and preserve the package exports that expose those bundles (for example `compiler/base`, `compiler/typescript`, `compiler/llvm`, and `compiler/javascript`).
+## Extension-side responsibilities
 
-Keep the repository-root `extensions/` directory for external examples and local extension modules. The Node loader currently searches the working directory's `extensions/` directory, as well as configured search paths and package/module resolution. The root directory therefore has a runtime role distinct from the source directory of built-in bundles.
+- **Language extension code** owns parsing, AST definitions, semantic analysis, type inference, ownership analysis, language-specific plugins and language rules.
+- **Target extension code** owns target-specific lowering, code generation, serialization, backend adapters and target plugins.
+- **Runtime and FFI code** belongs on the extension side when it implements language/runtime or target integration. It is not promoted to core just because several built-in plugins use it.
+- **Bundles** compose existing plugins into named selectable extensions. Bundles should depend on implementations and core contracts; core must never depend on a particular bundle.
 
-A bundle may contain plugins for several phases and may declare phase configuration. Do not force a one-extension-per-phase or one-plugin-per-extension rule. Also do not create a separate “language provider”, “target provider”, “contribution point”, or plugin-host layer: those would duplicate the existing extension and phase-plugin model.
+First-party bundle definitions currently live in `src/extensions/`; the target layout places them under `src/extensions/bundles/` to distinguish composition from the implementations they compose. The repository-root `extensions/` directory is different: it contains external extension modules/examples searched by the Node loader.
 
-## Loader and self-hosting constraints
+## Dependency direction
 
-Preserve the current split:
+```text
+CLI ───────────────┐
+                   v
+Extension loader -> Pipeline contracts/dispatch
+       ^                   ^
+       |                   |
+Built-in bundles -> language / target plugins
+External bundles -> language / target plugins
+```
 
-- The shared/static `ExtensionLoader` remains synchronous and usable by the native build.
-- The Node-only `DynamicExtensionLoader` owns filesystem access, JSON config loading and dynamic `import()`.
+More precisely, plugins depend on the pipeline contracts; bundles depend on plugins and extension-loader contracts; the loader registers plugins with the pipeline; the CLI chooses bundles and invokes the loader/pipeline. The pipeline does not import language, parser, runtime, LLVM, JavaScript, or bundle code.
+
+## Compatibility constraints
+
+- Keep the synchronous `ExtensionLoader` native-compatible. Keep filesystem access, config-file loading and dynamic `import()` in the Node-only `DynamicExtensionLoader`.
 - Built-in extensions remain statically linked in the native compiler.
-- Node configuration and CLI extension selection continue to use the existing extension names and package exports.
+- Preserve existing package exports and extension names while paths move; use compatibility re-exports where needed rather than breaking consumers during the migration.
+- Keep the repository-root `extensions/` search behavior distinct from first-party source bundles.
+- Keep runtime source resolution compatible with the native compiler. Moving runtime files requires coordinated changes to source-root resolution and self-host checks.
+- Keep tests separate from the core and preserve test/build output paths until they are deliberately migrated.
+- Keep `docs/` as the GitHub Pages publishing root.
 
-The loader implementations now live under `src/shared/extensions/`, keeping extension-loading concerns together while preserving the boundary between the native-compatible loader and Node-only dynamic loading.
+## Migration sequence
 
-Keep `src/` next to `dist/` for now. The README documents that the compiler reads runtime sources from `src/`, and the native build currently relies on that source-root arrangement. Moving runtime sources or changing their location requires a coordinated update to source-root resolution, native build behavior and self-host checks.
+This is a structural migration, not a rewrite of the plugin model. Each step should remain independently reviewable and buildable.
 
-Keep tests under `src/test/` until the TypeScript output layout, test runner paths and architecture tests are deliberately migrated together.
+1. **Establish the core boundary.** Move pipeline, extension-loader and CLI code into `src/core/{pipeline,extension-loader,cli}`. Update all imports and retain compatibility entry points where public or generated paths depend on them.
+2. **Move language implementation.** Move parser, AST, semantic analysis, ownership analysis and language-level plugins into `src/extensions/language/`. Keep plugins close to the phase/subsystem they implement.
+3. **Move target implementations.** Move LLVM, JavaScript and WASM backend code and target-specific adapters/plugins into `src/extensions/targets/`.
+4. **Classify remaining shared/runtime code.** Move FFI and runtime/stdlib integration under the relevant extension-side owner. Do not create a generic shared core.
+5. **Separate bundle composition.** Move first-party extension bundle definitions into `src/extensions/bundles/`, preserving package exports and native static registration.
+6. **Update all source references.** Include TypeScript imports, self-host compiler source lists, runtime path resolution, test fixtures, package exports, build scripts, docs and extension search paths.
+7. **Validate each migration step.** Run `pnpm build`, `pnpm test`, and `pnpm selfhost:check`; additionally verify Node dynamic loading, native statically linked extensions, package exports and external extension discovery.
 
-## What this proposal does not recommend
+Do not land a mass move that has not passed these checks. If a step cannot be validated, keep it as a clearly marked proposal rather than presenting it as completed.
 
-- No immediate monorepo/workspace split or `packages/` hierarchy.
-- No second plugin framework, lifecycle manager or generic host abstraction.
-- No global flattening of parser, semantic and backend plugins.
-- No change to the distinction between first-party bundles in `src/extensions/` and external extension modules in root `extensions/`.
-- No relocation of runtime sources, tests, generated output, or GitHub Pages content as part of this proposal.
-- No assumption that every future language or target must be a separate extension. The existing bundle mechanism is the composition tool; use it where it provides a useful selectable unit.
+## Current implementation status
 
-## Incremental implementation plan
+The current branch has moved the synchronous extension loader and Node dynamic loader into `src/shared/extensions/` and updated their references. That is an intermediate state, not the target architecture: `src/shared/` is not intended to remain a fourth core area, and the pipeline and CLI have not yet moved under `src/core/`. The source-tree migration described above remains outstanding.
 
-The first implementation step is included in this PR: the synchronous extension registry and Node dynamic loader now live under `src/shared/extensions/`. Further implementation should be split into small follow-up changes:
-
-1. **Audit plugin placement.** Move a plugin only when its phase/backend ownership is clear; preserve imports and public exports. Do not combine this with behavior changes.
-2. **Clarify extension API boundaries.** Keep the synchronous native-compatible API separate from Node dynamic loading and retain compatibility exports.
-3. **Verify public and native entry points.** Check package exports, `compiler.config.json`, CLI `-e` loading, built-in extension registration and the native compiler.
-4. **Run the established checks.** At minimum, run `pnpm build`, `pnpm test` and `pnpm selfhost:check` for source/layout changes. Also verify the documented GitHub Pages path remains `docs/`.
-
-Each follow-up should state which paths are being moved, why, and which imports/configuration/export paths are affected. Avoid a large “architecture cleanup” commit that changes behavior and directory layout at once.
-
-## Source of truth
-
-This proposal should be read alongside:
-
-- [Build on Parlosot](builder.html), especially its repository map and extension recipes.
-- [Internals](design.html), especially phases, plugins and phase ordering.
-- [ExtensionLoader](../src/shared/extensions/extension-loader.ts).
-- [DynamicExtensionLoader](../src/shared/extensions/extension-loader-node.ts).
-- [PluginRegistry](../src/pipeline/plugin-registry.ts).
-- [Package exports](../package.json).
-
-When this document and the code disagree, the implementation is authoritative; update the document rather than preserving an outdated assumption.
+When this document and code disagree, the implementation is authoritative. Update this status as each migration step is actually completed and validated.
