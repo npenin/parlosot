@@ -1,6 +1,6 @@
 # Repository architecture proposal
 
-**Status:** proposal for discussion. This document describes the current architecture first, then recommends a conservative organization and migration path. It does not propose a new plugin framework or require an immediate directory move.
+**Status:** proposal with an initial implementation. This document describes the current architecture, the intended ownership boundaries, and a conservative migration path. The first source change groups the shared extension loaders without introducing a new plugin framework.
 
 ## Goals
 
@@ -138,13 +138,12 @@ Keep tests under `src/test/` until the TypeScript output layout, test runner pat
 
 ## Incremental implementation plan
 
-This PR is documentation-only. If the proposal is accepted, implementation should be split into small follow-up changes:
+The first implementation step is included in this PR: the synchronous extension registry and Node dynamic loader now live under `src/shared/extensions/`. Further implementation should be split into small follow-up changes:
 
-1. **Make ownership explicit.** Keep the current directories and improve local READMEs/comments where a subsystem's responsibility is unclear.
-2. **Audit plugin placement.** Move a plugin only when its phase/backend ownership is clear; preserve imports and public exports. Do not combine this with behavior changes.
-3. **Clarify extension API boundaries.** Keep the synchronous native-compatible API separate from Node dynamic loading and retain compatibility exports.
-4. **Verify public and native entry points.** Check package exports, `compiler.config.json`, CLI `-e` loading, built-in extension registration and the native compiler.
-5. **Run the established checks.** At minimum, run `pnpm build`, `pnpm test` and `pnpm selfhost:check` for source/layout changes. Also verify the documented GitHub Pages path remains `docs/`.
+1. **Audit plugin placement.** Move a plugin only when its phase/backend ownership is clear; preserve imports and public exports. Do not combine this with behavior changes.
+2. **Clarify extension API boundaries.** Keep the synchronous native-compatible API separate from Node dynamic loading and retain compatibility exports.
+3. **Verify public and native entry points.** Check package exports, `compiler.config.json`, CLI `-e` loading, built-in extension registration and the native compiler.
+4. **Run the established checks.** At minimum, run `pnpm build`, `pnpm test` and `pnpm selfhost:check` for source/layout changes. Also verify the documented GitHub Pages path remains `docs/`.
 
 Each follow-up should state which paths are being moved, why, and which imports/configuration/export paths are affected. Avoid a large “architecture cleanup” commit that changes behavior and directory layout at once.
 
