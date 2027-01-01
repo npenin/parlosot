@@ -116,7 +116,7 @@ X(node, context, root, previous?, minPrecedence?): PipelineRunResult<Output>   /
 
 Examples: `can_parse` / `parse`, `can_inferType` / `inferType`, `can_emit` / `emit`, `'can_llvm-lower'` / `'llvm-lower'`. Names with a dash must be written as string keys.
 
-`ExtensionLoader.registerPlugin` (`src/shared/extension-loader.ts`) walks the plugin's prototype chain, finds every method that starts with `can_`, and files the plugin under each such phase. A single object can therefore join several phases. Parser plugins usually also implement `can_walk` / `walk`.
+`ExtensionLoader.registerPlugin` (`src/shared/extensions/extension-loader.ts`) walks the plugin's prototype chain, finds every method that starts with `can_`, and files the plugin under each such phase. A single object can therefore join several phases. Parser plugins usually also implement `can_walk` / `walk`.
 
 The `root` argument (also called `composer` or `walker` in the code) is the phase's root plugin. **Recurse into children by calling `root.<phase>(child, context, root)`**, or `root.walk(child, context, root)`. Never call a child plugin directly.
 

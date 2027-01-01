@@ -22,7 +22,7 @@ import type { LLVMIRModule, LLVMIRType } from '../../llvm-adapter/llvm-ir-ast.js
 import type { ExpressionLite } from '../../parser/expressions/expression.js';
 import { DefaultPipelineContextWithScope, PhaseHolder, type PipelineContext } from '../../pipeline/index.js';
 import type { VariableInfo } from '../../parser/types.js';
-import type { ExtensionLoader } from '../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../core/extension-loader/extension-loader.js';
 import { boxStorage } from './box-storage.js';
 import { tagStrings } from './string-tags.js';
 import { hoistAllocas } from './hoist-allocas.js';

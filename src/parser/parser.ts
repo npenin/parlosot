@@ -9,7 +9,7 @@ import type { ExpressionStatement, Program, Statement } from './statements/index
 import { type SourcePosition, type TypeExpression } from './types.js';
 import { augmentResults } from '../pipeline/runner.js';
 import { DefaultPipelineContext } from '../pipeline/context.js';
-import type { ExtensionLoader } from '../shared/extension-loader.js';
+import type { ExtensionLoader } from '../core/extension-loader/extension-loader.js';
 import { OperatorRegistry } from '../shared/operator-registry.js';
 import type { Type } from '../compiler/semantic/plugins/type-inference/_types.js';
 import { ExpressionType } from './expressions/expression-type.js';

@@ -9,7 +9,7 @@ import { SingleQuotedStringPlugin } from '../parser/plugins/string-plugin.js';
 import { DefaultPipelineContext } from '../pipeline/context.js';
 
 import { ImportResolverAnalyzer, ImportResolverWalkPlugin, type ImportResolverContext } from '../compiler/semantic/plugins/resolve-import/root.js';
-import { ExtensionLoader } from '../shared/extension-loader.js';
+import { ExtensionLoader } from '../core/extension-loader/extension-loader.js';
 import { ProgramWalkerPlugin } from '../compiler/semantic/plugins/statements/ProgramWalkerPlugin.js';
 import { FunctionDeclarationWalkerPlugin } from '../compiler/semantic/plugins/statements/FunctionDeclarationWalkerPlugin.js';
 import { BlockStatementWalkerPlugin } from '../compiler/semantic/plugins/statements/BlockStatementWalkerPlugin.js';

@@ -14,7 +14,7 @@ import { Int32Plugin } from '../parser/plugins/number-plugin.js';
 import { DoubleQuotedStringPlugin } from '../parser/plugins/string-plugin.js';
 import { IdentifierPlugin } from '../parser/plugins/identifier-plugin.js';
 import { ParenthesisPlugin } from '../parser/plugins/parenthesis-plugin.js';
-import type { Extension } from '../shared/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { ProgramWalkerPlugin, StringLiteralWalkerPlugin } from '../compiler/semantic/plugins/index.js';
 import type { Program } from '../parser/statements/index.js';
 import type { Located } from '../shared/extensions.js';

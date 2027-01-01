@@ -1,5 +1,3 @@
-import type { PipelineDiagnostic } from './pipeline/index.js';
-
 export { InfixPlugin } from './parser/plugins/infix-plugin.js';
 export * from './parser/expressions/index.js';
 export * from './shared/extensions.js';

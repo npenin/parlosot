@@ -9,7 +9,7 @@
  *     class Foo { ... }                     // ECMAScript object semantics (prototype chain)
  */
 
-import type { Extension } from '../shared/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import type { LLVMIRType } from '../llvm-adapter/llvm-ir-ast.js';
 import type { LocatedASTNode } from '../shared/extensions.js';
 import type { ClassDeclaration } from '../parser/statements/index.js';

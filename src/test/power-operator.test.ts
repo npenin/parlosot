@@ -12,7 +12,7 @@ import { ParseContext, Parser, StringCursor } from '../parser/parser.js';
 import { BaseExtension, MathExtension } from '../extensions/index.js';
 import { BinaryExpression } from '../parser/expressions/binary-expression.js';
 import { InfixPlugin } from '../parser/plugins/infix-plugin.js';
-import { ExtensionLoader } from '../shared/extension-loader.js';
+import { ExtensionLoader } from '../core/extension-loader/extension-loader.js';
 import { DefaultPipelineContext } from '../pipeline/context.js';
 import { numberType } from '../compiler/semantic/plugins/type-inference/_types.js';
 

@@ -23,6 +23,7 @@ export type Layer = 'core' | 'generic' | 'language' | 'composition';
 
 /** the first rule that matches wins; a source file no rule matches fails the test, so a new folder gets classified */
 const layers: [RegExp, Layer][] = [
+    [/^src\/core\//, 'core'],
     [/^src\/extensions\//, 'language'],
     [/^src\/compiler\/plugins\/(ecmascript|ecmascript-base|wasm-interop)\//, 'language'],
     [/^src\/(stdlib|ffi|native|wasm)\//, 'language'],

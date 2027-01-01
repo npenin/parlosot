@@ -5,7 +5,7 @@
  * attaches them; the extension that owns a decorator registers its handler (`decoratorRegistry(parser).register(...)`).
  */
 
-import type { Extension } from '../shared/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { DecoratorPlugin } from '../compiler/plugins/statements/decorator.js';
 
 export { decoratorRegistry, decoratorsOf } from '../compiler/plugins/statements/decorator.js';

@@ -48,7 +48,7 @@ import { SemanticContext } from '../../../shared/SemanticContext.js';
 import { PhaseHolder, type PipelineContext, type PipelineRunResult } from '../../../pipeline/types.js';
 import type { Located, LocatedASTNode, MaybeLocated } from '../../../shared/extensions.js';
 import { ExpressionType, TernaryExpression, type ExpressionLite, type IdentifierExpression } from '../../../parser/expressions/index.js';
-import type { ExtensionLoader } from '../../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../../core/extension-loader/extension-loader.js';
 import { monomorphizeNativeGenerics } from './type-inference/_monomorphize.js';
 import type { TemplateHost } from './type-inference/_templates.js';
 import { declaredName } from './type-inference/_templates.js';

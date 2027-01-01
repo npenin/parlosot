@@ -2,7 +2,7 @@ import type { ExpressionLite } from '../../parser/expressions/expression.js';
 import type { Program, Statement } from '../../parser/statements/index.js';
 import { PhaseHolder, type PipelineContext, type PipelineRunResult } from '../../pipeline/types.js';
 import type { CodeGenerator } from '../../shared/CodeGenerator.js';
-import type { ExtensionLoader } from '../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../core/extension-loader/extension-loader.js';
 import type { Located, LocatedASTNode } from '../../shared/extensions.js';
 import { CompilationTarget, type CompilationOptions } from '../types.js';
 import { JavaScriptContext, type JavaScriptOutputKind, type JavaScriptPosition } from './context.js';

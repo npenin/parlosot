@@ -188,7 +188,7 @@ This means the new base architecture is in place, while full migration of the pr
 - `src/pipeline/types.ts`: core contracts, phase/plugin/result/context model.
 - `src/pipeline/runner.ts`: parse-first execution and conflict rules.
 - `src/pipeline/context.ts`: default diagnostics/execution context.
-- `src/shared/extension-loader.ts`: current plugin bucket registration (legacy integration point).
+- `src/shared/extensions/extension-loader.ts`: current plugin bucket registration (legacy integration point).
 - `src/compiler/compiler.ts`: current production orchestration path.
 - `src/cli.ts`: runtime config/preset behavior and toolchain invocation.
 

@@ -29,7 +29,7 @@ import { DiskModuleCache } from '../shared/module-cache.js';
 import { ModuleScheduler } from '../compiler/module-scheduler.js';
 import type { CompilationOptions } from '../compiler/types.js';
 import { isRuntimeSource } from '../shared/source-root.js';
-import { ExtensionLoader, type ExtensionLoadResult } from '../shared/extension-loader.js';
+import { ExtensionLoader, type ExtensionLoadResult } from '../core/extension-loader/extension-loader.js';
 
 
 import fs from 'node:fs/promises';

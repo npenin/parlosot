@@ -10,7 +10,7 @@ import { LogicExtension } from '../extensions/logic.js';
 import { MathExtension } from '../extensions/math.js';
 import { TypeScriptExtension } from '../extensions/typescript.js';
 import { WasmInteropExtension } from '../extensions/wasm-interop.js';
-import { ExtensionLoader, type Extension, type ExtensionConfig, type ExtensionLoadResult } from '../shared/extension-loader.js';
+import { ExtensionLoader, type Extension, type ExtensionConfig, type ExtensionLoadResult } from '../core/extension-loader/extension-loader.js';
 import { readFileSync } from 'node:fs';
 
 /** the built-in extension a config file or `-e` names (the names of `exports` in package.json) */

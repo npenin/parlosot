@@ -16,7 +16,7 @@ import type { TypeExpression } from '../../../parser/types.js';
 import type { BlockStatement, ClassDeclaration, FunctionDeclaration, Program, Statement, VariableDeclaration } from '../../../parser/statements/index.js';
 import { type ExtensionMetadata, type Located, type LocatedASTNode } from '../../../shared/extensions.js';
 import { type AnalysisResult } from '../../../shared/SemanticAnalyzer.js';
-import type { ExtensionLoader } from '../../../shared/extension-loader.js';
+import type { ExtensionLoader } from '../../../core/extension-loader/extension-loader.js';
 import type { ImportDeclaration } from '../../plugins/statements/import-declaration.js';
 import { getStdlibImportMap, type StdlibAnalysisContext } from './stdlib-usage.js';
 import type { ISemanticContext } from '../../../shared/ISemanticContext.js';

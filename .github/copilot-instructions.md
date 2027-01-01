@@ -22,7 +22,7 @@ pnpm test
 ## Plugin and extension conventions (project-specific)
 
 - Compiler starts with no plugins unless loaded via preset/config/CLI; extension bundles are in `src/extensions/*.ts`.
-- `ExtensionLoader` is the integration hub (`src/shared/extension-loader.ts`): it routes plugin instances by capability (`parser`, `emit`, `semantic`, `codeGenerators`, `astWalkers`).
+- `ExtensionLoader` is the integration hub (`src/shared/extensions/extension-loader.ts`): it routes plugin instances by capability (`parser`, `emit`, `semantic`, `codeGenerators`, `astWalkers`).
 - Prefer registering through extension bundles (e.g., `BaseExtension`, `MathExtension`, `TypeScriptExtension`, `LLVMExtension`) instead of ad-hoc direct plugin registration.
 - Dynamic extension loading supports:
     - config file (`compiler.config.json`) via `-c` or auto-detection in cwd
@@ -46,6 +46,6 @@ pnpm test
 
 - `src/cli.ts` - presets, argument parsing, toolchain invocation, config auto-detect.
 - `src/compiler/compiler.ts` - parse/analyze/generate lifecycle and import compilation.
-- `src/shared/extension-loader.ts` - plugin classification and dynamic loading.
+- `src/shared/extensions/extension-loader.ts` - plugin classification and dynamic loading.
 - `src/test/pipeline-runner.test.ts` - setup pattern for integration tests.
 - `docs/generator-architecture.md` and `src/compiler/llvm/README.md` - backend architecture and LLVM visitor model.

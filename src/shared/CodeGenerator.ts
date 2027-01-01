@@ -7,7 +7,7 @@ import type { CodeGenContext } from './CodeGenContext.js';
 import type { ISemanticContext } from './ISemanticContext.js';
 import type { PhasePlugin, PipelineContext } from '../pipeline/types.js';
 import type { IEmitPlugin } from '../compiler/llvm/index.js';
-import type { ExtensionLoader } from './extension-loader.js';
+import type { ExtensionLoader } from './extensions/extension-loader.js';
 
 // ============================================================================
 // Code Generation Extensions

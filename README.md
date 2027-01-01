@@ -45,7 +45,7 @@ The native `psot` has the built-in extensions linked in: it refuses `-e`, a conf
 
 ## Build on it
 
-Change the language by adding a plugin or an operator declaration to an extension, not by editing the core. See [build on Parlosot](docs/builder.html) and [internals](docs/design.html).
+Change the language by adding a plugin or an operator declaration to an extension, not by editing the core. See [build on Parlosot](docs/builder.html), [internals](docs/design.html), and the [repository architecture proposal](docs/repository-architecture.md).
 
 ```bash
 pnpm build

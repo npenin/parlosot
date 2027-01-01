@@ -11,7 +11,7 @@ import type { LLVMIRModule } from '../../llvm-adapter/llvm-ir-ast.js';
 import { Parser } from '../../parser/parser.js';
 import { InfixPlugin, PrefixPlugin } from '../../parser/plugins/index.js';
 import { formatAnalysisError } from '../../pipeline/types.js';
-import { type Extension, ExtensionLoader } from '../../shared/extension-loader.js';
+import { type Extension, ExtensionLoader } from '../../core/extension-loader/extension-loader.js';
 import { llvmSerialize } from '../../shared/llvm-serialize.js';
 import { operatorPlugin } from '../../shared/operator-registry.js';
 import { createInstructionRenderPlugins } from '../../compiler/llvm/render-plugins.js';
