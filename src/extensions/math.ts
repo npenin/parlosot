@@ -14,7 +14,7 @@
 // import { UnaryMinusOperatorPlugin } from '../compiler/plugins/operators/unary-minus.js';
 // import { UnaryPlusOperatorPlugin } from '../compiler/plugins/operators/unary-plus.js';
 import { numberOperators as operators } from '../compiler/plugins/ecmascript-base/number.operators.js';
-import type { Extension } from '../shared/extensions/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { operatorPlugin, operatorPluginOf } from '../shared/operator-registry.js';
 
 /**

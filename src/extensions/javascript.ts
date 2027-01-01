@@ -1,4 +1,4 @@
-import type { Extension } from '../shared/extensions/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { JavaScriptCodeGenerator } from '../compiler/javascript/code-generator.js';
 import { createJavaScriptEmitPlugins } from '../compiler/javascript/plugins/index.js';
 

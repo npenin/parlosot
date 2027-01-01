@@ -547,7 +547,7 @@
  "src/pipeline/plugin-registry.ts '^' (operator)": 1,
  "src/shared/SemanticContext.ts 'null' (type)": 1,
  "src/shared/SemanticContext.ts 'undefined' (type)": 1,
- "src/shared/extensions/extension-loader-node.ts '/' (operator)": 1,
+ "src/core/extension-loader/extension-loader-node.ts '/' (operator)": 1,
  "src/shared/import-cycle-tool.ts '/' (operator)": 1,
  "src/shared/operator-registry.ts 'unknown' (type)": 1,
  "src/shared/parser-plugin.ts 'object' (type)": 1,

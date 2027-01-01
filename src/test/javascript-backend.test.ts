@@ -506,7 +506,7 @@ export async function answer(): Promise<number>
                 /\/\*\* the runtime source directory, with a trailing `\/` \*\/\nexport declare function runtimeDirectory/,
             );
             assert.match(
-                readFileSync(join(outputDirectory, 'shared/extensions/extension-loader-node.js'), 'utf8'),
+                readFileSync(join(outputDirectory, 'core/extension-loader/extension-loader-node.js'), 'utf8'),
                 /await import\(resolvedPath\)/,
             );
             assert.equal(

@@ -8,7 +8,7 @@ import
     type PipelineRunnerOptions,
     type PipelineDiagnostic
 } from './types.js';
-import { ExtensionLoader } from '../shared/extensions/extension-loader.js';
+import { ExtensionLoader } from '../core/extension-loader/extension-loader.js';
 import type { CompilationOptions } from '../compiler/index.js';
 import type { StringCursor } from '../parser/parser.js';
 import { getModuleDependencies, type ModuleDependencies } from './module-registry.js';

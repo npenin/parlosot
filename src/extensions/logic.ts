@@ -31,7 +31,7 @@ import { ForStatementPlugin } from '../compiler/plugins/statements/for-statement
 import { SwitchStatementPlugin } from '../compiler/plugins/statements/switch-statement.js';
 import { BreakStatementPlugin } from '../compiler/plugins/statements/break-statement.js';
 import { ContinueStatementPlugin } from '../compiler/plugins/statements/continue-statement.js';
-import type { Extension } from '../shared/extensions/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { DoWhileStatementPlugin } from '../compiler/plugins/statements/do-while-statement.js';
 
 /**

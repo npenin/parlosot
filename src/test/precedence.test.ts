@@ -11,7 +11,7 @@ import assert from 'node:assert';
 import { ParseContext, Parser, StringCursor } from '../parser/parser.js';
 import { BaseExtension, CoreStatementsExtension, MathExtension, LogicExtension, TypeScriptExtension } from '../extensions/index.js';
 import { BinaryExpression } from '../parser/expressions/binary-expression.js';
-import { ExtensionLoader } from '../shared/extensions/extension-loader.js';
+import { ExtensionLoader } from '../core/extension-loader/extension-loader.js';
 import { DefaultPipelineContext } from '../pipeline/context.js';
 import { formatAnalysisError } from '../pipeline/types.js';
 

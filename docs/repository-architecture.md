@@ -109,6 +109,6 @@ Do not land a mass move that has not passed these checks. If a step cannot be va
 
 ## Current implementation status
 
-The current branch has moved the synchronous extension loader and Node dynamic loader into `src/shared/extensions/` and updated their references. That is an intermediate state, not the target architecture: `src/shared/` is not intended to remain a fourth core area, and the pipeline and CLI have not yet moved under `src/core/`. The source-tree migration described above remains outstanding.
+The synchronous extension loader and Node dynamic loader have moved from `src/shared/extensions/` to `src/core/extension-loader/`. The former paths remain compatibility re-exports for the in-progress migration. The pipeline and CLI have not yet moved under `src/core/`, and the remaining source-tree migration is outstanding.
 
 When this document and code disagree, the implementation is authoritative. Update this status as each migration step is actually completed and validated.

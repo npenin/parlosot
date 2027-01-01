@@ -21,7 +21,7 @@ import { LabelledStatementPlugin } from '../compiler/plugins/statements/labelled
 import { ReturnStatementPlugin } from '../compiler/plugins/statements/return-statement.js';
 import { ExpressionStatementPlugin } from '../compiler/plugins/statements/expression-statement.js';
 import { BraceBlockStatementPlugin } from '../compiler/plugins/statements/block-statement.js';
-import type { Extension } from '../shared/extensions/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { AssignmentWalkerPlugin } from '../compiler/semantic/plugins/index.js';
 import type { NoPhaseSupport } from '../pipeline/types.js';
 import type { Located, LocatedASTNode } from '../shared/extensions.js';

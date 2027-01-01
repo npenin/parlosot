@@ -16,7 +16,7 @@ import { PenColorCommandPlugin } from './pencolor.js';
 import { HomeCommandPlugin } from './home.js';
 import { RepeatCommandPlugin } from './repeat.js';
 import { Parser } from '../../parser/parser.js';
-import { ExtensionLoader, type Extension } from '../../shared/extensions/extension-loader.js';
+import { ExtensionLoader, type Extension } from '../../core/extension-loader/extension-loader.js';
 import type { LLVMIRType } from '../../llvm-adapter/llvm-ir-ast.js';
 
 

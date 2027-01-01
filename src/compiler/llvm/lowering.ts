@@ -8,7 +8,7 @@ import type { Located, LocatedASTNode } from '../../shared/extensions.js';
 import { DefaultPipelineContext } from '../../pipeline/context.js';
 import { augmentResults } from '../../pipeline/runner.js';
 import { extendWalker, PhaseHolder, type PhaseSupport, type PipelineContext, type PipelineRunResult } from '../../pipeline/types.js';
-import type { ExtensionLoader } from '../../shared/extensions/extension-loader.js';
+import type { ExtensionLoader } from '../../core/extension-loader/extension-loader.js';
 import type { CompilationOptions } from '../types.js';
 import type { SourceSpan } from '../../parser/types.js';
 

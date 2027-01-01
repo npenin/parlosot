@@ -6,7 +6,7 @@
  * See INTEROP_PLAN.md.
  */
 
-import type { Extension } from '../shared/extensions/extension-loader.js';
+import type { Extension } from '../core/extension-loader/extension-loader.js';
 import { WasmImportsPlugin } from '../compiler/plugins/wasm-interop/wasm-interop.js';
 
 export const WasmInteropExtension: Extension<any> = {
